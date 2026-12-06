@@ -1,0 +1,148 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../data/secure_screen.dart';
+
+/// Keeps an exam in the app: screenshots are blocked, the page cannot be left
+/// by accident, and leaving the app is called out when the student returns.
+///
+/// The exits are counted on the device only. Nothing is sent to the teacher
+/// yet, so the warning says what it is and does not claim to report anything.
+class ExamGuard extends ConsumerStatefulWidget {
+  const ExamGuard({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<ExamGuard> createState() => _ExamGuardState();
+}
+
+class _ExamGuardState extends ConsumerState<ExamGuard>
+    with WidgetsBindingObserver {
+  bool _leftApp = false;
+  bool _warningOpen = false;
+  int _exits = 0;
+  // Read once: dispose runs after the widget is detached, where ref is unsafe.
+  late final SecureScreen _screen = ref.read(secureScreenProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _screen.setEnabled(true);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _screen.setEnabled(false);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _leftApp = true;
+      return;
+    }
+    if (state == AppLifecycleState.resumed && _leftApp) {
+      _leftApp = false;
+      _exits++;
+      _warnAboutLeaving();
+    }
+  }
+
+  Future<void> _warnAboutLeaving() async {
+    if (_warningOpen || !mounted) return;
+    _warningOpen = true;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.warning_amber_rounded),
+        title: const Text('خرجت من الاختبار'),
+        content: Text(
+          [
+            'لقد غادرت التطبيق أثناء الاختبار. ابقَ داخل التطبيق حتى تسلّم '
+                'إجاباتك، فالوقت المتبقي يستمر في العد.',
+            if (_exits > 1) 'عدد مرات الخروج: $_exits',
+          ].join('\n\n'),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('متابعة الاختبار'),
+          ),
+        ],
+      ),
+    );
+    _warningOpen = false;
+  }
+
+  Future<void> _confirmExit() async {
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('إنهاء الاختبار؟'),
+        content: const Text('إذا خرجت الآن لن تُسلَّم إجاباتك.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('متابعة الاختبار'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('خروج'),
+          ),
+        ],
+      ),
+    );
+    if (leave == true && mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _confirmExit();
+      },
+      child: widget.child,
+    );
+  }
+}
+
+/// A short line that tells the student the rules of the mode are on.
+class ExamModeBanner extends StatelessWidget {
+  const ExamModeBanner({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      color: colors.secondaryContainer,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      child: Row(
+        children: [
+          Icon(
+            Icons.shield_outlined,
+            size: 16,
+            color: colors.onSecondaryContainer,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'وضع الاختبار مُفعَّل: لقطات الشاشة محجوبة أثناء الحل',
+              style: TextStyle(
+                fontSize: 12,
+                color: colors.onSecondaryContainer,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

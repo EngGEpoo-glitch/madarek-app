@@ -11,6 +11,7 @@ import '../../../../core/widgets/loading_view.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 import '../../../../shared/models/xp_award.dart';
 import '../../../celebration/domain/full_marks.dart';
+import '../../../exam/presentation/widgets/exam_guard.dart';
 import '../../../celebration/presentation/widgets/full_marks_celebration.dart';
 import '../../../student/presentation/providers/xp_providers.dart';
 
@@ -46,63 +47,74 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
   @override
   Widget build(BuildContext context) {
     final quiz = ref.watch(quizByIdProvider(widget.quizId));
-    return Scaffold(
-      appBar: AppBar(title: const Text('حل الاختبار')),
-      body: quiz.when(
-        loading: () => const LoadingView(),
-        error: (error, stackTrace) => ErrorView(
-          message: error is AppFailure ? error.message : 'تعذر تحميل الاختبار.',
-          onRetry: () => ref.invalidate(quizByIdProvider(widget.quizId)),
-        ),
-        data: (item) {
-          _startTimer(item);
-          final questions = _questionsFor(item);
-          if (questions.isEmpty) {
-            return const Center(child: Text('لا توجد أسئلة في هذا الاختبار.'));
-          }
-          return Column(
-            children: [
-              ListTile(
-                title: Text(item.title),
-                subtitle: Text(item.type.label),
-                trailing: Text(
-                  _formatTime(_remainingSeconds ?? item.timeLimitMinutes * 60),
-                  style: TextStyle(
-                    color: (_remainingSeconds ?? 60) <= 60
-                        ? Theme.of(context).colorScheme.error
-                        : null,
-                    fontWeight: FontWeight.bold,
+    // Solving an exam happens inside the guard: screenshots are blocked, the
+    // page cannot be left by accident, and leaving the app is called out.
+    return ExamGuard(
+      child: Scaffold(
+        appBar: AppBar(title: const Text('حل الاختبار')),
+        body: quiz.when(
+          loading: () => const LoadingView(),
+          error: (error, stackTrace) => ErrorView(
+            message: error is AppFailure
+                ? error.message
+                : 'تعذر تحميل الاختبار.',
+            onRetry: () => ref.invalidate(quizByIdProvider(widget.quizId)),
+          ),
+          data: (item) {
+            _startTimer(item);
+            final questions = _questionsFor(item);
+            if (questions.isEmpty) {
+              return const Center(
+                child: Text('لا توجد أسئلة في هذا الاختبار.'),
+              );
+            }
+            return Column(
+              children: [
+                const ExamModeBanner(),
+                ListTile(
+                  title: Text(item.title),
+                  subtitle: Text(item.type.label),
+                  trailing: Text(
+                    _formatTime(
+                      _remainingSeconds ?? item.timeLimitMinutes * 60,
+                    ),
+                    style: TextStyle(
+                      color: (_remainingSeconds ?? 60) <= 60
+                          ? Theme.of(context).colorScheme.error
+                          : null,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  itemCount: questions.length,
-                  itemBuilder: (context, index) =>
-                      _questionCard(questions[index], index),
+                Expanded(
+                  child: ListView.builder(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    itemCount: questions.length,
+                    itemBuilder: (context, index) =>
+                        _questionCard(questions[index], index),
+                  ),
                 ),
-              ),
-              SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: _submitting || _submitted
-                          ? null
-                          : () => _submit(item),
-                      child: Text(
-                        _submitting ? 'جارٍ التسليم...' : 'تسليم الإجابات',
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: _submitting || _submitted
+                            ? null
+                            : () => _submit(item),
+                        child: Text(
+                          _submitting ? 'جارٍ التسليم...' : 'تسليم الإجابات',
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }
