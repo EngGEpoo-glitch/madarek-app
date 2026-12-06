@@ -12,7 +12,7 @@ class MadarekApp extends ConsumerWidget {
     final router = ref.watch(appRouterProvider);
 
     return MaterialApp.router(
-      title: 'مَدارك',
+      title: 'مدارك',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       routerConfig: router,

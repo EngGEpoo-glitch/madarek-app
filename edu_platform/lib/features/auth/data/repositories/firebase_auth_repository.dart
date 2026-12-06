@@ -63,7 +63,7 @@ class FirebaseAuthRepository implements AuthRepository {
     } on FirebaseException catch (exception) {
       await _auth.signOut();
       return AppError(
-        AppFailure(exception.message ?? 'تعذر الاتصال بخدمات مَدارك.'),
+        AppFailure(exception.message ?? 'تعذر الاتصال بخدمات مدارك.'),
       );
     } on AppException catch (exception) {
       await _auth.signOut();

@@ -20,7 +20,7 @@ class LectureList extends StatelessWidget {
       itemBuilder: (context, index) {
         return switch (index) {
           0 => Text(
-            'أهلًا بك في مَدارك',
+            'أهلًا بك في مدارك',
             style: Theme.of(context).textTheme.headlineSmall
                 ?.copyWith(fontWeight: FontWeight.w800),
           ),

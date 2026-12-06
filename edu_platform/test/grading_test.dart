@@ -189,7 +189,7 @@ void main() {
     expect(find.textContaining('امتحان الوحدة الأولى'), findsOneWidget);
     expect(find.text('تم تصحيحها'), findsOneWidget);
     expect(find.text('يوسف حسن'), findsOneWidget);
-    expect(find.textContaining('4 / 6'), findsOneWidget);
+    expect(find.textContaining('4 من 6'), findsOneWidget);
   });
 
   testWidgets('the teacher overrides a short-answer mark and saves the grade', (
@@ -208,7 +208,7 @@ void main() {
 
     expect(find.text('إجابة قصيرة — تحتاج إلى تصحيحك'), findsOneWidget);
     expect(find.text('إجابة الطالب'), findsWidgets);
-    expect(find.textContaining('2 / 7'), findsOneWidget);
+    expect(find.textContaining('2 من 7'), findsOneWidget);
 
     final plus = find.byKey(const Key('mark-plus-q3'));
     await tester.ensureVisible(plus);
@@ -217,7 +217,7 @@ void main() {
       await tester.tap(plus);
       await tester.pumpAndSettle();
     }
-    expect(find.textContaining('5 / 7'), findsOneWidget);
+    expect(find.textContaining('5 من 7'), findsOneWidget);
 
     await tester.tap(find.text('حفظ الدرجات'));
     await tester.pumpAndSettle();
@@ -264,7 +264,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('4 / 7'), findsOneWidget);
+    expect(find.textContaining('4 من 7'), findsOneWidget);
     expect(find.text('قيد التصحيح'), findsNothing);
   });
 }

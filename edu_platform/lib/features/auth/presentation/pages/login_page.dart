@@ -70,7 +70,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     ),
                     const SizedBox(height: 20),
                     Text(
-                      'مرحبًا بك في مَدارك',
+                      'مرحبًا بك في مدارك',
                       style: Theme.of(context).textTheme.headlineSmall
                           ?.copyWith(fontWeight: FontWeight.w900),
                     ),
@@ -151,7 +151,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     ),
                     const SizedBox(height: 18),
                     Text(
-                      'اتصال آمن بحسابك على مَدارك',
+                      'اتصال آمن بحسابك على مدارك',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: Colors.grey.shade600,
