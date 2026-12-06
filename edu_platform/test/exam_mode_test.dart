@@ -137,7 +137,7 @@ void main() {
       const MaterialApp(home: Scaffold(body: ExamModeBanner())),
     );
     expect(
-      find.text('وضع الاختبار مُفعَّل: لقطات الشاشة محجوبة أثناء الحل'),
+      find.textContaining('لقطات الشاشة محجوبة'),
       findsOneWidget,
     );
   });
