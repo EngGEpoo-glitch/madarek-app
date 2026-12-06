@@ -6,6 +6,7 @@ import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
 import '../../../../core/widgets/role_dashboard.dart';
 import '../../../../shared/models/app_user.dart';
+import '../../../../shared/utils/date_label.dart';
 import '../../domain/models/support_report.dart';
 import '../providers/support_providers.dart';
 
@@ -159,7 +160,7 @@ class _ReportTileState extends ConsumerState<_ReportTile> {
                   style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
                 ),
                 Text(
-                  _formatDate(report.createdAt),
+                  formatDateTimeAr(report.createdAt),
                   style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
                 ),
               ],
@@ -355,11 +356,3 @@ String _raisedByLine(SupportReport report) =>
 
 /// "05/12/2026 الساعة 10:30" — plain digits with no neutral punctuation, which
 /// an Arabic line would otherwise reorder.
-String _formatDate(DateTime? date) {
-  if (date == null) return 'تاريخ غير معروف';
-  final day = date.day.toString().padLeft(2, '0');
-  final month = date.month.toString().padLeft(2, '0');
-  final hour = date.hour.toString().padLeft(2, '0');
-  final minute = date.minute.toString().padLeft(2, '0');
-  return '$day/$month/${date.year} الساعة $hour:$minute';
-}

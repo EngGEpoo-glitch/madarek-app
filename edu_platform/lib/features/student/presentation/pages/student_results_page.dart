@@ -9,6 +9,7 @@ import '../../../../core/widgets/role_dashboard.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 import '../../../../shared/models/quiz_result.dart';
+import '../../../../shared/utils/date_label.dart';
 import '../../../../shared/utils/score_label.dart';
 import '../../../celebration/domain/full_marks.dart';
 import '../../../celebration/presentation/providers/celebration_providers.dart';
@@ -121,7 +122,7 @@ class _ResultTile extends StatelessWidget {
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         subtitle: Text(
-          '${result.type.label} • ${_formatDate(result.submittedAt)}',
+          '${result.type.label} • ${formatDateAr(result.submittedAt)}',
         ),
         trailing: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -142,12 +143,5 @@ class _ResultTile extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  String _formatDate(DateTime? date) {
-    if (date == null) return 'تاريخ غير معروف';
-    final day = date.day.toString().padLeft(2, '0');
-    final month = date.month.toString().padLeft(2, '0');
-    return '$day/$month/${date.year}';
   }
 }
