@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failures.dart';
@@ -170,13 +171,13 @@ class _ChatBotPageState extends ConsumerState<ChatBotPage> {
           .read(supportRepositoryProvider)
           .fileReport(summary: summary, transcript: _transcript());
       if (!mounted) return;
-      _showSnack('تم إرسال البلاغ للفريق. سنتابع المشكلة من جهتنا.');
+      _showMessage('تم إرسال البلاغ للفريق. سنتابع المشكلة من جهتنا.');
     } on AppFailure catch (failure) {
       if (!mounted) return;
-      _showSnack(failure.message);
+      _showMessage(failure.message);
     } catch (_) {
       if (!mounted) return;
-      _showSnack('تعذر إرسال البلاغ. حاول مرة أخرى.');
+      _showMessage('تعذر إرسال البلاغ. حاول مرة أخرى.');
     } finally {
       if (mounted) setState(() => _filing = false);
     }
@@ -201,11 +202,7 @@ class _ChatBotPageState extends ConsumerState<ChatBotPage> {
         .toList(growable: false);
   }
 
-  void _showSnack(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _showMessage(String message) => showAppMessage(context, message);
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {

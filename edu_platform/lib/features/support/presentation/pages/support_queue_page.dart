@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failures.dart';
@@ -205,25 +206,21 @@ class _ReportTileState extends ConsumerState<_ReportTile> {
           .setStatus(report.id, status);
       ref.invalidate(supportReportsProvider);
       if (!mounted) return;
-      _showSnack(
+      _showMessage(
         status == SupportStatus.closed ? 'تم إغلاق البلاغ.' : 'تم تحديث حالة البلاغ.',
       );
     } on AppFailure catch (failure) {
       if (!mounted) return;
-      _showSnack(failure.message);
+      _showMessage(failure.message);
     } catch (_) {
       if (!mounted) return;
-      _showSnack('تعذر تحديث حالة البلاغ. حاول مرة أخرى.');
+      _showMessage('تعذر تحديث حالة البلاغ. حاول مرة أخرى.');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
-  void _showSnack(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _showMessage(String message) => showAppMessage(context, message);
 }
 
 class _StatusActions extends StatelessWidget {

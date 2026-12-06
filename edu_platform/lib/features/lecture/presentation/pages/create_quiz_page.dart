@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -157,7 +158,7 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
   Future<void> _save() async {
     final minutes = int.tryParse(_minutes.text.trim());
     if (_title.text.trim().isEmpty || minutes == null || minutes < 1) {
-      _showError('أدخل عنوانًا ومدة صحيحة.');
+      _showMessage('أدخل عنوانًا ومدة صحيحة.');
       return;
     }
     final questions = <QuizQuestion>[];
@@ -178,7 +179,7 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
           points < 1 ||
           (fields.type == QuizQuestionType.multipleChoice &&
               (options.length < 2 || !options.contains(answer)))) {
-        _showError('راجع نص السؤال، الخيارات، الإجابة الصحيحة، والدرجة.');
+        _showMessage('راجع نص السؤال، الخيارات، الإجابة الصحيحة، والدرجة.');
         return;
       }
       questions.add(
@@ -208,17 +209,13 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
       ref.invalidate(lectureQuizzesProvider(widget.lectureId));
       if (mounted) context.pop(true);
     } on AppFailure catch (failure) {
-      _showError(failure.message);
+      _showMessage(failure.message);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
-  void _showError(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _showMessage(String message) => showAppMessage(context, message);
 }
 
 class _QuestionFields {
