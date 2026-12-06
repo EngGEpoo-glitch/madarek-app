@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
 
 import '../error/failures.dart';
@@ -12,8 +13,15 @@ class GeminiService {
 
   void startChat({required String systemPrompt}) {
     if (_apiKey.isEmpty) {
+      // A build without the key is a setup mistake, not something a student can
+      // act on: they get a plain line, and the detail goes to the debug log so
+      // it never reaches the screen.
+      assert(() {
+        debugPrint('GEMINI_API_KEY is not set: the assistant cannot start.');
+        return true;
+      }());
       throw const AppFailure(
-        'مفتاح Gemini غير مضبوط. أضفه عبر GEMINI_API_KEY.',
+        'المساعد غير متاح حاليًا. جرّب مرة أخرى بعد قليل.',
       );
     }
 
