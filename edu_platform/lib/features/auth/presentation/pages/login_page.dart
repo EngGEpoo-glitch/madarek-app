@@ -145,6 +145,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                               icon: const Icon(Icons.person_add_alt_1_rounded),
                               label: const Text('إنشاء حساب طالب جديد'),
                             ),
+                            TextButton(
+                              onPressed: () => context.push('/privacy'),
+                              child: const Text('سياسة الخصوصية'),
+                            ),
                           ],
                         ),
                       ),
