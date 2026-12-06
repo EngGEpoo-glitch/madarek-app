@@ -1,0 +1,5 @@
+# Copied in from ../firestore.rules by `npm test`, so the emulator can read the
+# rules from inside its own project directory.
+firestore.rules
+node_modules/
+package-lock.json

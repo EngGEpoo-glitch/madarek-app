@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Emulator tests for edu_platform/firestore.rules: every case is a read or write the app really performs, or an attack the rules must refuse.",
   "scripts": {
-    "test": "firebase emulators:exec --only firestore --project madarek-rules-test \"node firestore.rules.test.mjs\""
+    "test": "node -e \"require('node:fs').copyFileSync('../firestore.rules', 'firestore.rules')\" && firebase emulators:exec --only firestore --project madarek-rules-test \"node firestore.rules.test.mjs\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.2",

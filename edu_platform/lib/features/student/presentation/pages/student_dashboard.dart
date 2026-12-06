@@ -12,6 +12,7 @@ import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/lecture.dart';
 import '../../../../shared/models/lecture_progress.dart';
 import '../providers/student_providers.dart';
+import '../widgets/xp_summary_card.dart';
 
 class StudentDashboard extends ConsumerWidget {
   const StudentDashboard({super.key});
@@ -54,6 +55,7 @@ class StudentDashboard extends ConsumerWidget {
               ),
             ),
           ),
+          const XpSummaryCard(),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: OutlinedButton.icon(
