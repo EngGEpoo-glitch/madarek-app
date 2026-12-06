@@ -5,6 +5,7 @@ import '../../../../core/error/failures.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 import '../../../../shared/models/xp_award.dart';
 import '../../domain/repositories/xp_repository.dart';
+import '../../../../core/data/user_profile_cache.dart';
 
 /// XP kept as one immutable award document per source under
 /// `students/{studentId}/xpAwards/{awardId}`, and summed when it is read.
@@ -114,10 +115,9 @@ class FirestoreXpRepository implements XpRepository {
     final user = _auth.currentUser;
     if (user == null) throw const AppFailure('سجّل الدخول لعرض نقاط الخبرة.');
     try {
-      final data = (await _firestore.collection('users').doc(user.uid).get())
-          .data();
-      final studentId = data?['studentId'];
-      if (data?['role'] != 'student' ||
+      final data = await userProfileCache.profileFor(_firestore, user.uid);
+      final studentId = data['studentId'];
+      if (data['role'] != 'student' ||
           studentId is! String ||
           studentId.isEmpty) {
         throw const AppFailure('نقاط الخبرة متاحة لحساب الطالب فقط.');
