@@ -348,6 +348,24 @@ service cloud.firestore {
           );
     }
 
+    // An exam exit is appended by the student's own device while an exam is
+    // open. The id carries the quiz and the exit number, so one exit cannot be
+    // written twice, and the block below allows create only: an exit that was
+    // recorded can never be rewritten or deleted by the student who left.
+    function validExamExit(studentId, exitId) {
+      let data = request.resource.data;
+      return studentCanAwardXp(studentId)
+        && data.keys().hasOnly(['quizId', 'exitNumber', 'teacherId', 'exitedAt'])
+        && data.quizId is string
+        && data.quizId.size() > 0
+        && data.exitNumber is int
+        && data.exitNumber >= 1
+        && data.exitNumber <= 50
+        && exitId == data.quizId + '_' + string(data.exitNumber)
+        && data.teacherId == get(studentPath(studentId)).data.teacherId
+        && data.exitedAt == request.time;
+    }
+
     function studentCanAwardXp(studentId) {
       return isStudent()
         && authenticatedStudentId() == studentId
@@ -579,6 +597,17 @@ service cloud.firestore {
         allow create: if studentCanAwardXp(studentId)
           && validXpAwardFields(studentId)
           && validQuizXpAward(studentId, awardId);
+        allow update, delete: if false;
+      }
+
+      // Leaving an exam is written here by the student's device and is
+      // create-only, so the teacher can trust that a recorded exit is real and
+      // that a student cannot clear it afterwards.
+      match /examExits/{exitId} {
+        allow read: if isAdmin()
+          || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
+          || (isStudent() && authenticatedStudentId() == studentId);
+        allow create: if validExamExit(studentId, exitId);
         allow update, delete: if false;
       }
     }

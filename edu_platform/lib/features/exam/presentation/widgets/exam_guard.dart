@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/exam_exit_repository.dart';
 import '../../data/secure_screen.dart';
 
 /// Keeps an exam in the app: screenshots are blocked, the page cannot be left
@@ -9,8 +10,9 @@ import '../../data/secure_screen.dart';
 /// The exits are counted on the device only. Nothing is sent to the teacher
 /// yet, so the warning says what it is and does not claim to report anything.
 class ExamGuard extends ConsumerStatefulWidget {
-  const ExamGuard({super.key, required this.child});
+  const ExamGuard({super.key, required this.quizId, required this.child});
 
+  final String quizId;
   final Widget child;
 
   @override
@@ -49,7 +51,20 @@ class _ExamGuardState extends ConsumerState<ExamGuard>
     if (state == AppLifecycleState.resumed && _leftApp) {
       _leftApp = false;
       _exits++;
+      _recordExit();
       _warnAboutLeaving();
+    }
+  }
+
+  /// Written for the teacher to see. It never blocks the exam: a failed write
+  /// only means this exit went unrecorded, and the student is warned either way.
+  Future<void> _recordExit() async {
+    try {
+      await ref
+          .read(examExitRepositoryProvider)
+          .recordExit(quizId: widget.quizId, exitNumber: _exits);
+    } catch (_) {
+      // Deliberately ignored: a network failure must not interrupt the exam.
     }
   }
 

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:madarek/features/exam/data/exam_exit_repository.dart';
 import 'package:madarek/features/exam/data/secure_screen.dart';
 import 'package:madarek/features/exam/presentation/widgets/exam_guard.dart';
 
@@ -13,9 +14,13 @@ class _RecordingSecureScreen implements SecureScreen {
 }
 
 Widget _guarded(SecureScreen screen) => ProviderScope(
-  overrides: [secureScreenProvider.overrideWithValue(screen)],
+  overrides: [
+    secureScreenProvider.overrideWithValue(screen),
+    examExitRepositoryProvider.overrideWithValue(InMemoryExamExitRepository()),
+  ],
   child: MaterialApp(
     home: ExamGuard(
+      quizId: 'quiz-1',
       child: Scaffold(
         appBar: AppBar(title: const Text('حل الاختبار')),
         body: const Text('سؤال'),

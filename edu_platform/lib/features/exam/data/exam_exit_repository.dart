@@ -15,16 +15,15 @@ abstract class ExamExitRepository {
   ///
   /// Null when the exits could not be read, which the teacher's screen shows
   /// differently from zero: "could not load" is not the same as "did not leave".
-  Future<int?> countExits({
-    required String studentId,
-    required String quizId,
-  });
+  Future<int?> countExits({required String studentId, required String quizId});
 }
 
 class FirestoreExamExitRepository implements ExamExitRepository {
-  FirestoreExamExitRepository({FirebaseAuth? auth, FirebaseFirestore? firestore})
-    : _auth = auth ?? FirebaseAuth.instance,
-      _firestore = firestore ?? FirebaseFirestore.instance;
+  FirestoreExamExitRepository({
+    FirebaseAuth? auth,
+    FirebaseFirestore? firestore,
+  }) : _auth = auth ?? FirebaseAuth.instance,
+       _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
@@ -36,14 +35,12 @@ class FirestoreExamExitRepository implements ExamExitRepository {
   }) async {
     final studentId = await _currentStudentId();
     final teacherId = await _teacherId(studentId);
-    await _exits(studentId)
-        .doc('${quizId}_$exitNumber')
-        .set({
-          'quizId': quizId,
-          'exitNumber': exitNumber,
-          'teacherId': teacherId,
-          'exitedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: false));
+    await _exits(studentId).doc('${quizId}_$exitNumber').set({
+      'quizId': quizId,
+      'exitNumber': exitNumber,
+      'teacherId': teacherId,
+      'exitedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: false));
   }
 
   @override
@@ -67,10 +64,7 @@ class FirestoreExamExitRepository implements ExamExitRepository {
   Future<String> _currentStudentId() async {
     final uid = _auth.currentUser?.uid;
     if (uid == null) throw StateError('لا يوجد مستخدم مسجل الدخول.');
-    final snapshot = await _firestore
-        .collection('users')
-        .doc(uid)
-        .get();
+    final snapshot = await _firestore.collection('users').doc(uid).get();
     final studentId = snapshot.data()?['studentId'] as String?;
     if (studentId == null || studentId.isEmpty) {
       throw StateError('لا يوجد ملف طالب لهذا الحساب.');
@@ -79,7 +73,10 @@ class FirestoreExamExitRepository implements ExamExitRepository {
   }
 
   Future<String> _teacherId(String studentId) async {
-    final snapshot = await _firestore.collection('students').doc(studentId).get();
+    final snapshot = await _firestore
+        .collection('students')
+        .doc(studentId)
+        .get();
     return (snapshot.data()?['teacherId'] as String?) ?? '';
   }
 }

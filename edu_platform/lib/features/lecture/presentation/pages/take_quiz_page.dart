@@ -50,6 +50,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
     // Solving an exam happens inside the guard: screenshots are blocked, the
     // page cannot be left by accident, and leaving the app is called out.
     return ExamGuard(
+      quizId: widget.quizId,
       child: Scaffold(
         appBar: AppBar(title: const Text('حل الاختبار')),
         body: quiz.when(
