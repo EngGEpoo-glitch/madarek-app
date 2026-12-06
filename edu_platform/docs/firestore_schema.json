@@ -1,53 +1,180 @@
 {
-  "quizzes": {
-    "documentId": "id",
+  "_comment": "Collections the app actually uses, as of the rules in edu_platform/firestore.rules.",
+  "users": {
+    "documentId": "{authUid}",
     "fields": {
-      "id": "string",
-      "lectureId": "string",
-      "teacherId": "string",
-      "type": ["quiz", "exam", "homework"],
-      "timeLimitMinutes": "number",
-      "randomizeQuestions": "boolean",
-      "totalScore": "number"
+      "role": [
+        "admin",
+        "teacher",
+        "student"
+      ],
+      "name": "string",
+      "studentId": "string (students only)",
+      "email": "string (teachers only)",
+      "createdAt": "timestamp",
+      "updatedAt": "timestamp"
     }
   },
-  "questions": {
-    "documentId": "id",
+  "teachers": {
+    "documentId": "{authUid}",
     "fields": {
-      "id": "string",
-      "quizId": "string",
-      "type": ["mcq", "short_answer"],
-      "text": "string",
-      "options": ["string"],
-      "correctAnswer": "string",
-      "points": "number"
+      "name": "string",
+      "email": "string",
+      "phone": "string",
+      "allowedGrades": [
+        "int"
+      ],
+      "status": [
+        "active"
+      ],
+      "studentCount": "number",
+      "createdAt": "timestamp",
+      "updatedAt": "timestamp"
+    }
+  },
+  "students": {
+    "documentId": "generated",
+    "fields": {
+      "studentId": "string (same as document id)",
+      "authUid": "string",
+      "name": "string",
+      "teacherId": "string",
+      "grade": "int",
+      "parentPhone": "string",
+      "status": [
+        "active"
+      ],
+      "activationCode": "string",
+      "totalScore": "number",
+      "createdAt": "timestamp"
+    },
+    "subcollections": {
+      "progress/{lectureId}": {
+        "studentId": "string",
+        "lectureId": "string",
+        "watchedPercent": "number 0..1",
+        "lastPositionSeconds": "int",
+        "durationSeconds": "int",
+        "completed": "bool",
+        "updatedAt": "timestamp"
+      }
+    }
+  },
+  "lectures": {
+    "documentId": "generated",
+    "fields": {
+      "title": "string",
+      "teacherId": "string",
+      "grade": "int",
+      "sequence": "int",
+      "previousLectureId": "string|null",
+      "videoUrl": "string (https)",
+      "createdAt": "timestamp",
+      "updatedAt": "timestamp"
+    },
+    "subcollections": {
+      "files/{fileId}": {
+        "name": "string",
+        "size": "int",
+        "storagePath": "string",
+        "createdAt": "timestamp"
+      }
+    }
+  },
+  "quizzes": {
+    "documentId": "generated",
+    "fields": {
+      "lectureId": "string",
+      "teacherId": "string",
+      "grade": "int",
+      "title": "string",
+      "type": [
+        "quiz",
+        "exam",
+        "homework"
+      ],
+      "timeLimitMinutes": "int",
+      "randomizeQuestions": "bool",
+      "totalScore": "int",
+      "questions": [
+        {
+          "id": "string",
+          "text": "string",
+          "type": [
+            "multipleChoice",
+            "shortAnswer"
+          ],
+          "options": [
+            "string"
+          ],
+          "points": "int"
+        }
+      ],
+      "createdAt": "timestamp"
+    },
+    "subcollections": {
+      "answerKey/{questionId}": {
+        "answer": "string",
+        "_note": "Readable and writable only by the teacher who owns the quiz, and the admin. Never readable by a student."
+      }
     }
   },
   "submissions": {
-    "documentId": "id",
+    "documentId": "generated",
     "fields": {
-      "id": "string",
       "quizId": "string",
+      "lectureId": "string",
       "studentId": "string",
-      "answers": [
-        {
-          "questionId": "string",
-          "answer": "string"
-        }
-      ],
-      "score": "number",
+      "teacherId": "string",
+      "answers": "{questionId: string}",
+      "totalScore": "int",
       "submittedAt": "timestamp",
-      "status": "string"
+      "score": "int (written only by the owning teacher when grading)",
+      "gradedAt": "timestamp (teacher only)"
     }
   },
-  "violations": {
-    "documentId": "id",
+  "questions": {
+    "_note": "Student questions to the teacher (the Q&A loop), not quiz questions.",
+    "documentId": "generated",
     "fields": {
-      "id": "string",
+      "lectureId": "string",
       "studentId": "string",
-      "quizId": "string",
-      "type": ["app_exit", "screenshot_attempt"],
-      "timestamp": "timestamp"
+      "teacherId": "string",
+      "message": "string 3..1000",
+      "status": [
+        "open",
+        "answered"
+      ],
+      "answer": "string (teacher only)",
+      "answeredAt": "timestamp (teacher only)",
+      "createdAt": "timestamp"
+    }
+  },
+  "codes": {
+    "documentId": "8-character code",
+    "fields": {
+      "code": "string (same as document id)",
+      "teacherId": "string",
+      "packageId": "string",
+      "allowedGrades": [
+        "int"
+      ],
+      "isUsed": "bool",
+      "expiresAt": "timestamp",
+      "createdAt": "timestamp",
+      "studentId": "string (set when redeemed)",
+      "usedAt": "timestamp (set when redeemed)"
+    }
+  },
+  "packages": {
+    "documentId": "generated",
+    "fields": {
+      "name": "string",
+      "codeCount": "number",
+      "durationDays": "int",
+      "price": "number",
+      "createdAt": "timestamp",
+      "createdBy": "string"
     }
   }
 }
