@@ -8,6 +8,7 @@ import '../../features/auth/presentation/pages/forgot_password_page.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
 import '../../features/auth/presentation/pages/splash_page.dart';
 import '../../features/grading/presentation/pages/grade_submission_page.dart';
+import '../../features/honor_roll/presentation/pages/honor_roll_page.dart';
 import '../../features/grading/presentation/pages/grading_queue_page.dart';
 import '../../features/lecture/presentation/pages/lecture_details_page.dart';
 import '../../features/reports/presentation/pages/parent_reports_page.dart';
@@ -151,6 +152,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/teacher/reports',
         builder: (context, state) => const ParentReportsPage(),
+      ),
+      GoRoute(
+        path: '/teacher/honor-roll',
+        builder: (context, state) => const HonorRollPage(),
       ),
       GoRoute(
         path: '/student',
