@@ -61,6 +61,9 @@ class _ExamGuardState extends ConsumerState<ExamGuard>
       barrierDismissible: false,
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.warning_amber_rounded),
+        // The default icon padding leaves a block of empty space above the
+        // text, so the dialog reads as if something failed to load.
+        iconPadding: const EdgeInsets.only(top: 18, bottom: 2),
         title: const Text('خرجت من الاختبار'),
         content: Text(
           [
@@ -86,12 +89,14 @@ class _ExamGuardState extends ConsumerState<ExamGuard>
       builder: (context) => AlertDialog(
         title: const Text('إنهاء الاختبار؟'),
         content: const Text('إذا خرجت الآن لن تُسلَّم إجاباتك.'),
+        // Getting back into the exam is the emphasised choice: a stray tap on
+        // this dialog must not throw the answers away.
         actions: [
-          TextButton(
+          FilledButton(
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('متابعة الاختبار'),
           ),
-          FilledButton(
+          TextButton(
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('خروج'),
           ),
