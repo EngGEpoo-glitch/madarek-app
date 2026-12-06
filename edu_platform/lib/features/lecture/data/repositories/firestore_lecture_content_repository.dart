@@ -1,0 +1,606 @@
+import 'dart:io';
+import 'dart:math';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../../../../core/error/failures.dart';
+import '../../../../shared/models/app_user.dart';
+import '../../../../shared/models/lecture.dart';
+import '../../../../shared/models/lecture_file.dart';
+import '../../../../shared/models/lecture_progress.dart';
+import '../../../../shared/models/lecture_quiz.dart';
+import '../../domain/repositories/lecture_content_repository.dart';
+
+class FirestoreLectureContentRepository implements LectureContentRepository {
+  FirestoreLectureContentRepository({
+    FirebaseAuth? auth,
+    FirebaseFirestore? firestore,
+    FirebaseStorage? storage,
+  }) : _auth = auth ?? FirebaseAuth.instance,
+       _firestore = firestore ?? FirebaseFirestore.instance,
+       _storage = storage ?? FirebaseStorage.instance;
+
+  static const _maximumPdfBytes = 25 * 1024 * 1024;
+  final FirebaseAuth _auth;
+  final FirebaseFirestore _firestore;
+  final FirebaseStorage _storage;
+
+  @override
+  Future<List<int>> getAllowedGradesForTeacher() async {
+    final user = _auth.currentUser;
+    if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
+
+    try {
+      final snapshot = await _firestore
+          .collection('teachers')
+          .doc(user.uid)
+          .get();
+      final grades =
+          (snapshot.data()?['allowedGrades'] as List<dynamic>? ?? [])
+              .whereType<num>()
+              .map((grade) => grade.toInt())
+              .where((grade) => grade >= 1 && grade <= 12)
+              .toSet()
+              .toList()
+            ..sort();
+      return grades;
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر تحميل الصفوف المسموحة.');
+    }
+  }
+
+  @override
+  Future<Lecture> createLecture({
+    required String title,
+    required int grade,
+  }) async {
+    final user = _auth.currentUser;
+    final normalizedTitle = title.trim();
+    if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
+    if (normalizedTitle.isEmpty || grade < 1 || grade > 12) {
+      throw const AppFailure('أدخل عنوانًا وصفًا دراسيًا صحيحًا.');
+    }
+
+    try {
+      final reference = _firestore.collection('lectures').doc();
+      final existingLectures = await _firestore
+          .collection('lectures')
+          .where('teacherId', isEqualTo: user.uid)
+          .get();
+      final sameGrade =
+          existingLectures.docs
+              .where((document) => document.data()['grade'] == grade)
+              .toList()
+            ..sort((left, right) {
+              final leftAt = left.data()['createdAt'];
+              final rightAt = right.data()['createdAt'];
+              final leftDate = leftAt is Timestamp
+                  ? leftAt.toDate()
+                  : DateTime.fromMillisecondsSinceEpoch(0);
+              final rightDate = rightAt is Timestamp
+                  ? rightAt.toDate()
+                  : DateTime.fromMillisecondsSinceEpoch(0);
+              return leftDate.compareTo(rightDate);
+            });
+      final previousLectureId = sameGrade.isEmpty ? null : sameGrade.last.id;
+      final sequence = sameGrade.length + 1;
+      final createdAt = DateTime.now();
+      await reference.set({
+        'title': normalizedTitle,
+        'teacherId': user.uid,
+        'grade': grade,
+        'sequence': sequence,
+        'previousLectureId': previousLectureId,
+        'videoUrl': '',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      return Lecture(
+        id: reference.id,
+        title: normalizedTitle,
+        teacherId: user.uid,
+        grade: grade,
+        sequence: sequence,
+        previousLectureId: previousLectureId,
+        createdAt: createdAt,
+      );
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر إنشاء المحاضرة.');
+    }
+  }
+
+  @override
+  Future<Lecture> getLecture(String lectureId) async {
+    try {
+      final snapshot = await _firestore
+          .collection('lectures')
+          .doc(lectureId)
+          .get();
+      final data = snapshot.data();
+      if (data == null) throw const AppFailure('المحاضرة غير موجودة.');
+      return _lectureFromData(lectureId, data);
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر تحميل المحاضرة.');
+    } on FormatException catch (error) {
+      throw AppFailure(error.message);
+    }
+  }
+
+  @override
+  Future<void> saveVideoUrl(String lectureId, String videoUrl) async {
+    final normalizedUrl = videoUrl.trim();
+    final uri = Uri.tryParse(normalizedUrl);
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      throw const AppFailure('أدخل رابط فيديو صالحًا يبدأ بـ https://');
+    }
+
+    try {
+      await _firestore.collection('lectures').doc(lectureId).update({
+        'videoUrl': normalizedUrl,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر حفظ رابط الفيديو.');
+    }
+  }
+
+  @override
+  Future<List<LectureFile>> getFiles(String lectureId) async {
+    try {
+      final snapshot = await _firestore
+          .collection('lectures')
+          .doc(lectureId)
+          .collection('files')
+          .get();
+      return snapshot.docs
+          .map((document) {
+            final data = document.data();
+            return LectureFile(
+              id: document.id,
+              name: data['name'] as String? ?? 'ملف PDF',
+              size: (data['size'] as num?)?.toInt() ?? 0,
+              storagePath: data['storagePath'] as String? ?? '',
+            );
+          })
+          .toList(growable: false);
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر تحميل ملفات المحاضرة.');
+    }
+  }
+
+  @override
+  Future<LectureFile> uploadPdf({
+    required String lectureId,
+    required String filePath,
+    required String fileName,
+  }) async {
+    final source = File(filePath);
+    if (!fileName.toLowerCase().endsWith('.pdf') ||
+        !await source.exists() ||
+        await source.length() == 0) {
+      throw const AppFailure('اختر ملف PDF صالحًا.');
+    }
+    if (await source.length() > _maximumPdfBytes) {
+      throw const AppFailure('حجم الملف يتجاوز الحد المسموح (25 ميجابايت).');
+    }
+
+    final fileHandle = await source.open();
+    final header = await fileHandle.read(5);
+    await fileHandle.close();
+    if (String.fromCharCodes(header) != '%PDF-') {
+      throw const AppFailure('محتوى الملف المحدد ليس ملف PDF صالحًا.');
+    }
+
+    final sanitizedName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final storagePath =
+        'lectures/$lectureId/${DateTime.now().microsecondsSinceEpoch}_$sanitizedName';
+    final storageReference = _storage.ref(storagePath);
+    try {
+      final upload = await storageReference.putFile(
+        source,
+        SettableMetadata(contentType: 'application/pdf'),
+      );
+      final fileReference = _firestore
+          .collection('lectures')
+          .doc(lectureId)
+          .collection('files')
+          .doc();
+      final data = {
+        'name': fileName,
+        'size': upload.totalBytes,
+        'storagePath': storagePath,
+        'createdAt': FieldValue.serverTimestamp(),
+      };
+      await fileReference.set(data);
+      return LectureFile(
+        id: fileReference.id,
+        name: fileName,
+        size: upload.totalBytes,
+        storagePath: storagePath,
+      );
+    } on FirebaseException catch (error) {
+      try {
+        await storageReference.delete();
+      } on FirebaseException catch (cleanupError) {
+        throw AppFailure(
+          'تعذر حفظ بيانات الملف (${error.message ?? error.code})، '
+          'كما تعذر حذف الملف المرفوع (${cleanupError.message ?? cleanupError.code}).',
+        );
+      }
+      throw AppFailure(error.message ?? 'تعذر رفع ملف PDF.');
+    }
+  }
+
+  @override
+  Future<String> downloadPdf(LectureFile lectureFile) async {
+    if (lectureFile.storagePath.isEmpty) {
+      throw const AppFailure('مسار ملف PDF غير صالح.');
+    }
+    try {
+      final directory = await getApplicationDocumentsDirectory();
+      final downloads = Directory(
+        '${directory.path}${Platform.pathSeparator}madarek_files',
+      );
+      await downloads.create(recursive: true);
+      final safeName = lectureFile.name.replaceAll(
+        RegExp(r'[^a-zA-Z0-9._-]'),
+        '_',
+      );
+      final destination = File(
+        '${downloads.path}${Platform.pathSeparator}'
+        '${DateTime.now().millisecondsSinceEpoch}_$safeName',
+      );
+      await _storage.ref(lectureFile.storagePath).writeToFile(destination);
+      return destination.path;
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر تنزيل ملف PDF.');
+    } on FileSystemException catch (error) {
+      throw AppFailure(error.message);
+    }
+  }
+
+  @override
+  Future<List<LectureQuiz>> getQuizzes(String lectureId) async {
+    final user = _auth.currentUser;
+    if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
+
+    try {
+      final roleData =
+          (await _firestore.collection('users').doc(user.uid).get()).data();
+      final role = userRoleFromString(roleData?['role'] as String?);
+      Query<Map<String, dynamic>> query = _firestore
+          .collection('quizzes')
+          .where('lectureId', isEqualTo: lectureId);
+
+      if (role == UserRole.teacher) {
+        query = query.where('teacherId', isEqualTo: user.uid);
+      } else if (role == UserRole.student) {
+        final studentId = roleData?['studentId'];
+        if (studentId is! String || studentId.isEmpty) return const [];
+        final studentData =
+            (await _firestore.collection('students').doc(studentId).get())
+                .data();
+        final teacherId = studentData?['teacherId'];
+        final grade = studentData?['grade'];
+        if (teacherId is! String || grade is! num) return const [];
+        query = query
+            .where('teacherId', isEqualTo: teacherId)
+            .where('grade', isEqualTo: grade.toInt());
+      } else {
+        return const [];
+      }
+
+      final snapshot = await query.get();
+      return snapshot.docs
+          .map((document) {
+            final data = document.data();
+            return LectureQuiz(
+              id: document.id,
+              lectureId: data['lectureId'] as String? ?? lectureId,
+              teacherId: data['teacherId'] as String? ?? '',
+              title: data['title'] as String? ?? '',
+              type: quizTypeFromString(data['type'] as String?),
+              timeLimitMinutes:
+                  (data['timeLimitMinutes'] as num?)?.toInt() ?? 0,
+              randomizeQuestions: data['randomizeQuestions'] == true,
+              totalScore: (data['totalScore'] as num?)?.toInt() ?? 0,
+              questions: _parseQuestions(data['questions']),
+            );
+          })
+          .toList(growable: false);
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر تحميل اختبارات المحاضرة.');
+    }
+  }
+
+  @override
+  Future<LectureQuiz> getQuiz(String quizId) async {
+    try {
+      final snapshot = await _firestore.collection('quizzes').doc(quizId).get();
+      final data = snapshot.data();
+      if (data == null) throw const AppFailure('الاختبار غير موجود.');
+      return LectureQuiz(
+        id: snapshot.id,
+        lectureId: data['lectureId'] as String? ?? '',
+        teacherId: data['teacherId'] as String? ?? '',
+        title: data['title'] as String? ?? '',
+        type: quizTypeFromString(data['type'] as String?),
+        timeLimitMinutes: (data['timeLimitMinutes'] as num?)?.toInt() ?? 0,
+        randomizeQuestions: data['randomizeQuestions'] == true,
+        totalScore: (data['totalScore'] as num?)?.toInt() ?? 0,
+        questions: _parseQuestions(data['questions']),
+      );
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر تحميل الاختبار.');
+    }
+  }
+
+  @override
+  Future<LectureQuiz> createQuiz({
+    required String lectureId,
+    required String title,
+    required QuizType type,
+    required int timeLimitMinutes,
+    required bool randomizeQuestions,
+    required List<QuizQuestion> questions,
+  }) async {
+    final user = _auth.currentUser;
+    final normalizedTitle = title.trim();
+    if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
+    final totalScore = questions.fold<int>(
+      0,
+      (total, question) => total + question.points,
+    );
+    if (normalizedTitle.isEmpty ||
+        timeLimitMinutes < 1 ||
+        questions.isEmpty ||
+        questions.any(
+          (question) =>
+              question.text.trim().isEmpty ||
+              question.correctAnswer.trim().isEmpty ||
+              question.points < 1 ||
+              (question.type == QuizQuestionType.multipleChoice &&
+                  (question.options.length < 2 ||
+                      !question.options.contains(question.correctAnswer))),
+        )) {
+      throw const AppFailure('أكمل بيانات الاختبار بصورة صحيحة.');
+    }
+
+    try {
+      final lecture = await getLecture(lectureId);
+      if (lecture.teacherId != user.uid) {
+        throw const AppFailure('لا تملك صلاحية إضافة اختبار لهذه المحاضرة.');
+      }
+      final reference = _firestore.collection('quizzes').doc();
+      await reference.set({
+        'lectureId': lectureId,
+        'teacherId': user.uid,
+        'grade': lecture.grade,
+        'title': normalizedTitle,
+        'type': type.value,
+        'timeLimitMinutes': timeLimitMinutes,
+        'randomizeQuestions': randomizeQuestions,
+        'totalScore': totalScore,
+        'questions': questions.map((question) => question.toJson()).toList(),
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      return LectureQuiz(
+        id: reference.id,
+        lectureId: lectureId,
+        teacherId: user.uid,
+        title: normalizedTitle,
+        type: type,
+        timeLimitMinutes: timeLimitMinutes,
+        randomizeQuestions: randomizeQuestions,
+        totalScore: totalScore,
+        questions: List.unmodifiable(questions),
+      );
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر إنشاء الاختبار.');
+    }
+  }
+
+  @override
+  Future<QuizSubmissionResult> submitQuiz({
+    required String quizId,
+    required Map<String, String> answers,
+  }) async {
+    final user = _auth.currentUser;
+    if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
+    try {
+      final userData =
+          (await _firestore.collection('users').doc(user.uid).get()).data();
+      final studentId = userData?['studentId'];
+      if (userData?['role'] != 'student' ||
+          studentId is! String ||
+          studentId.isEmpty) {
+        throw const AppFailure('تسليم الاختبار متاح للطالب فقط.');
+      }
+
+      final quiz = await getQuiz(quizId);
+      if (quiz.questions.isEmpty) {
+        throw const AppFailure('هذا الاختبار لا يحتوي على أسئلة.');
+      }
+      var score = 0;
+      for (final question in quiz.questions) {
+        final answer = answers[question.id]?.trim() ?? '';
+        if (answer.toLowerCase() ==
+            question.correctAnswer.trim().toLowerCase()) {
+          score += question.points;
+        }
+      }
+
+      final reference = await _firestore.collection('submissions').add({
+        'quizId': quiz.id,
+        'lectureId': quiz.lectureId,
+        'studentId': studentId,
+        'teacherId': quiz.teacherId,
+        'answers': answers,
+        'score': score,
+        'totalScore': quiz.totalScore,
+        'submittedAt': FieldValue.serverTimestamp(),
+      });
+      return QuizSubmissionResult(
+        score: score,
+        totalScore: quiz.totalScore,
+        submissionId: reference.id,
+      );
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر تسليم الاختبار.');
+    }
+  }
+
+  List<QuizQuestion> _parseQuestions(dynamic value) {
+    if (value is! List) return const [];
+    return value
+        .whereType<Map>()
+        .map(
+          (question) =>
+              QuizQuestion.fromJson(Map<String, dynamic>.from(question)),
+        )
+        .toList(growable: false);
+  }
+
+  @override
+  Future<Map<String, LectureProgress>> getStudentProgress() async {
+    final user = _auth.currentUser;
+    if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
+
+    try {
+      final userData =
+          (await _firestore.collection('users').doc(user.uid).get()).data();
+      final studentId = userData?['studentId'];
+      if (userData?['role'] != 'student' ||
+          studentId is! String ||
+          studentId.isEmpty) {
+        return const {};
+      }
+      final snapshot = await _firestore
+          .collection('students')
+          .doc(studentId)
+          .collection('progress')
+          .get();
+      return {
+        for (final document in snapshot.docs)
+          document.id: LectureProgress(
+            lectureId: document.id,
+            watchedPercent:
+                (document.data()['watchedPercent'] as num?)?.toDouble() ?? 0,
+            lastPositionSeconds:
+                (document.data()['lastPositionSeconds'] as num?)?.toInt() ?? 0,
+            durationSeconds:
+                (document.data()['durationSeconds'] as num?)?.toInt() ?? 0,
+            completed: document.data()['completed'] == true,
+          ),
+      };
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر تحميل تقدم المشاهدة.');
+    }
+  }
+
+  @override
+  Future<void> saveStudentProgress({
+    required String lectureId,
+    required int lastPositionSeconds,
+    required int durationSeconds,
+  }) async {
+    final user = _auth.currentUser;
+    if (user == null || durationSeconds <= 0 || lastPositionSeconds < 0) {
+      throw const AppFailure('بيانات تقدم الفيديو غير صالحة.');
+    }
+
+    try {
+      final userData =
+          (await _firestore.collection('users').doc(user.uid).get()).data();
+      final studentId = userData?['studentId'];
+      if (userData?['role'] != 'student' ||
+          studentId is! String ||
+          studentId.isEmpty) {
+        throw const AppFailure('حفظ التقدم متاح لحساب الطالب فقط.');
+      }
+
+      final progressReference = _firestore
+          .collection('students')
+          .doc(studentId)
+          .collection('progress')
+          .doc(lectureId);
+      await _firestore.runTransaction((transaction) async {
+        final existing = await transaction.get(progressReference);
+        final previous = existing.data();
+        final incoming = min(lastPositionSeconds / durationSeconds, 1.0);
+        final previousPercent =
+            (previous?['watchedPercent'] as num?)?.toDouble() ?? 0;
+        final percent = max(incoming, previousPercent);
+        final savedPosition = percent > incoming
+            ? (previous?['lastPositionSeconds'] as num?)?.toInt() ??
+                  lastPositionSeconds
+            : lastPositionSeconds;
+
+        transaction.set(progressReference, {
+          'studentId': studentId,
+          'lectureId': lectureId,
+          'watchedPercent': percent,
+          'lastPositionSeconds': savedPosition,
+          'durationSeconds': durationSeconds,
+          'completed': percent >= 0.8,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      });
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر حفظ تقدم المشاهدة.');
+    }
+  }
+
+  @override
+  Future<void> askTeacher({
+    required String lectureId,
+    required String question,
+  }) async {
+    final user = _auth.currentUser;
+    final message = question.trim();
+    if (user == null || message.length < 3 || message.length > 1000) {
+      throw const AppFailure('اكتب سؤالًا من 3 إلى 1000 حرف.');
+    }
+
+    try {
+      final userData =
+          (await _firestore.collection('users').doc(user.uid).get()).data();
+      final studentId = userData?['studentId'];
+      if (userData?['role'] != 'student' ||
+          studentId is! String ||
+          studentId.isEmpty) {
+        throw const AppFailure('إرسال الأسئلة متاح لحساب الطالب فقط.');
+      }
+
+      final studentData =
+          (await _firestore.collection('students').doc(studentId).get()).data();
+      final lecture = await getLecture(lectureId);
+      if (studentData?['teacherId'] != lecture.teacherId ||
+          studentData?['grade'] != lecture.grade) {
+        throw const AppFailure('لا يمكنك إرسال سؤال عن هذه المحاضرة.');
+      }
+
+      await _firestore.collection('questions').add({
+        'lectureId': lectureId,
+        'studentId': studentId,
+        'teacherId': lecture.teacherId,
+        'message': message,
+        'status': 'open',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر إرسال السؤال للمدرس.');
+    }
+  }
+
+  Lecture _lectureFromData(String id, Map<String, dynamic> data) {
+    final createdAt = data['createdAt'];
+    return Lecture.fromJson({
+      ...data,
+      'id': id,
+      if (createdAt is Timestamp) 'createdAt': createdAt.toDate(),
+    });
+  }
+}

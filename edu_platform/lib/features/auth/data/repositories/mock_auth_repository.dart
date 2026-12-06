@@ -1,0 +1,43 @@
+import 'dart:async';
+
+import '../../../../core/error/exceptions.dart';
+import '../../../../core/error/failures.dart';
+import '../../../../shared/data/mock_data.dart';
+import '../../../../shared/models/app_user.dart';
+import '../../domain/repositories/auth_repository.dart';
+
+class MockAuthRepository implements AuthRepository {
+  final _authChanges = StreamController<AppUser?>.broadcast(sync: true);
+  AppUser? _currentUser;
+
+  @override
+  Stream<AppUser?> authStateChanges() async* {
+    yield _currentUser;
+    yield* _authChanges.stream;
+  }
+
+  @override
+  Future<AppResult<AppUser>> login(String identifier, String password) async {
+    if (password.isEmpty) {
+      return const AppError(AppFailure('أدخل كلمة المرور للمتابعة.'));
+    }
+
+    try {
+      final user = MockData.users.firstWhere(
+        (user) => user.id == identifier.trim(),
+      );
+      _currentUser = user;
+      _authChanges.add(user);
+      return AppSuccess(user);
+    } on StateError {
+      const exception = AuthenticationException('بيانات الدخول غير صحيحة.');
+      return AppError(AppFailure(exception.message));
+    }
+  }
+
+  @override
+  Future<void> logout() async {
+    _currentUser = null;
+    _authChanges.add(null);
+  }
+}

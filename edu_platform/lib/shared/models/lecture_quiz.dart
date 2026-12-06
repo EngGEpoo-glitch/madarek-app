@@ -1,0 +1,102 @@
+enum QuizType { quiz, exam, homework }
+
+enum QuizQuestionType { multipleChoice, shortAnswer }
+
+QuizQuestionType quizQuestionTypeFromString(String? value) =>
+    value == 'multipleChoice'
+    ? QuizQuestionType.multipleChoice
+    : QuizQuestionType.shortAnswer;
+
+class QuizQuestion {
+  const QuizQuestion({
+    required this.id,
+    required this.text,
+    required this.type,
+    required this.options,
+    required this.correctAnswer,
+    required this.points,
+  });
+
+  final String id;
+  final String text;
+  final QuizQuestionType type;
+  final List<String> options;
+  final String correctAnswer;
+  final int points;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'text': text,
+    'type': type.name,
+    'options': options,
+    'correctAnswer': correctAnswer,
+    'points': points,
+  };
+
+  factory QuizQuestion.fromJson(Map<String, dynamic> json) => QuizQuestion(
+    id: json['id'] as String? ?? '',
+    text: json['text'] as String? ?? '',
+    type: quizQuestionTypeFromString(json['type'] as String?),
+    options: (json['options'] as List<dynamic>? ?? [])
+        .whereType<String>()
+        .toList(),
+    correctAnswer: json['correctAnswer'] as String? ?? '',
+    points: (json['points'] as num?)?.toInt() ?? 0,
+  );
+}
+
+QuizType quizTypeFromString(String? value) => switch (value) {
+  'exam' => QuizType.exam,
+  'homework' => QuizType.homework,
+  _ => QuizType.quiz,
+};
+
+extension QuizTypeLabel on QuizType {
+  String get label => switch (this) {
+    QuizType.quiz => 'كويز',
+    QuizType.exam => 'امتحان',
+    QuizType.homework => 'واجب',
+  };
+
+  String get value => switch (this) {
+    QuizType.quiz => 'quiz',
+    QuizType.exam => 'exam',
+    QuizType.homework => 'homework',
+  };
+}
+
+class LectureQuiz {
+  const LectureQuiz({
+    required this.id,
+    required this.lectureId,
+    required this.teacherId,
+    required this.title,
+    required this.type,
+    required this.timeLimitMinutes,
+    required this.randomizeQuestions,
+    required this.totalScore,
+    this.questions = const [],
+  });
+
+  final String id;
+  final String lectureId;
+  final String teacherId;
+  final String title;
+  final QuizType type;
+  final int timeLimitMinutes;
+  final bool randomizeQuestions;
+  final int totalScore;
+  final List<QuizQuestion> questions;
+}
+
+class QuizSubmissionResult {
+  const QuizSubmissionResult({
+    required this.score,
+    required this.totalScore,
+    required this.submissionId,
+  });
+
+  final int score;
+  final int totalScore;
+  final String submissionId;
+}

@@ -1,0 +1,41 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
+
+import '../../features/auth/domain/repositories/auth_repository.dart';
+import '../../shared/models/app_user.dart';
+import 'repository_providers.dart';
+
+final authStateProvider = StreamProvider<AppUser?>(
+  (ref) => ref.watch(authRepositoryProvider).authStateChanges(),
+);
+
+class AuthController extends StateNotifier<AppUser?> {
+  AuthController(this._repository) : super(null);
+
+  final AuthRepository _repository;
+
+  void syncUser(AppUser? user) => state = user;
+
+  Future<void> login(String identifier, String password) async {
+    final result = await _repository.login(identifier, password);
+    result.fold<void>(
+      onSuccess: (user) => state = user,
+      onFailure: (failure) => throw failure,
+    );
+  }
+
+  Future<void> logout() async {
+    await _repository.logout();
+    state = null;
+  }
+}
+
+final authControllerProvider = StateNotifierProvider<AuthController, AppUser?>((
+  ref,
+) {
+  final controller = AuthController(ref.watch(authRepositoryProvider));
+  ref.listen(authStateProvider, (previous, next) {
+    next.whenData(controller.syncUser);
+  });
+  return controller;
+});

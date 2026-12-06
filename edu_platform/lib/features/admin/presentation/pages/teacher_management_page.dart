@@ -1,0 +1,281 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/error/failures.dart';
+import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/error_view.dart';
+import '../../../../core/widgets/loading_view.dart';
+import '../../domain/models/teacher_profile.dart';
+import '../providers/admin_providers.dart';
+
+class TeacherManagementPage extends ConsumerWidget {
+  const TeacherManagementPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final teachers = ref.watch(teachersProvider);
+    return teachers.when(
+      loading: () => const LoadingView(),
+      error: (error, stackTrace) => ErrorView(
+        message: _errorMessage(error),
+        onRetry: () => ref.invalidate(teachersProvider),
+      ),
+      data: (items) => ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          AppButton.primary(
+            label: 'إضافة مدرس',
+            icon: Icons.person_add_alt_1_rounded,
+            onPressed: () => _openTeacherForm(context, ref),
+          ),
+          const SizedBox(height: 14),
+          if (items.isEmpty)
+            const _EmptyPanel(
+              icon: Icons.school_outlined,
+              title: 'لا يوجد مدرسون بعد',
+              subtitle: 'أضف أول مدرس لبدء إدارة المنصة.',
+            )
+          else
+            for (final teacher in items)
+              Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  leading: CircleAvatar(
+                    backgroundColor: const Color(0xFFEDEBFF),
+                    child: Text(
+                      teacher.name.isEmpty
+                          ? 'م'
+                          : teacher.name.characters.first,
+                      style: const TextStyle(
+                        color: Color(0xFF5B4FE9),
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  title: Text(
+                    teacher.name,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    '${teacher.email}\n${teacher.studentCount} طالب • الصفوف ${teacher.allowedGrades.join('، ')}',
+                  ),
+                  isThreeLine: true,
+                  trailing: IconButton(
+                    tooltip: 'تعديل بيانات المدرس',
+                    onPressed: () =>
+                        _openTeacherForm(context, ref, teacher: teacher),
+                    icon: const Icon(Icons.edit_outlined),
+                  ),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openTeacherForm(
+    BuildContext context,
+    WidgetRef ref, {
+    TeacherProfile? teacher,
+  }) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => _TeacherFormDialog(teacher: teacher),
+    );
+    if (saved == true) {
+      ref.invalidate(teachersProvider);
+      ref.invalidate(adminStatsProvider);
+    }
+  }
+
+  static String _errorMessage(Object error) =>
+      error is AppFailure ? error.message : 'تعذر تحميل بيانات المدرسين.';
+}
+
+class _TeacherFormDialog extends ConsumerStatefulWidget {
+  const _TeacherFormDialog({this.teacher});
+
+  final TeacherProfile? teacher;
+
+  @override
+  ConsumerState<_TeacherFormDialog> createState() => _TeacherFormDialogState();
+}
+
+class _TeacherFormDialogState extends ConsumerState<_TeacherFormDialog> {
+  late final _nameController = TextEditingController(
+    text: widget.teacher?.name ?? '',
+  );
+  late final _emailController = TextEditingController(
+    text: widget.teacher?.email ?? '',
+  );
+  late final _phoneController = TextEditingController(
+    text: widget.teacher?.phone ?? '',
+  );
+  final _passwordController = TextEditingController();
+  late final Set<int> _selectedGrades = {...?widget.teacher?.allowedGrades};
+  bool _isSaving = false;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _emailController.dispose();
+    _phoneController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.teacher == null ? 'إضافة مدرس' : 'تعديل بيانات مدرس'),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _nameController,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'اسم المدرس'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _emailController,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'البريد الإلكتروني',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _phoneController,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(labelText: 'رقم الهاتف'),
+              ),
+              if (widget.teacher == null) ...[
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _passwordController,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'كلمة المرور الأولية',
+                    helperText:
+                        'أدخل 6 أحرف على الأقل، ثم شاركها مع المدرس بأمان.',
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              const Text(
+                'الصفوف المسموح بها',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (var grade = 1; grade <= 12; grade++)
+                    FilterChip(
+                      label: Text('$grade'),
+                      selected: _selectedGrades.contains(grade),
+                      onSelected: (selected) => setState(() {
+                        if (selected) {
+                          _selectedGrades.add(grade);
+                        } else {
+                          _selectedGrades.remove(grade);
+                        }
+                      }),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.pop(context, false),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          onPressed: _isSaving ? null : _save,
+          child: Text(_isSaving ? 'جارٍ الحفظ...' : 'حفظ'),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _save() async {
+    final name = _nameController.text.trim();
+    final email = _emailController.text.trim();
+    final phone = _phoneController.text.trim();
+    final password = _passwordController.text;
+    if (name.isEmpty ||
+        !email.contains('@') ||
+        phone.isEmpty ||
+        _selectedGrades.isEmpty ||
+        (widget.teacher == null && password.length < 6)) {
+      _showMessage('أكمل البيانات واختر صفًا دراسيًا واحدًا على الأقل.');
+      return;
+    }
+
+    setState(() => _isSaving = true);
+    try {
+      await ref
+          .read(adminRepositoryProvider)
+          .saveTeacher(
+            teacherId: widget.teacher?.id,
+            name: name,
+            email: email,
+            phone: phone,
+            allowedGrades: _selectedGrades.toList()..sort(),
+            initialPassword: widget.teacher == null ? password : null,
+          );
+      if (mounted) Navigator.pop(context, true);
+    } on AppFailure catch (failure) {
+      _showMessage(failure.message);
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+}
+
+class _EmptyPanel extends StatelessWidget {
+  const _EmptyPanel({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 38),
+      child: Column(
+        children: [
+          Icon(icon, size: 40, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(height: 10),
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(subtitle, style: TextStyle(color: Colors.grey.shade600)),
+        ],
+      ),
+    );
+  }
+}

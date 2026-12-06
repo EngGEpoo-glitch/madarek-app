@@ -1,0 +1,144 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../features/chat/presentation/pages/chat_bot_page.dart';
+import '../../features/admin/presentation/pages/admin_dashboard.dart';
+import '../../features/auth/presentation/pages/login_page.dart';
+import '../../features/auth/presentation/pages/splash_page.dart';
+import '../../features/lecture/presentation/pages/lecture_details_page.dart';
+import '../../features/lecture/presentation/pages/create_quiz_page.dart';
+import '../../features/lecture/presentation/pages/take_quiz_page.dart';
+import '../../features/lecture/presentation/pages/lecture_video_player_page.dart';
+import '../../features/student/presentation/pages/student_dashboard.dart';
+import '../../features/student/presentation/pages/student_registration_page.dart';
+import '../../features/teacher/presentation/pages/teacher_dashboard.dart';
+import '../../features/teacher/presentation/pages/lecture_editor_page.dart';
+import '../providers/auth_provider.dart';
+import '../../shared/models/app_user.dart';
+
+class _RouterRefreshNotifier extends ChangeNotifier {
+  void refresh() => notifyListeners();
+}
+
+final appRouterProvider = Provider<GoRouter>((ref) {
+  final refreshNotifier = _RouterRefreshNotifier();
+  ref.listen(
+    authControllerProvider,
+    (previous, next) => refreshNotifier.refresh(),
+  );
+
+  final router = GoRouter(
+    initialLocation: '/splash',
+    refreshListenable: refreshNotifier,
+    redirect: (context, state) {
+      final user = ref.read(authControllerProvider);
+      final location = state.matchedLocation;
+      final isEntryPage =
+          location == '/splash' ||
+          location == '/login' ||
+          location == '/student/register';
+
+      if (user == null) {
+        return isEntryPage ? null : '/login';
+      }
+
+      if (isEntryPage || location == '/') {
+        return user.role.route;
+      }
+
+      final isRoleRoute =
+          location == user.role.route ||
+          location.startsWith('${user.role.route}/');
+      final isLectureRoute =
+          location.startsWith('/lectures/') &&
+          (user.role == UserRole.teacher || user.role == UserRole.student);
+      final isQuizRoute =
+          location.startsWith('/quizzes/') && user.role == UserRole.student;
+      final isChatRoute =
+          location.startsWith('/chat/') &&
+          (user.role == UserRole.teacher || user.role == UserRole.student);
+      if (!isRoleRoute && !isLectureRoute && !isQuizRoute && !isChatRoute) {
+        return user.role.route;
+      }
+
+      return null;
+    },
+    routes: [
+      GoRoute(path: '/', builder: (context, state) => const SplashPage()),
+      GoRoute(path: '/splash', builder: (context, state) => const SplashPage()),
+      GoRoute(path: '/login', builder: (context, state) => const LoginPage()),
+      GoRoute(
+        path: '/student/register',
+        builder: (context, state) => const StudentRegistrationPage(),
+      ),
+      GoRoute(
+        path: '/teacher/lectures/new',
+        builder: (context, state) => const LectureEditorPage(),
+      ),
+      GoRoute(
+        path: '/lectures/:lectureId/quizzes/new',
+        builder: (context, state) =>
+            CreateQuizPage(lectureId: state.pathParameters['lectureId']!),
+      ),
+      GoRoute(
+        path: '/quizzes/:quizId',
+        builder: (context, state) =>
+            TakeQuizPage(quizId: state.pathParameters['quizId']!),
+      ),
+      GoRoute(
+        path: '/chat/ai-tutor',
+        builder: (context, state) => const ChatBotPage(
+          chatTitle: 'اسأل المدرس الذكي',
+          systemPrompt: 'أنت مدرس خبير. أجب على أسئلة الطالب بناءً على محتوى الفيديو التعليمي.',
+        ),
+      ),
+      GoRoute(
+        path: '/chat/technical-support',
+        builder: (context, state) => const ChatBotPage(
+          chatTitle: 'الدعم الفني',
+          systemPrompt: 'أنت مساعد دعم فني. ساعد الطالب في حل أي مشكلة تقنية.',
+        ),
+      ),
+      GoRoute(
+        path: '/lectures/:lectureId/video',
+        builder: (context, state) {
+          final args = state.extra;
+          return LectureVideoPlayerPage(
+            arguments: args is VideoPlayerRouteArgs
+                ? args
+                : VideoPlayerRouteArgs(
+                    lectureId: state.pathParameters['lectureId']!,
+                    videoUrl: '',
+                    trackProgress: false,
+                  ),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/lectures/:lectureId',
+        builder: (context, state) =>
+            LectureDetailsPage(lectureId: state.pathParameters['lectureId']!),
+      ),
+      GoRoute(
+        path: '/admin',
+        builder: (context, state) => const AdminDashboard(),
+      ),
+      GoRoute(
+        path: '/teacher',
+        builder: (context, state) => const TeacherDashboard(),
+      ),
+      GoRoute(
+        path: '/student',
+        builder: (context, state) => const StudentDashboard(),
+      ),
+    ],
+  );
+
+  ref.onDispose(() {
+    router.dispose();
+    refreshNotifier.dispose();
+  });
+
+  return router;
+});

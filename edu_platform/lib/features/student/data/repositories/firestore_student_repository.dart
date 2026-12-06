@@ -1,0 +1,237 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+
+import '../../../../core/error/failures.dart';
+import '../../../../shared/models/student_account.dart';
+import '../../domain/models/student_profile.dart';
+import '../../domain/repositories/student_repository.dart';
+
+class FirestoreStudentRepository implements StudentRepository {
+  FirestoreStudentRepository({FirebaseAuth? auth, FirebaseFirestore? firestore})
+    : _auth = auth ?? FirebaseAuth.instance,
+      _firestore = firestore ?? FirebaseFirestore.instance;
+
+  final FirebaseAuth _auth;
+  final FirebaseFirestore _firestore;
+
+  @override
+  Future<List<int>> getAllowedGradesForCode(String code) async {
+    try {
+      final normalizedCode = code.trim().toUpperCase();
+      final snapshot = await _firestore
+          .collection('codes')
+          .doc(normalizedCode)
+          .get();
+      final data = snapshot.data();
+      if (data == null) {
+        throw const AppFailure('كود التفعيل غير صحيح.');
+      }
+      if (data['isUsed'] != false) {
+        throw const AppFailure('كود التفعيل مستخدم بالفعل.');
+      }
+      final expiresAt = data['expiresAt'];
+      if (expiresAt is! Timestamp ||
+          !expiresAt.toDate().isAfter(DateTime.now())) {
+        throw const AppFailure('انتهت صلاحية كود التفعيل.');
+      }
+
+      final grades =
+          (data['allowedGrades'] as List<dynamic>? ?? [])
+              .whereType<num>()
+              .map((grade) => grade.toInt())
+              .where((grade) => grade >= 1 && grade <= 12)
+              .toSet()
+              .toList()
+            ..sort();
+      return grades.isEmpty
+          ? List<int>.generate(12, (index) => index + 1)
+          : grades;
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر التحقق من كود التفعيل.');
+    }
+  }
+
+  @override
+  Future<String> register({
+    required String code,
+    required String name,
+    required String parentPhone,
+    required int grade,
+  }) async {
+    final normalizedCode = code.trim().toUpperCase();
+    final normalizedName = name.trim();
+    final normalizedPhone = parentPhone.trim();
+    if (normalizedCode.length < 6 ||
+        normalizedName.isEmpty ||
+        normalizedPhone.isEmpty ||
+        grade < 1 ||
+        grade > 12) {
+      throw const AppFailure('أكمل بيانات التسجيل بصورة صحيحة.');
+    }
+
+    FirebaseApp? secondaryApp;
+    User? createdUser;
+    var registrationCommitted = false;
+    try {
+      final studentId = _firestore.collection('students').doc().id;
+      final email = studentAuthEmail(studentId);
+      secondaryApp = await Firebase.initializeApp(
+        name: 'student-registration-${DateTime.now().microsecondsSinceEpoch}',
+        options: Firebase.app().options,
+      );
+      final secondaryAuth = FirebaseAuth.instanceFor(app: secondaryApp);
+      final credential = await secondaryAuth.createUserWithEmailAndPassword(
+        email: email,
+        password: normalizedCode,
+      );
+      createdUser = credential.user;
+      if (createdUser == null) {
+        throw const AppFailure('تعذر إنشاء حساب الطالب.');
+      }
+
+      final registrationFirestore = FirebaseFirestore.instanceFor(
+        app: secondaryApp,
+      );
+      final studentRef = registrationFirestore
+          .collection('students')
+          .doc(studentId);
+      final userRef = registrationFirestore
+          .collection('users')
+          .doc(createdUser.uid);
+      final codeRef = registrationFirestore
+          .collection('codes')
+          .doc(normalizedCode);
+
+      await registrationFirestore.runTransaction((transaction) async {
+        final codeSnapshot = await transaction.get(codeRef);
+        final codeData = codeSnapshot.data();
+        if (codeData == null) {
+          throw const AppFailure('كود التفعيل غير صحيح.');
+        }
+        if (codeData['isUsed'] != false) {
+          throw const AppFailure('كود التفعيل مستخدم بالفعل.');
+        }
+        final expiresAt = codeData['expiresAt'];
+        if (expiresAt is! Timestamp ||
+            !expiresAt.toDate().isAfter(DateTime.now())) {
+          throw const AppFailure('انتهت صلاحية كود التفعيل.');
+        }
+
+        transaction
+          ..set(studentRef, {
+            'studentId': studentId,
+            'authUid': createdUser!.uid,
+            'name': normalizedName,
+            'teacherId': codeData['teacherId'],
+            'grade': grade,
+            'parentPhone': normalizedPhone,
+            'status': 'active',
+            'activationCode': normalizedCode,
+            'createdAt': FieldValue.serverTimestamp(),
+            'totalScore': 0,
+          })
+          ..set(userRef, {
+            'role': 'student',
+            'name': normalizedName,
+            'studentId': studentId,
+            'createdAt': FieldValue.serverTimestamp(),
+          })
+          ..update(codeRef, {
+            'isUsed': true,
+            'studentId': studentId,
+            'usedAt': FieldValue.serverTimestamp(),
+          });
+      });
+      registrationCommitted = true;
+
+      try {
+        await _auth.signInWithEmailAndPassword(
+          email: email,
+          password: normalizedCode,
+        );
+      } on FirebaseAuthException {
+        throw AppFailure(
+          'تم إنشاء الحساب. رقم الطالب $studentId؛ سجّل الدخول بهذا الرقم وكود التفعيل.',
+        );
+      }
+      return studentId;
+    } on FirebaseAuthException catch (error) {
+      throw AppFailure(_authErrorMessage(error));
+    } on FirebaseException catch (error) {
+      if (createdUser != null && !registrationCommitted) {
+        await _deleteUncommittedAuthUser(createdUser);
+      }
+      throw AppFailure(error.message ?? 'تعذر إكمال تسجيل الطالب.');
+    } on AppFailure {
+      if (createdUser != null && !registrationCommitted) {
+        await _deleteUncommittedAuthUser(createdUser);
+      }
+      rethrow;
+    } finally {
+      await secondaryApp?.delete();
+    }
+  }
+
+  @override
+  Future<StudentProfile> getCurrentStudent() async {
+    final currentUser = _auth.currentUser;
+    if (currentUser == null) {
+      throw const AppFailure('سجّل الدخول لعرض بيانات الطالب.');
+    }
+
+    try {
+      final userSnapshot = await _firestore
+          .collection('users')
+          .doc(currentUser.uid)
+          .get();
+      final studentId = userSnapshot.data()?['studentId'];
+      if (studentId is! String || studentId.isEmpty) {
+        throw const AppFailure('تعذر العثور على حساب الطالب.');
+      }
+
+      final studentSnapshot = await _firestore
+          .collection('students')
+          .doc(studentId)
+          .get();
+      final data = studentSnapshot.data();
+      if (data == null) {
+        throw const AppFailure('لم يتم العثور على بيانات الطالب.');
+      }
+      if (data['status'] != 'active') {
+        throw const AppFailure('حساب الطالب غير نشط حاليًا.');
+      }
+
+      return StudentProfile(
+        id: studentId,
+        name: data['name'] as String? ?? '',
+        teacherId: data['teacherId'] as String? ?? '',
+        grade: (data['grade'] as num?)?.toInt() ?? 0,
+        parentPhone: data['parentPhone'] as String? ?? '',
+      );
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر تحميل بيانات الطالب.');
+    }
+  }
+
+  Future<void> _deleteUncommittedAuthUser(User user) async {
+    try {
+      await user.delete();
+    } on FirebaseAuthException catch (error) {
+      throw AppFailure(
+        'تعذر إكمال التسجيل (${error.message ?? error.code})، '
+        'كما تعذر تنظيف حساب الدخول المؤقت (${error.code}).',
+      );
+    }
+  }
+
+  String _authErrorMessage(FirebaseAuthException error) {
+    return switch (error.code) {
+      'email-already-in-use' => 'هذا الكود مرتبط بحساب مسجل مسبقًا.',
+      'invalid-email' => 'تعذر إنشاء بريد الطالب الاصطناعي.',
+      'weak-password' => 'كود التفعيل لا يصلح ككلمة مرور؛ تواصل مع المدرس.',
+      'operation-not-allowed' => 'فعّل تسجيل الدخول بالبريد وكلمة المرور في إعدادات Firebase Authentication.',
+      _ => error.message ?? 'تعذر إنشاء حساب الطالب.',
+    };
+  }
+}

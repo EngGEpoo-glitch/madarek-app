@@ -1,0 +1,358 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userDocumentPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasUserProfile() {
+      return signedIn() && exists(userDocumentPath(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return hasUserProfile()
+        && get(userDocumentPath(request.auth.uid)).data.role == 'admin';
+    }
+
+    function isTeacher() {
+      return hasUserProfile()
+        && get(userDocumentPath(request.auth.uid)).data.role == 'teacher';
+    }
+
+    function isStudent() {
+      return hasUserProfile()
+        && get(userDocumentPath(request.auth.uid)).data.role == 'student';
+    }
+
+    function studentDocumentPath(uid) {
+      return /databases/$(database)/documents/students/$(uid);
+    }
+
+    function codeDocumentPath(code) {
+      return /databases/$(database)/documents/codes/$(code);
+    }
+
+    function packageDocumentPath(packageId) {
+      return /databases/$(database)/documents/packages/$(packageId);
+    }
+
+    function teacherDocumentPath(teacherId) {
+      return /databases/$(database)/documents/teachers/$(teacherId);
+    }
+
+    function lectureDocumentPath(lectureId) {
+      return /databases/$(database)/documents/lectures/$(lectureId);
+    }
+
+    function studentProgressPath(studentId, lectureId) {
+      return /databases/$(database)/documents/students/$(studentId)/progress/$(lectureId);
+    }
+
+    function authenticatedStudentId() {
+      return get(userDocumentPath(request.auth.uid)).data.studentId;
+    }
+
+    function teacherCanCreateLecture() {
+      let data = request.resource.data;
+      let teacher = get(teacherDocumentPath(request.auth.uid)).data;
+      return isTeacher()
+        && data.keys().hasOnly([
+          'title', 'teacherId', 'grade', 'sequence',
+          'previousLectureId', 'videoUrl', 'createdAt'
+        ])
+        && data.teacherId == request.auth.uid
+        && data.title is string
+        && data.title.size() > 0
+        && data.grade is int
+        && teacher.allowedGrades.hasAny([data.grade])
+        && data.videoUrl == ''
+        && data.createdAt == request.time
+        && data.sequence is int
+        && data.sequence >= 1
+        && (
+          (data.sequence == 1 && data.previousLectureId == null)
+          ||
+          (data.sequence > 1
+            && data.previousLectureId is string
+            && exists(lectureDocumentPath(data.previousLectureId))
+            && get(lectureDocumentPath(data.previousLectureId)).data.teacherId == request.auth.uid
+            && get(lectureDocumentPath(data.previousLectureId)).data.grade == data.grade
+            && (
+              !('sequence' in get(lectureDocumentPath(data.previousLectureId)).data)
+              || get(lectureDocumentPath(data.previousLectureId)).data.sequence == data.sequence - 1
+            )
+          )
+        );
+    }
+
+    function teacherCanUpdateLecture() {
+      let teacher = get(teacherDocumentPath(request.auth.uid)).data;
+      return isTeacher()
+        && resource.data.teacherId == request.auth.uid
+        && request.resource.data.teacherId == request.auth.uid
+        && request.resource.data.grade is int
+        && request.resource.data.grade == resource.data.grade
+        && teacher.allowedGrades.hasAny([request.resource.data.grade])
+        && (
+          (!('sequence' in resource.data) && !('sequence' in request.resource.data))
+          ||
+          (request.resource.data.sequence == resource.data.sequence
+            && request.resource.data.previousLectureId == resource.data.previousLectureId)
+        )
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['videoUrl', 'updatedAt'])
+        && request.resource.data.videoUrl is string
+        && (request.resource.data.videoUrl == '' || request.resource.data.videoUrl.matches('https://.*'))
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    function studentCanReadLectureData(lecture) {
+      return isStudent()
+        && get(studentDocumentPath(authenticatedStudentId())).data.teacherId == lecture.teacherId
+        && get(studentDocumentPath(authenticatedStudentId())).data.grade == lecture.grade;
+    }
+
+    function studentCanAccessLectureProgress(studentId, lecture) {
+      return studentCanReadLectureData(lecture)
+        && (
+          !lecture.keys().hasAny(['sequence'])
+          || lecture.sequence <= 1
+          || (
+            lecture.previousLectureId is string
+            && exists(studentProgressPath(studentId, lecture.previousLectureId))
+            && get(studentProgressPath(studentId, lecture.previousLectureId)).data.completed == true
+            && get(studentProgressPath(studentId, lecture.previousLectureId)).data.watchedPercent >= 0.8
+          )
+        );
+    }
+
+    function studentCanReadLecture() {
+      return studentCanReadLectureData(resource.data);
+    }
+
+    function canReadLectureFile(lectureId) {
+      let lecture = get(lectureDocumentPath(lectureId)).data;
+      return isAdmin()
+        || (isTeacher() && lecture.teacherId == request.auth.uid)
+        || studentCanReadLectureData(lecture);
+    }
+
+    function validGeneratedCode(codeId) {
+      let data = request.resource.data;
+      let teacher = get(teacherDocumentPath(data.teacherId)).data;
+      let packageData = get(packageDocumentPath(data.packageId)).data;
+      return data.keys().hasAll([
+          'code', 'teacherId', 'packageId', 'allowedGrades',
+          'isUsed', 'expiresAt', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'teacherId', 'packageId', 'allowedGrades',
+          'isUsed', 'expiresAt', 'createdAt'
+        ])
+        && data.code == codeId
+        && codeId.matches('^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$')
+        && data.teacherId is string
+        && exists(teacherDocumentPath(data.teacherId))
+        && data.packageId is string
+        && exists(packageDocumentPath(data.packageId))
+        && data.allowedGrades is list
+        && data.allowedGrades.size() > 0
+        && data.allowedGrades == teacher.allowedGrades
+        && packageData.durationDays is int
+        && packageData.durationDays > 0
+        && data.isUsed == false
+        && data.expiresAt is timestamp
+        && data.expiresAt > request.time
+        && data.createdAt == request.time;
+    }
+
+    function canRedeemCode(codeId) {
+      let studentId = request.resource.data.studentId;
+      let student = getAfter(studentDocumentPath(studentId)).data;
+      return signedIn()
+        && resource.data.code == codeId
+        && resource.data.teacherId is string
+        && resource.data.packageId is string
+        && resource.data.isUsed == false
+        && resource.data.expiresAt is timestamp
+        && resource.data.expiresAt > request.time
+        && request.resource.data.isUsed == true
+        && request.resource.data.studentId is string
+        && request.resource.data.usedAt == request.time
+        && request.resource.data.teacherId == resource.data.teacherId
+        && request.resource.data.packageId == resource.data.packageId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isUsed', 'studentId', 'usedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasAll(['isUsed', 'studentId', 'usedAt'])
+        && student.activationCode == codeId;
+    }
+
+    function canValidateActivationCode(codeId) {
+      return resource.data.code == codeId
+        && resource.data.teacherId is string
+        && resource.data.packageId is string
+        && resource.data.allowedGrades is list
+        && resource.data.isUsed == false
+        && resource.data.expiresAt is timestamp
+        && resource.data.expiresAt > request.time;
+    }
+
+    function validProgressData(studentId, lectureId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+          'studentId', 'lectureId', 'watchedPercent',
+          'lastPositionSeconds', 'durationSeconds', 'completed', 'updatedAt'
+        ])
+        && data.studentId == studentId
+        && data.lectureId == lectureId
+        && data.watchedPercent is number
+        && data.watchedPercent >= 0
+        && data.watchedPercent <= 1
+        && data.lastPositionSeconds is int
+        && data.lastPositionSeconds >= 0
+        && data.durationSeconds is int
+        && data.durationSeconds > 0
+        && data.lastPositionSeconds <= data.durationSeconds
+        && data.completed is bool
+        && data.completed == (data.watchedPercent >= 0.8)
+        && data.updatedAt == request.time;
+    }
+
+    function studentCanWriteProgress(studentId, lectureId) {
+      let lecture = get(lectureDocumentPath(lectureId)).data;
+      return isStudent()
+        && authenticatedStudentId() == studentId
+        && get(studentDocumentPath(studentId)).data.authUid == request.auth.uid
+        && studentCanAccessLectureProgress(studentId, lecture);
+    }
+
+    match /users/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow update, delete: if isAdmin();
+    }
+
+    match /teachers/{teacherId} {
+      allow read: if isAdmin() || (isTeacher() && request.auth.uid == teacherId);
+      allow write: if isAdmin();
+    }
+
+    match /packages/{packageId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /codes/{codeId} {
+      allow get: if isAdmin()
+        || (isTeacher() && resource.data.teacherId == request.auth.uid)
+        || canValidateActivationCode(codeId);
+      allow list: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
+      allow create: if isAdmin() && validGeneratedCode(codeId);
+      allow delete: if isAdmin();
+      allow update: if isAdmin() || canRedeemCode(codeId);
+    }
+
+    // تعديل: السماح للطالب بإنشاء حسابه بدون تعقيدات
+    match /students/{studentId} {
+      allow read: if isAdmin()
+        || (isTeacher() && resource.data.teacherId == request.auth.uid)
+        || (isStudent() && request.auth.uid == resource.data.authUid);
+      allow create: if true;
+      allow update: if isAdmin()
+        || (isTeacher() && resource.data.teacherId == request.auth.uid)
+        || (isStudent() && request.auth.uid == resource.data.authUid);
+      allow delete: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
+
+      match /progress/{lectureId} {
+        allow read: if isAdmin()
+          || (isTeacher() && get(studentDocumentPath(studentId)).data.teacherId == request.auth.uid)
+          || (isStudent() && authenticatedStudentId() == studentId
+              && get(studentDocumentPath(studentId)).data.authUid == request.auth.uid);
+        allow create: if studentCanWriteProgress(studentId, lectureId)
+          && validProgressData(studentId, lectureId);
+        allow update: if studentCanWriteProgress(studentId, lectureId)
+          && validProgressData(studentId, lectureId)
+          && request.resource.data.watchedPercent >= resource.data.watchedPercent
+          && (resource.data.completed != true || request.resource.data.completed == true);
+        allow delete: if isAdmin();
+      }
+    }
+
+    match /lectures/{lectureId} {
+      allow read: if isAdmin()
+        || (isTeacher() && resource.data.teacherId == request.auth.uid)
+        || studentCanReadLecture();
+      allow create: if isAdmin() || teacherCanCreateLecture();
+      allow update: if isAdmin() || teacherCanUpdateLecture();
+      allow delete: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
+
+      match /files/{fileId} {
+        allow read: if canReadLectureFile(lectureId);
+        allow create: if isAdmin()
+          || (
+            isTeacher()
+            && get(/databases/$(database)/documents/lectures/$(lectureId)).data.teacherId == request.auth.uid
+            && request.resource.data.keys().hasOnly(['name', 'size', 'storagePath', 'createdAt'])
+            && request.resource.data.name is string
+            && request.resource.data.size is int
+            && request.resource.data.size > 0
+            && request.resource.data.storagePath is string
+            && request.resource.data.storagePath.matches('lectures/' + lectureId + '/.*')
+            && request.resource.data.createdAt == request.time
+          );
+        allow update: if false;
+        allow delete: if isAdmin()
+          || (isTeacher() && get(lectureDocumentPath(lectureId)).data.teacherId == request.auth.uid);
+      }
+    }
+
+    match /quizzes/{quizId} {
+      allow read: if isAdmin() || isTeacher() || isStudent();
+      allow create: if isTeacher() && request.resource.data.teacherId == request.auth.uid;
+      allow update, delete: if isAdmin() || isTeacher();
+    }
+
+    match /questions/{questionId} {
+      allow read: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid)
+        || (isStudent() && resource.data.studentId == authenticatedStudentId());
+      allow create: if isStudent()
+        && request.resource.data.keys().hasAll(['lectureId', 'studentId', 'teacherId', 'message', 'status', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['lectureId', 'studentId', 'teacherId', 'message', 'status', 'createdAt'])
+        && request.resource.data.lectureId is string
+        && exists(lectureDocumentPath(request.resource.data.lectureId))
+        && request.resource.data.studentId == authenticatedStudentId()
+        && get(studentDocumentPath(request.resource.data.studentId)).data.authUid == request.auth.uid
+        && request.resource.data.teacherId == get(lectureDocumentPath(request.resource.data.lectureId)).data.teacherId
+        && studentCanReadLectureData(get(lectureDocumentPath(request.resource.data.lectureId)).data)
+        && request.resource.data.message is string
+        && request.resource.data.message.size() >= 3
+        && request.resource.data.message.size() <= 1000
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin()
+        || (
+          isTeacher()
+          && resource.data.teacherId == request.auth.uid
+          && resource.data.status == 'open'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answer', 'status', 'answeredAt'])
+          && request.resource.data.answer is string
+          && request.resource.data.answer.size() > 0
+          && request.resource.data.status == 'answered'
+          && request.resource.data.answeredAt == request.time
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /submissions/{submissionId} {
+      allow read: if isAdmin() || isTeacher() || isStudent();
+      allow create: if isStudent();
+      allow update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

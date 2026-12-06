@@ -1,0 +1,83 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:madarek/app.dart';
+import 'package:madarek/core/providers/repository_providers.dart';
+import 'package:madarek/features/auth/data/repositories/mock_auth_repository.dart';
+import 'package:madarek/core/providers/lecture_content_provider.dart';
+import 'package:madarek/features/lecture/data/repositories/mock_lecture_content_repository.dart';
+import 'package:madarek/features/lecture/data/repositories/mock_lecture_repository.dart';
+import 'package:madarek/features/student/data/repositories/mock_student_repository.dart';
+import 'package:madarek/features/student/presentation/providers/student_providers.dart';
+
+void main() {
+  testWidgets('Splash, login, and role dashboards use mock data', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(MockAuthRepository()),
+          lectureRepositoryProvider.overrideWithValue(MockLectureRepository()),
+          lectureContentRepositoryProvider.overrideWithValue(
+            MockLectureContentRepository(),
+          ),
+          studentRepositoryProvider.overrideWithValue(MockStudentRepository()),
+        ],
+        child: const MadarekApp(),
+      ),
+    );
+
+    expect(find.text('مداركك تبدأ من هنا'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pumpAndSettle();
+
+    expect(find.text('مرحبًا بك في مَدارك'), findsOneWidget);
+    await tester.tap(find.text('إنشاء حساب طالب جديد'));
+    await tester.pumpAndSettle();
+    expect(find.text('تحقق من الكود'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'ABC12345');
+    await tester.tap(find.text('تحقق من الكود'));
+    await tester.pumpAndSettle();
+    expect(find.text('اسم الطالب'), findsOneWidget);
+    expect(find.text('رقم هاتف ولي الأمر'), findsOneWidget);
+    expect(find.text('الصف الدراسي'), findsOneWidget);
+    expect(find.text('لدي حساب بالفعل — تسجيل الدخول'), findsOneWidget);
+    await tester.ensureVisible(find.text('لدي حساب بالفعل — تسجيل الدخول'));
+    await tester.tap(find.text('لدي حساب بالفعل — تسجيل الدخول'));
+    await tester.pumpAndSettle();
+
+    final roles = [
+      ('admin-001', 'مدير المنصة'),
+      ('teacher-001', 'د. محمد أحمد'),
+      ('student-001', 'أحمد محمد'),
+    ];
+
+    for (final (index, (identifier, userName)) in roles.indexed) {
+      await tester.enterText(find.byType(TextField).first, identifier);
+      await tester.enterText(find.byType(TextField).last, 'test-password');
+      await tester.tap(find.text('دخول'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining(userName),
+        index == 2 ? findsNWidgets(2) : findsOneWidget,
+      );
+      if (index == 0) {
+        expect(find.text('إدارة المنصة'), findsOneWidget);
+        expect(find.text('إجمالي المدرسين'), findsOneWidget);
+        expect(find.text('توليد الأكواد'), findsOneWidget);
+      } else {
+        expect(find.text('مقدمة في الأحياء'), findsOneWidget);
+        if (index == 2) {
+          expect(find.textContaining('رقم الطالب:'), findsOneWidget);
+          expect(find.textContaining('مقفولة — أكمل 80٪'), findsNWidgets(2));
+        }
+      }
+
+      await tester.tap(find.byTooltip('تسجيل الخروج'));
+      await tester.pumpAndSettle();
+      expect(find.text('مرحبًا بك في مَدارك'), findsOneWidget);
+    }
+  });
+}

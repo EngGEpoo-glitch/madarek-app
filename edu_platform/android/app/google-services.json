@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "254503644674",
+    "project_id": "madarek-app-abc43",
+    "storage_bucket": "madarek-app-abc43.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:254503644674:android:953053b0f7fb75aecd411b",
+        "android_client_info": {
+          "package_name": "com.madarek.edu"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAx27knkArgG_bjzCejO8zA1ritOQlx1SQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

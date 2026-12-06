@@ -1,0 +1,548 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:open_filex/open_filex.dart';
+
+import '../../../../core/error/failures.dart';
+import '../../../../core/providers/lecture_content_provider.dart';
+import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/error_view.dart';
+import '../../../../core/widgets/loading_view.dart';
+import '../../../../core/widgets/role_dashboard.dart';
+import '../../../../shared/models/app_user.dart';
+import '../../../../shared/models/lecture.dart';
+import '../../../../shared/models/lecture_file.dart';
+import '../../../../shared/models/lecture_quiz.dart';
+import 'lecture_video_player_page.dart';
+
+class LectureDetailsPage extends ConsumerWidget {
+  const LectureDetailsPage({super.key, required this.lectureId});
+
+  final String lectureId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lecture = ref.watch(lectureByIdProvider(lectureId));
+    final user = ref.watch(authControllerProvider);
+    final isTeacher = user?.role == UserRole.teacher;
+
+    return lecture.when(
+      loading: () => RoleDashboard(
+        role: user?.role ?? UserRole.student,
+        child: const LoadingView(),
+      ),
+      error: (error, stackTrace) => RoleDashboard(
+        role: user?.role ?? UserRole.student,
+        child: ErrorView(
+          message: error is AppFailure
+              ? error.message
+              : 'تعذر تحميل بيانات المحاضرة.',
+          onRetry: () => ref.invalidate(lectureByIdProvider(lectureId)),
+        ),
+      ),
+      data: (item) => _LectureDetails(
+        lecture: item,
+        isTeacher: isTeacher,
+        role: user?.role ?? UserRole.student,
+      ),
+    );
+  }
+}
+
+class _LectureDetails extends StatelessWidget {
+  const _LectureDetails({
+    required this.lecture,
+    required this.isTeacher,
+    required this.role,
+  });
+
+  final Lecture lecture;
+  final bool isTeacher;
+  final UserRole role;
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: RoleDashboard(
+        role: role,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+              child: Row(
+                children: [
+                  const Icon(Icons.menu_book_rounded, color: Color(0xFF5B4FE9)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          lecture.title,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 17,
+                          ),
+                        ),
+                        Text(
+                          'الصف ${lecture.grade}',
+                          style: TextStyle(color: Colors.grey.shade600),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const TabBar(
+              tabs: [
+                Tab(text: 'الفيديو'),
+                Tab(text: 'الملفات'),
+              ],
+            ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  _VideoTab(lecture: lecture, isTeacher: isTeacher),
+                  _LectureFilesTab(lectureId: lecture.id, isTeacher: isTeacher),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _VideoTab extends ConsumerStatefulWidget {
+  const _VideoTab({required this.lecture, required this.isTeacher});
+
+  final Lecture lecture;
+  final bool isTeacher;
+
+  @override
+  ConsumerState<_VideoTab> createState() => _VideoTabState();
+}
+
+class _VideoTabState extends ConsumerState<_VideoTab> {
+  late final TextEditingController _urlController;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _urlController = TextEditingController(text: widget.lecture.videoUrl ?? '');
+  }
+
+  @override
+  void dispose() {
+    _urlController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final videoUrl = widget.lecture.videoUrl?.trim() ?? '';
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (widget.isTeacher) ...[
+          TextField(
+            controller: _urlController,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(
+              labelText: 'رابط الفيديو (HLS أو MP4)',
+              hintText: 'https://...',
+              prefixIcon: Icon(Icons.link_rounded),
+            ),
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => _urlController.text =
+                  'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+              icon: const Icon(Icons.science_outlined),
+              label: const Text('استخدام رابط HLS تجريبي'),
+            ),
+          ),
+          AppButton.primary(
+            label: _isSaving ? 'جارٍ الحفظ...' : 'حفظ رابط الفيديو',
+            icon: Icons.save_outlined,
+            onPressed: _isSaving ? null : _saveUrl,
+          ),
+          const SizedBox(height: 18),
+        ],
+        if (videoUrl.isEmpty)
+          const _LectureEmptyState(
+            icon: Icons.ondemand_video_outlined,
+            title: 'لا يوجد فيديو مضاف',
+            subtitle: 'أضف رابط فيديو للمحاضرة ليظهر هنا.',
+          )
+        else
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                children: [
+                  const Icon(
+                    Icons.play_circle_outline_rounded,
+                    size: 52,
+                    color: Color(0xFF5B4FE9),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    widget.isTeacher ? 'معاينة الفيديو' : 'فيديو المحاضرة',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 12),
+                  AppButton.primary(
+                    label: 'تشغيل الفيديو',
+                    icon: Icons.play_arrow_rounded,
+                    onPressed: () => context.push(
+                      '/lectures/${widget.lecture.id}/video',
+                      extra: VideoPlayerRouteArgs(
+                        lectureId: widget.lecture.id,
+                        videoUrl: videoUrl,
+                        trackProgress: !widget.isTeacher,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          onPressed: () => context.push('/chat/ai-tutor'),
+          icon: const Icon(Icons.psychology_outlined),
+          label: const Text('اسأل المدرس الذكي'),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => context.push('/chat/technical-support'),
+          icon: const Icon(Icons.support_agent_outlined),
+          label: const Text('الدعم الفني'),
+        ),
+        const SizedBox(height: 8),
+        _LectureQuizzesTab(
+          lecture: widget.lecture,
+          isTeacher: widget.isTeacher,
+        ),
+      ],
+    );
+  }
+
+  Future<void> _saveUrl() async {
+    setState(() => _isSaving = true);
+    try {
+      await ref
+          .read(lectureContentRepositoryProvider)
+          .saveVideoUrl(widget.lecture.id, _urlController.text);
+      ref.invalidate(lectureByIdProvider(widget.lecture.id));
+      _showMessage('تم حفظ رابط الفيديو.');
+    } on AppFailure catch (failure) {
+      _showMessage(failure.message);
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+}
+
+class _LectureFilesTab extends ConsumerStatefulWidget {
+  const _LectureFilesTab({required this.lectureId, required this.isTeacher});
+
+  final String lectureId;
+  final bool isTeacher;
+
+  @override
+  ConsumerState<_LectureFilesTab> createState() => _LectureFilesTabState();
+}
+
+class _LectureFilesTabState extends ConsumerState<_LectureFilesTab> {
+  bool _isUploading = false;
+  String? _downloadingFileId;
+
+  @override
+  Widget build(BuildContext context) {
+    final files = ref.watch(lectureFilesProvider(widget.lectureId));
+    return Column(
+      children: [
+        if (widget.isTeacher)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: AppButton.primary(
+              label: _isUploading ? 'جارٍ رفع الملف...' : 'رفع ملف PDF',
+              icon: Icons.upload_file_rounded,
+              onPressed: _isUploading ? null : _uploadPdf,
+            ),
+          ),
+        Expanded(
+          child: files.when(
+            loading: () => const LoadingView(),
+            error: (error, stackTrace) => ErrorView(
+              message: error is AppFailure
+                  ? error.message
+                  : 'تعذر تحميل ملفات المحاضرة.',
+              onRetry: () =>
+                  ref.invalidate(lectureFilesProvider(widget.lectureId)),
+            ),
+            data: (items) => items.isEmpty
+                ? _LectureEmptyState(
+                    icon: Icons.picture_as_pdf_outlined,
+                    title: 'لا توجد ملفات بعد',
+                    subtitle: widget.isTeacher
+                        ? 'ارفع ملف PDF لمشاركته مع طلابك.'
+                        : 'ستظهر ملفات المحاضرة هنا.',
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    itemCount: items.length,
+                    itemBuilder: (context, index) => _LectureFileTile(
+                      file: items[index],
+                      isDownloading: _downloadingFileId == items[index].id,
+                      onDownload: () => _download(items[index]),
+                    ),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _uploadPdf() async {
+    final selection = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['pdf'],
+    );
+    if (selection.isEmpty) return;
+    final file = selection.single;
+    final filePath = file.path;
+    if (filePath == null) {
+      _showMessage('تعذر الوصول إلى الملف المحدد.');
+      return;
+    }
+
+    setState(() => _isUploading = true);
+    try {
+      await ref
+          .read(lectureContentRepositoryProvider)
+          .uploadPdf(
+            lectureId: widget.lectureId,
+            filePath: filePath,
+            fileName: file.name,
+          );
+      ref.invalidate(lectureFilesProvider(widget.lectureId));
+      _showMessage('تم رفع ملف PDF.');
+    } on AppFailure catch (failure) {
+      _showMessage(failure.message);
+    } finally {
+      if (mounted) setState(() => _isUploading = false);
+    }
+  }
+
+  Future<void> _download(LectureFile file) async {
+    setState(() => _downloadingFileId = file.id);
+    try {
+      final path = await ref
+          .read(lectureContentRepositoryProvider)
+          .downloadPdf(file);
+      final result = await OpenFilex.open(path);
+      if (result.type != ResultType.done) {
+        _showMessage('تم تنزيل الملف، لكن تعذر فتحه: ${result.message}');
+      } else {
+        _showMessage('تم تنزيل الملف وفتحه.');
+      }
+    } on AppFailure catch (failure) {
+      _showMessage(failure.message);
+    } finally {
+      if (mounted) setState(() => _downloadingFileId = null);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+}
+
+class _LectureFileTile extends StatelessWidget {
+  const _LectureFileTile({
+    required this.file,
+    required this.isDownloading,
+    required this.onDownload,
+  });
+
+  final LectureFile file;
+  final bool isDownloading;
+  final VoidCallback onDownload;
+
+  @override
+  Widget build(BuildContext context) {
+    final sizeInMb = file.size / (1024 * 1024);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        leading: const Icon(
+          Icons.picture_as_pdf_rounded,
+          color: Color(0xFFE24B4B),
+        ),
+        title: Text(file.name),
+        subtitle: Text('${sizeInMb.toStringAsFixed(1)} MB'),
+        trailing: isDownloading
+            ? const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : IconButton(
+                tooltip: 'تنزيل وفتح PDF',
+                onPressed: onDownload,
+                icon: const Icon(Icons.download_rounded),
+              ),
+      ),
+    );
+  }
+}
+
+class _LectureQuizzesTab extends ConsumerWidget {
+  const _LectureQuizzesTab({required this.lecture, required this.isTeacher});
+
+  final Lecture lecture;
+  final bool isTeacher;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final quizzes = ref.watch(lectureQuizzesProvider(lecture.id));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(bottom: 8),
+          child: Text(
+            'الكويزات والواجبات',
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+          ),
+        ),
+        if (isTeacher)
+          AppButton.primary(
+            label: 'إنشاء كويز أو امتحان أو واجب',
+            icon: Icons.quiz_outlined,
+            onPressed: () async {
+              final created = await context.push<bool>(
+                '/lectures/${lecture.id}/quizzes/new',
+              );
+              if (created == true) {
+                ref.invalidate(lectureQuizzesProvider(lecture.id));
+              }
+            },
+          ),
+        quizzes.when(
+          loading: () => const Padding(
+            padding: EdgeInsets.all(16),
+            child: LinearProgressIndicator(),
+          ),
+          error: (error, stackTrace) => TextButton(
+            onPressed: () => ref.invalidate(lectureQuizzesProvider(lecture.id)),
+            child: Text(
+              error is AppFailure ? error.message : 'تعذر تحميل الاختبارات.',
+            ),
+          ),
+          data: (items) => items.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    isTeacher
+                        ? 'لا توجد اختبارات بعد. أنشئ أول اختبار.'
+                        : 'لا توجد اختبارات متاحة لهذه المحاضرة.',
+                  ),
+                )
+              : Column(
+                  children: [
+                    for (final quiz in items)
+                      _QuizTile(
+                        quiz: quiz,
+                        onTap: isTeacher
+                            ? null
+                            : () => context.push('/quizzes/${quiz.id}'),
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _QuizTile extends StatelessWidget {
+  const _QuizTile({required this.quiz, this.onTap});
+
+  final LectureQuiz quiz;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        leading: const CircleAvatar(
+          backgroundColor: Color(0xFFFFF3DF),
+          child: Icon(Icons.quiz_rounded, color: Color(0xFFE49828)),
+        ),
+        title: Text(
+          quiz.title,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text(
+          '${quiz.type.label} • ${quiz.timeLimitMinutes} دقيقة • ${quiz.totalScore} درجة',
+        ),
+        trailing: onTap == null ? null : const Icon(Icons.chevron_left_rounded),
+        onTap: onTap,
+      ),
+    );
+  }
+}
+
+class _LectureEmptyState extends StatelessWidget {
+  const _LectureEmptyState({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(28),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 44, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(height: 10),
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.grey.shade600),
+          ),
+        ],
+      ),
+    ),
+  );
+}

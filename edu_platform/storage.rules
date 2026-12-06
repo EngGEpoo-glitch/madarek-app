@@ -1,0 +1,66 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userPath() {
+      return /databases/(default)/documents/users/$(request.auth.uid);
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && firestore.get(userPath()).data.role == 'admin';
+    }
+
+    function isTeacher() {
+      return signedIn()
+        && firestore.get(userPath()).data.role == 'teacher';
+    }
+
+    function teacherOwnsLecture(lectureId) {
+      return isTeacher()
+        && firestore.get(
+          /databases/(default)/documents/lectures/$(lectureId)
+        ).data.teacherId == request.auth.uid;
+    }
+
+    function studentCanReadLecture(lectureId) {
+      let profile = firestore.get(userPath()).data;
+      let studentId = profile.studentId;
+      let student = firestore.get(
+        /databases/(default)/documents/students/$(studentId)
+      ).data;
+      let lecture = firestore.get(
+        /databases/(default)/documents/lectures/$(lectureId)
+      ).data;
+      return signedIn()
+        && profile.role == 'student'
+        && student.authUid == request.auth.uid
+        && student.teacherId == lecture.teacherId
+        && student.grade == lecture.grade;
+    }
+
+    match /lectures/{lectureId}/{fileName} {
+      allow read: if isAdmin()
+        || teacherOwnsLecture(lectureId)
+        || studentCanReadLecture(lectureId);
+      allow create, update: if (
+          isAdmin() || teacherOwnsLecture(lectureId)
+        )
+        && request.resource.size > 0
+        && request.resource.size <= 25 * 1024 * 1024
+        && (
+             request.resource.contentType == 'application/pdf' 
+             || request.resource.contentType.startsWith('image/')
+           );
+      allow delete: if isAdmin() || teacherOwnsLecture(lectureId);
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

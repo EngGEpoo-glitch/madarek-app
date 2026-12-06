@@ -1,0 +1,222 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/error/failures.dart';
+import '../../../../core/providers/lecture_content_provider.dart';
+import '../../../../core/widgets/error_view.dart';
+import '../../../../core/widgets/loading_view.dart';
+import '../../../../shared/models/lecture_quiz.dart';
+
+class TakeQuizPage extends ConsumerStatefulWidget {
+  const TakeQuizPage({super.key, required this.quizId});
+
+  final String quizId;
+
+  @override
+  ConsumerState<TakeQuizPage> createState() => _TakeQuizPageState();
+}
+
+class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
+  final _answers = <String, String>{};
+  final _shortAnswers = <String, TextEditingController>{};
+  Timer? _timer;
+  int? _remainingSeconds;
+  bool _submitting = false;
+  bool _submitted = false;
+  String? _timerQuizId;
+  String? _questionOrderQuizId;
+  List<QuizQuestion>? _orderedQuestions;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    for (final controller in _shortAnswers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final quiz = ref.watch(quizByIdProvider(widget.quizId));
+    return Scaffold(
+      appBar: AppBar(title: const Text('حل الاختبار')),
+      body: quiz.when(
+        loading: () => const LoadingView(),
+        error: (error, stackTrace) => ErrorView(
+          message: error is AppFailure ? error.message : 'تعذر تحميل الاختبار.',
+          onRetry: () => ref.invalidate(quizByIdProvider(widget.quizId)),
+        ),
+        data: (item) {
+          _startTimer(item);
+          final questions = _questionsFor(item);
+          if (questions.isEmpty) {
+            return const Center(child: Text('لا توجد أسئلة في هذا الاختبار.'));
+          }
+          return Column(
+            children: [
+              ListTile(
+                title: Text(item.title),
+                subtitle: Text(item.type.label),
+                trailing: Text(
+                  _formatTime(_remainingSeconds ?? item.timeLimitMinutes * 60),
+                  style: TextStyle(
+                    color: (_remainingSeconds ?? 60) <= 60
+                        ? Theme.of(context).colorScheme.error
+                        : null,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  itemCount: questions.length,
+                  itemBuilder: (context, index) =>
+                      _questionCard(questions[index], index),
+                ),
+              ),
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: _submitting || _submitted
+                          ? null
+                          : () => _submit(item),
+                      child: Text(
+                        _submitting ? 'جارٍ التسليم...' : 'تسليم الإجابات',
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _questionCard(QuizQuestion question, int index) => Card(
+    margin: const EdgeInsets.symmetric(vertical: 8),
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${index + 1}. ${question.text} (${question.points} درجة)',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          if (question.type == QuizQuestionType.multipleChoice)
+            RadioGroup<String>(
+              groupValue: _answers[question.id],
+              onChanged: (value) {
+                if (!_submitted && value != null) {
+                  setState(() => _answers[question.id] = value);
+                }
+              },
+              child: Column(
+                children: [
+                  for (final option in question.options)
+                    RadioListTile<String>(
+                      contentPadding: EdgeInsets.zero,
+                      enabled: !_submitted,
+                      title: Text(option),
+                      value: option,
+                    ),
+                ],
+              ),
+            )
+          else
+            TextField(
+              controller: _shortAnswers.putIfAbsent(
+                question.id,
+                TextEditingController.new,
+              ),
+              enabled: !_submitted,
+              onChanged: (value) => _answers[question.id] = value,
+              decoration: const InputDecoration(
+                labelText: 'اكتب إجابتك',
+                border: OutlineInputBorder(),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  void _startTimer(LectureQuiz quiz) {
+    if (_timerQuizId == quiz.id) return;
+    _timerQuizId = quiz.id;
+    _remainingSeconds = quiz.timeLimitMinutes * 60;
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted || _submitted || _submitting) return;
+      final remaining = _remainingSeconds ?? 0;
+      if (remaining <= 1) {
+        timer.cancel();
+        _remainingSeconds = 0;
+        _submit(quiz);
+      } else {
+        setState(() => _remainingSeconds = remaining - 1);
+      }
+    });
+  }
+
+  List<QuizQuestion> _questionsFor(LectureQuiz quiz) {
+    if (_questionOrderQuizId != quiz.id) {
+      _questionOrderQuizId = quiz.id;
+      _orderedQuestions = List.of(quiz.questions);
+      if (quiz.randomizeQuestions) _orderedQuestions!.shuffle(math.Random());
+    }
+    return _orderedQuestions ?? quiz.questions;
+  }
+
+  Future<void> _submit(LectureQuiz quiz) async {
+    if (_submitting || _submitted) return;
+    _timer?.cancel();
+    setState(() => _submitting = true);
+    try {
+      final result = await ref
+          .read(lectureContentRepositoryProvider)
+          .submitQuiz(quizId: quiz.id, answers: Map.of(_answers));
+      if (!mounted) return;
+      setState(() => _submitted = true);
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => AlertDialog(
+          title: const Text('نتيجة الاختبار'),
+          content: Text('درجتك: ${result.score} من ${result.totalScore}'),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('حسنًا'),
+            ),
+          ],
+        ),
+      );
+    } on AppFailure catch (failure) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(failure.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  String _formatTime(int seconds) {
+    final minutes = seconds ~/ 60;
+    final remainder = seconds % 60;
+    return '${minutes.toString().padLeft(2, '0')}:'
+        '${remainder.toString().padLeft(2, '0')}';
+  }
+}

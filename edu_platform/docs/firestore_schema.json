@@ -1,0 +1,53 @@
+{
+  "quizzes": {
+    "documentId": "id",
+    "fields": {
+      "id": "string",
+      "lectureId": "string",
+      "teacherId": "string",
+      "type": ["quiz", "exam", "homework"],
+      "timeLimitMinutes": "number",
+      "randomizeQuestions": "boolean",
+      "totalScore": "number"
+    }
+  },
+  "questions": {
+    "documentId": "id",
+    "fields": {
+      "id": "string",
+      "quizId": "string",
+      "type": ["mcq", "short_answer"],
+      "text": "string",
+      "options": ["string"],
+      "correctAnswer": "string",
+      "points": "number"
+    }
+  },
+  "submissions": {
+    "documentId": "id",
+    "fields": {
+      "id": "string",
+      "quizId": "string",
+      "studentId": "string",
+      "answers": [
+        {
+          "questionId": "string",
+          "answer": "string"
+        }
+      ],
+      "score": "number",
+      "submittedAt": "timestamp",
+      "status": "string"
+    }
+  },
+  "violations": {
+    "documentId": "id",
+    "fields": {
+      "id": "string",
+      "studentId": "string",
+      "quizId": "string",
+      "type": ["app_exit", "screenshot_attempt"],
+      "timestamp": "timestamp"
+    }
+  }
+}

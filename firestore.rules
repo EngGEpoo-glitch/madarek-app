@@ -1,0 +1,136 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userDocumentPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasUserProfile() {
+      return signedIn() && exists(userDocumentPath(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return hasUserProfile()
+        && get(userDocumentPath(request.auth.uid)).data.role == 'admin';
+    }
+
+    function isTeacher() {
+      return hasUserProfile()
+        && get(userDocumentPath(request.auth.uid)).data.role == 'teacher';
+    }
+
+    function isStudent() {
+      return hasUserProfile()
+        && get(userDocumentPath(request.auth.uid)).data.role == 'student';
+    }
+
+    function studentDocumentPath(uid) {
+      return /databases/$(database)/documents/students/$(uid);
+    }
+
+    function authenticatedStudentId() {
+      return request.auth.token.email.split('@')[0];
+    }
+
+    function studentCanReadLectureData(lecture) {
+      return isStudent()
+        && get(studentDocumentPath(authenticatedStudentId())).data.teacherId
+          == lecture.teacherId
+        && get(studentDocumentPath(authenticatedStudentId())).data.grade
+          == lecture.grade;
+    }
+
+    function studentCanReadLecture() {
+      return studentCanReadLectureData(resource.data);
+    }
+
+    function canReadLectureFile(lectureId) {
+      let lecture = get(
+        /databases/$(database)/documents/lectures/$(lectureId)
+      ).data;
+      return isAdmin()
+        || (isTeacher() && lecture.teacherId == request.auth.uid)
+        || studentCanReadLectureData(lecture);
+    }
+
+    match /users/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /teachers/{teacherId} {
+      allow read: if isAdmin()
+        || (isTeacher() && request.auth.uid == teacherId);
+      allow write: if isAdmin();
+    }
+
+    match /packages/{packageId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /codes/{codeId} {
+      allow read: if isAdmin()
+        || (
+          isTeacher()
+          && resource.data.teacherId == request.auth.uid
+        );
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /students/{studentId} {
+      allow read: if isAdmin()
+        || (isTeacher() && resource.data.teacherId == request.auth.uid)
+        || (
+          isStudent()
+          && request.auth.token.email
+            == studentId + '@student.madarek.edu'
+        );
+      allow create: if isAdmin()
+        || (isTeacher() && request.resource.data.teacherId == request.auth.uid);
+      allow update: if isAdmin()
+        || (
+          isTeacher()
+          && resource.data.teacherId == request.auth.uid
+          && request.resource.data.teacherId == request.auth.uid
+        );
+      allow delete: if isAdmin()
+        || (isTeacher() && resource.data.teacherId == request.auth.uid);
+    }
+
+    match /lectures/{lectureId} {
+      allow read: if isAdmin()
+        || (isTeacher() && resource.data.teacherId == request.auth.uid)
+        || studentCanReadLecture();
+      allow create: if isAdmin()
+        || (isTeacher() && request.resource.data.teacherId == request.auth.uid);
+      allow update: if isAdmin()
+        || (
+          isTeacher()
+          && resource.data.teacherId == request.auth.uid
+          && request.resource.data.teacherId == request.auth.uid
+        );
+      allow delete: if isAdmin()
+        || (isTeacher() && resource.data.teacherId == request.auth.uid);
+
+      match /files/{fileId} {
+        allow read: if canReadLectureFile(lectureId);
+        allow write: if isAdmin()
+          || (
+            isTeacher()
+            && get(
+              /databases/$(database)/documents/lectures/$(lectureId)
+            ).data.teacherId == request.auth.uid
+          );
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
