@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/chat/presentation/pages/chat_bot_page.dart';
+import '../../features/account/presentation/pages/delete_account_page.dart';
 import '../../features/chat/presentation/pages/lecture_tutor_page.dart';
 import '../../features/admin/presentation/pages/admin_dashboard.dart';
 import '../../features/auth/presentation/pages/forgot_password_page.dart';
@@ -184,6 +185,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/student/results',
         builder: (context, state) => const StudentResultsPage(),
+      ),
+      GoRoute(
+        path: '/account/delete',
+        builder: (context, state) => const DeleteAccountPage(),
       ),
       GoRoute(
         path: '/student/support',

@@ -1250,6 +1250,87 @@ await check(
   false,
 );
 
+// ---------------------------------------------------------- account deletion
+// Play requires deleting an account from inside the app. The account holder's
+// own records may go: their sign-in profile and their student record. Nothing
+// else opens up: work the classroom keeps (submissions, points, progress, exam
+// exits) stays exactly as locked as before, and becomes unreachable once the
+// student record that every read rule resolves through is gone.
+const DEL_UID = 'del-student-uid';
+const DEL_SID = 'del-sid';
+const DEL_TEACHER_UID = 'del-teacher-uid';
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'users', DEL_UID), {
+    role: 'student',
+    name: 'طالب يحذف حسابه',
+    studentId: DEL_SID,
+    createdAt: Timestamp.now(),
+  });
+  await setDoc(doc(db, 'students', DEL_SID), {
+    studentId: DEL_SID,
+    authUid: DEL_UID,
+    name: 'طالب يحذف حسابه',
+    teacherId: TEACHER,
+    grade: 3,
+    parentPhone: '0100000002',
+    status: 'active',
+    activationCode: CODE,
+    createdAt: Timestamp.now(),
+    totalScore: 0,
+  });
+  await setDoc(doc(db, 'users', DEL_TEACHER_UID), {
+    role: 'teacher',
+    name: 'مدرس يحذف حسابه',
+    email: 'del-t@example.com',
+  });
+});
+const delStudent = fresh(DEL_UID);
+const delTeacher = fresh(DEL_TEACHER_UID);
+
+await check(
+  'student deletes their own student record',
+  deleteDoc(doc(delStudent, 'students', DEL_SID)),
+  true,
+);
+await check(
+  'student deletes another student\'s record',
+  deleteDoc(doc(delStudent, 'students', SID2)),
+  false,
+);
+await check(
+  'student deletes their own sign-in profile',
+  deleteDoc(doc(delStudent, 'users', DEL_UID)),
+  true,
+);
+await check(
+  'student deletes another user\'s profile',
+  deleteDoc(doc(delStudent, 'users', STUDENT2_UID)),
+  false,
+);
+await check(
+  'teacher deletes their own sign-in profile',
+  deleteDoc(doc(delTeacher, 'users', DEL_TEACHER_UID)),
+  true,
+);
+await check(
+  'a signed-out delete of a profile is refused',
+  deleteDoc(doc(anon(), 'users', STUDENT2_UID)),
+  false,
+);
+// The work the classroom keeps does not open up: a recorded exit still cannot
+// be deleted by the student who left it, even while deleting their account.
+await check(
+  'student still cannot delete a recorded exam exit',
+  deleteDoc(doc(student, 'students', SID1, 'examExits', `${QUIZ}_2`)),
+  false,
+);
+await check(
+  'student still cannot delete their own submission',
+  deleteDoc(doc(student, 'submissions', 'sub-1')),
+  false,
+);
+
 // ---------------------------------------------------------------------- report
 const failures = results.filter(([status]) => status === 'FAIL');
 for (const [status, name] of results) console.log(`${status}  ${name}`);
