@@ -7,8 +7,9 @@ import '../../data/secure_screen.dart';
 /// Keeps an exam in the app: screenshots are blocked, the page cannot be left
 /// by accident, and leaving the app is called out when the student returns.
 ///
-/// The exits are counted on the device only. Nothing is sent to the teacher
-/// yet, so the warning says what it is and does not claim to report anything.
+/// Each exit is recorded against the student's record, and the teacher sees the
+/// count on the submission, so the warning says plainly that leaving shows up
+/// there rather than threatening something that never happens.
 class ExamGuard extends ConsumerStatefulWidget {
   const ExamGuard({super.key, required this.quizId, required this.child});
 
@@ -84,6 +85,7 @@ class _ExamGuardState extends ConsumerState<ExamGuard>
           [
             'لقد غادرت التطبيق أثناء الاختبار. ابقَ داخل التطبيق حتى تسلّم '
                 'إجاباتك، فالوقت المتبقي يستمر في العد.',
+            'يظهر هذا الخروج للمدرس في نتيجة الاختبار.',
             if (_exits > 1) 'عدد مرات الخروج: $_exits',
           ].join('\n\n'),
         ),
@@ -154,7 +156,8 @@ class ExamModeBanner extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'وضع الاختبار مُفعَّل: لقطات الشاشة محجوبة أثناء الحل',
+              'وضع الاختبار مُفعَّل: لقطات الشاشة محجوبة، '
+              'والخروج من التطبيق يُسجَّل ويظهر للمدرس',
               style: TextStyle(
                 fontSize: 12,
                 color: colors.onSecondaryContainer,
