@@ -58,10 +58,24 @@ class StudentDashboard extends ConsumerWidget {
           const XpSummaryCard(),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: OutlinedButton.icon(
-              onPressed: () => context.push('/student/results'),
-              icon: const Icon(Icons.emoji_events_outlined),
-              label: const Text('نتائجي ودرجاتي'),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => context.push('/student/results'),
+                    icon: const Icon(Icons.emoji_events_outlined),
+                    label: const Text('نتائجي ودرجاتي'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => context.push('/student/support'),
+                    icon: const Icon(Icons.support_agent_rounded),
+                    label: const Text('بلاغاتي'),
+                  ),
+                ),
+              ],
             ),
           ),
           Expanded(

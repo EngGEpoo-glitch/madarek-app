@@ -9,6 +9,7 @@ import 'package:madarek/features/auth/data/repositories/mock_auth_repository.dar
 import 'package:madarek/features/chat/presentation/pages/chat_bot_page.dart';
 import 'package:madarek/features/support/data/repositories/mock_support_repository.dart';
 import 'package:madarek/features/support/domain/models/support_report.dart';
+import 'package:madarek/features/support/presentation/pages/my_reports_page.dart';
 import 'package:madarek/features/support/presentation/pages/support_queue_page.dart';
 import 'package:madarek/features/support/presentation/providers/support_providers.dart';
 import 'package:madarek/shared/models/app_user.dart';
@@ -64,6 +65,21 @@ Widget _supportChat(MockSupportRepository repository) => ProviderScope(
       systemPrompt: 'أنت مساعد دعم فني.',
       enableEscalation: true,
     ),
+  ),
+);
+
+Widget _myReports(MockSupportRepository repository) => ProviderScope(
+  overrides: [
+    authRepositoryProvider.overrideWithValue(MockAuthRepository()),
+    supportRepositoryProvider.overrideWithValue(repository),
+  ],
+  child: MaterialApp(
+    theme: AppTheme.light,
+    builder: (context, child) => Directionality(
+      textDirection: TextDirection.rtl,
+      child: child ?? const SizedBox.shrink(),
+    ),
+    home: const MyReportsPage(),
   ),
 );
 
@@ -286,5 +302,52 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('إبلاغ الفريق'), findsNothing);
+  });
+
+  testWidgets('a student sees their own reports and where they stand', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _myReports(
+        MockSupportRepository(
+          reports: [
+            _report(summary: 'الفيديو لا يفتح'),
+            _report(
+              id: 'report-2',
+              summary: 'الامتحان لا يفتح',
+              status: SupportStatus.closed,
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('بلاغاتي (2)'), findsOneWidget);
+    expect(find.text('الفيديو لا يفتح'), findsOneWidget);
+    expect(find.text('جديد'), findsOneWidget);
+    expect(find.text('تم'), findsOneWidget);
+    expect(find.text('بدء المعالجة'), findsNothing);
+  });
+
+  testWidgets('a student with no reports is told where to file one', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(_myReports(MockSupportRepository()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('لا توجد بلاغات'), findsOneWidget);
+    expect(
+      find.textContaining('أبلغ الفريق من محادثة الدعم الفني'),
+      findsOneWidget,
+    );
   });
 }
