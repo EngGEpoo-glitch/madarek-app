@@ -130,7 +130,4 @@ class MockAdminRepository implements AdminRepository {
     }
     return codes.toList(growable: false);
   }
-
-  @override
-  Future<int> ensureDemoLectureSeeded({required String teacherName}) async => 0;
 }

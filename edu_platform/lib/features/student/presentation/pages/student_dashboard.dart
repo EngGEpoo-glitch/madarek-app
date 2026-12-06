@@ -54,6 +54,14 @@ class StudentDashboard extends ConsumerWidget {
               ),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: OutlinedButton.icon(
+              onPressed: () => context.push('/student/results'),
+              icon: const Icon(Icons.emoji_events_outlined),
+              label: const Text('نتائجي ودرجاتي'),
+            ),
+          ),
           Expanded(
             child: lectures.when(
               loading: () => const LoadingView(),

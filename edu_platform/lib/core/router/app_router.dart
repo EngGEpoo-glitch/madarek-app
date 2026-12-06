@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/chat/presentation/pages/chat_bot_page.dart';
 import '../../features/admin/presentation/pages/admin_dashboard.dart';
+import '../../features/auth/presentation/pages/forgot_password_page.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
 import '../../features/auth/presentation/pages/splash_page.dart';
 import '../../features/lecture/presentation/pages/lecture_details_page.dart';
@@ -11,6 +12,7 @@ import '../../features/lecture/presentation/pages/create_quiz_page.dart';
 import '../../features/lecture/presentation/pages/take_quiz_page.dart';
 import '../../features/lecture/presentation/pages/lecture_video_player_page.dart';
 import '../../features/student/presentation/pages/student_dashboard.dart';
+import '../../features/student/presentation/pages/student_results_page.dart';
 import '../../features/student/presentation/pages/student_registration_page.dart';
 import '../../features/teacher/presentation/pages/teacher_dashboard.dart';
 import '../../features/teacher/presentation/pages/lecture_editor_page.dart';
@@ -37,6 +39,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final isEntryPage =
           location == '/splash' ||
           location == '/login' ||
+          location == '/forgot-password' ||
           location == '/student/register';
 
       if (user == null) {
@@ -68,6 +71,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/', builder: (context, state) => const SplashPage()),
       GoRoute(path: '/splash', builder: (context, state) => const SplashPage()),
       GoRoute(path: '/login', builder: (context, state) => const LoginPage()),
+      GoRoute(
+        path: '/forgot-password',
+        builder: (context, state) => const ForgotPasswordPage(),
+      ),
       GoRoute(
         path: '/student/register',
         builder: (context, state) => const StudentRegistrationPage(),
@@ -131,6 +138,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/student',
         builder: (context, state) => const StudentDashboard(),
+      ),
+      GoRoute(
+        path: '/student/results',
+        builder: (context, state) => const StudentResultsPage(),
       ),
     ],
   );

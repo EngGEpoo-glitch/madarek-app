@@ -12,6 +12,7 @@ import '../../../../shared/models/lecture.dart';
 import '../../../../shared/models/lecture_file.dart';
 import '../../../../shared/models/lecture_progress.dart';
 import '../../../../shared/models/lecture_quiz.dart';
+import '../../../../shared/models/quiz_result.dart';
 import '../../domain/repositories/lecture_content_repository.dart';
 
 class FirestoreLectureContentRepository implements LectureContentRepository {
@@ -444,17 +445,17 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       }
 
       final isPractice = quiz.type == QuizType.quiz;
-      int? score;
+      var earnedPoints = 0;
       if (isPractice) {
-        score = 0;
         for (final question in quiz.questions) {
           final answer = answers[question.id]?.trim() ?? '';
           if (answer.toLowerCase() ==
               question.correctAnswer.trim().toLowerCase()) {
-            score += question.points;
+            earnedPoints += question.points;
           }
         }
       }
+      final int? score = isPractice ? earnedPoints : null;
 
       final reference = await _firestore.collection('submissions').add({
         'quizId': quiz.id,
@@ -463,7 +464,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         'teacherId': quiz.teacherId,
         'answers': answers,
         'totalScore': quiz.totalScore,
-        if (score != null) 'score': score,
+        'score': ?score,
         'submittedAt': FieldValue.serverTimestamp(),
       });
       return QuizSubmissionResult(
@@ -473,6 +474,77 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       );
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تسليم الاختبار.');
+    }
+  }
+
+  @override
+  Future<List<QuizResult>> getStudentQuizResults() async {
+    final user = _auth.currentUser;
+    if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
+
+    try {
+      final userData =
+          (await _firestore.collection('users').doc(user.uid).get()).data();
+      final studentId = userData?['studentId'];
+      if (userData?['role'] != 'student' ||
+          studentId is! String ||
+          studentId.isEmpty) {
+        return const [];
+      }
+
+      // Filtering on studentId alone keeps this to the automatic single-field
+      // index, so the results screen needs no composite index deployed.
+      final snapshot = await _firestore
+          .collection('submissions')
+          .where('studentId', isEqualTo: studentId)
+          .get();
+
+      final quizCache = <String, LectureQuiz?>{};
+      final results = <QuizResult>[];
+      for (final document in snapshot.docs) {
+        final data = document.data();
+        final quizId = data['quizId'];
+        if (quizId is! String || quizId.isEmpty) continue;
+        if (!quizCache.containsKey(quizId)) {
+          LectureQuiz? loaded;
+          try {
+            loaded = await getQuiz(quizId);
+          } on AppFailure {
+            loaded = null;
+          }
+          quizCache[quizId] = loaded;
+        }
+        final quiz = quizCache[quizId];
+        final submittedAt = data['submittedAt'];
+        results.add(
+          QuizResult(
+            id: document.id,
+            quizId: quizId,
+            lectureId: data['lectureId'] as String? ?? quiz?.lectureId ?? '',
+            quizTitle: quiz?.title ?? 'اختبار لم يعد متاحًا',
+            type: quiz?.type ?? QuizType.quiz,
+            totalScore:
+                (data['totalScore'] as num?)?.toInt() ??
+                quiz?.totalScore ??
+                0,
+            score: (data['score'] as num?)?.toInt(),
+            submittedAt: submittedAt is Timestamp
+                ? submittedAt.toDate()
+                : null,
+          ),
+        );
+      }
+      results.sort((left, right) {
+        final leftDate = left.submittedAt;
+        final rightDate = right.submittedAt;
+        if (leftDate == null && rightDate == null) return 0;
+        if (leftDate == null) return 1;
+        if (rightDate == null) return -1;
+        return rightDate.compareTo(leftDate);
+      });
+      return results;
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر تحميل نتائج الاختبارات.');
     }
   }
 

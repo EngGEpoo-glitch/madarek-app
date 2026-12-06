@@ -10,24 +10,11 @@ import 'code_generation_page.dart';
 import 'packages_management_page.dart';
 import 'teacher_management_page.dart';
 
-class AdminDashboard extends ConsumerStatefulWidget {
+class AdminDashboard extends ConsumerWidget {
   const AdminDashboard({super.key});
 
   @override
-  ConsumerState<AdminDashboard> createState() => _AdminDashboardState();
-}
-
-class _AdminDashboardState extends ConsumerState<AdminDashboard> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _ensureDemoLectureSeeded();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final stats = ref.watch(adminStatsProvider);
     return DefaultTabController(
       length: 3,
@@ -114,26 +101,5 @@ class _AdminDashboardState extends ConsumerState<AdminDashboard> {
         ),
       ),
     );
-  }
-
-  Future<void> _ensureDemoLectureSeeded() async {
-    try {
-      final count = await ref
-          .read(adminRepositoryProvider)
-          .ensureDemoLectureSeeded(teacherName: 'محمد ايمن');
-      if (mounted && count > 0) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            const SnackBar(content: Text('تم تجهيز محاضرة تجريبية للطالب.')),
-          );
-      }
-    } on AppFailure catch (failure) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(failure.message)));
-      }
-    }
   }
 }

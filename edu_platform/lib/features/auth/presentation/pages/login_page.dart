@@ -122,7 +122,15 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                   : 'دخول',
                               icon: Icons.login_rounded,
                             ),
-                            const SizedBox(height: 18),
+                            const SizedBox(height: 6),
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: TextButton(
+                                onPressed: () =>
+                                    context.push('/forgot-password'),
+                                child: const Text('نسيت كلمة المرور؟'),
+                              ),
+                            ),
                             Text(
                               'المدرس والإدارة يدخلان بالبريد الإلكتروني، والطالب برقم الحساب.',
                               textAlign: TextAlign.center,

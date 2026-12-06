@@ -72,6 +72,32 @@ class FirebaseAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<void> sendPasswordResetEmail(String email) async {
+    final normalizedEmail = email.trim();
+    if (!normalizedEmail.contains('@') || normalizedEmail.length < 5) {
+      throw const AppFailure('أدخل البريد الإلكتروني المسجّل لحسابك.');
+    }
+    try {
+      await _auth.sendPasswordResetEmail(email: normalizedEmail);
+    } on FirebaseAuthException catch (exception) {
+      throw AppFailure(_passwordResetMessage(exception));
+    }
+  }
+
+  String _passwordResetMessage(FirebaseAuthException exception) =>
+      switch (exception.code) {
+        'invalid-email' => 'البريد الإلكتروني غير صالح.',
+        'user-not-found' => 'لا يوجد حساب مسجّل بهذا البريد الإلكتروني.',
+        'user-disabled' => 'هذا الحساب موقوف. تواصل مع إدارة المنصة.',
+        'too-many-requests' =>
+          'محاولات كثيرة في وقت قصير. انتظر قليلًا ثم أعد المحاولة.',
+        'network-request-failed' =>
+          'تعذر الاتصال بالشبكة. تحقق من الإنترنت ثم أعد المحاولة.',
+        _ =>
+          exception.message ?? 'تعذر إرسال رابط إعادة تعيين كلمة المرور.',
+      };
+
+  @override
   Future<void> logout() => _auth.signOut();
 
   Future<AppUser> _readProfile(User user) async {
