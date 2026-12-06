@@ -11,7 +11,7 @@ import '../../../../shared/models/grading_submission.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 import '../../../../shared/utils/score_label.dart';
 import '../providers/grading_providers.dart';
-import '../widgets/grading_labels.dart';
+import '../../../../shared/utils/date_label.dart';
 
 /// What the teacher opens to grade: every submission handed to them, the ones
 /// still waiting at the top, so a handed-in exam is never left ungraded by
@@ -129,7 +129,7 @@ class _SubmissionTile extends StatelessWidget {
                     _TypeChip(type: submission.type),
                     const SizedBox(height: 4),
                     Text(
-                      formatGradingDate(submission.submittedAt),
+                      formatDateTimeAr(submission.submittedAt),
                       style: TextStyle(
                         fontSize: 11,
                         color: Colors.grey.shade600,

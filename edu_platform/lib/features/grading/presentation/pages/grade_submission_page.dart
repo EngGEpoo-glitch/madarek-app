@@ -13,6 +13,7 @@ import '../../../../shared/models/lecture_quiz.dart';
 import '../../../../shared/utils/score_label.dart';
 import '../../../exam/presentation/widgets/exam_exit_notice.dart';
 import '../providers/grading_providers.dart';
+import '../../../../shared/utils/date_label.dart';
 import '../widgets/grading_labels.dart';
 
 /// One submission, question by question: the student's answer next to the
@@ -246,7 +247,7 @@ class _SubmissionHeader extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'سُلّم في ${formatGradingDate(submission.submittedAt)}',
+                    'سُلّم في ${formatDateTimeAr(submission.submittedAt)}',
                     style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
                   ),
                 ),
