@@ -1,7 +1,8 @@
 name: Android builds
 
-# The APK and the app bundle are built here rather than on a laptop, so the file
-# he installs comes from the same commit that is on main.
+# The APKs are built here rather than on a laptop, so the file he installs comes
+# from the same commit that is on main. The Play app bundle is gone with the Play
+# line: it cost build minutes and 58 MB of artifact for something nobody ships.
 on:
   workflow_dispatch:
   push:
@@ -68,9 +69,6 @@ jobs:
       - name: Build release APK
         run: flutter build apk --release
 
-      - name: Build release app bundle
-        run: flutter build appbundle --release
-
       - name: Upload the APKs
         uses: actions/upload-artifact@v7
         with:
@@ -79,10 +77,3 @@ jobs:
           path: |
             edu_platform/build/app/outputs/flutter-apk/app-debug.apk
             edu_platform/build/app/outputs/flutter-apk/app-release.apk
-
-      - name: Upload the app bundle
-        uses: actions/upload-artifact@v7
-        with:
-          name: madarek-aab
-          if-no-files-found: error
-          path: edu_platform/build/app/outputs/bundle/release/app-release.aab
