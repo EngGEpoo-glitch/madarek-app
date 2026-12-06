@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../../core/error/failures.dart';
+import '../../../../core/services/batched_loader.dart';
 import '../../../../shared/models/grading_submission.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 import '../../domain/repositories/grading_repository.dart';
@@ -30,21 +31,32 @@ class FirestoreGradingRepository implements GradingRepository {
           .where('teacherId', isEqualTo: teacherId)
           .get();
 
-      final quizzes = <String, LectureQuiz?>{};
-      final studentNames = <String, String>{};
+      final quizIds = <String>[];
+      final studentIds = <String>[];
+      for (final document in snapshot.docs) {
+        final data = document.data();
+        final quizId = data['quizId'];
+        if (quizId is! String || quizId.isEmpty) continue;
+        quizIds.add(quizId);
+        final studentId = data['studentId'] as String? ?? '';
+        if (studentId.isNotEmpty) studentIds.add(studentId);
+      }
+      // One read per distinct quiz and student, overlapping instead of one
+      // after another, so the queue opens after a few round trips rather than
+      // one per submission.
+      final quizzes = await loadEach<LectureQuiz?>(quizIds, _loadQuiz);
+      final studentNames = await loadEach<String>(
+        studentIds,
+        _loadStudentName,
+      );
+
       final submissions = <GradingSubmission>[];
       for (final document in snapshot.docs) {
         final data = document.data();
         final quizId = data['quizId'];
         if (quizId is! String || quizId.isEmpty) continue;
-        if (!quizzes.containsKey(quizId)) {
-          quizzes[quizId] = await _loadQuiz(quizId);
-        }
         final quiz = quizzes[quizId];
         final studentId = data['studentId'] as String? ?? '';
-        if (!studentNames.containsKey(studentId)) {
-          studentNames[studentId] = await _loadStudentName(studentId);
-        }
         final submittedAt = data['submittedAt'];
         final gradedAt = data['gradedAt'];
         submissions.add(
