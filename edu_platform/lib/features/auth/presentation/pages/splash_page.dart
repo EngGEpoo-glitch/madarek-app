@@ -47,7 +47,7 @@ class _SplashPageState extends State<SplashPage> {
             Icon(Icons.auto_stories_rounded, color: Colors.white, size: 68),
             SizedBox(height: 16),
             Text(
-              'مَدارك',
+              'مدارك',
               style: TextStyle(
                 color: Colors.white,
                 fontSize: 38,

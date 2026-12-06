@@ -20,7 +20,7 @@ class RoleDashboard extends ConsumerWidget {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('مَدارك', style: TextStyle(fontWeight: FontWeight.w900)),
+            const Text('مدارك', style: TextStyle(fontWeight: FontWeight.w900)),
             if (user != null)
               Text(
                 '${role.label} • ${user.name}',

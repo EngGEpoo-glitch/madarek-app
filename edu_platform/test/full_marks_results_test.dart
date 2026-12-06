@@ -169,7 +169,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('العلامة الكاملة'), findsOneWidget);
-      expect(find.text('10 من 10'), findsOneWidget);
+      // The celebration pill sits over the list, and the row underneath shows
+      // the same grade, so both carry it.
+      expect(find.text('10 من 10'), findsNWidgets(2));
     });
 
     testWidgets('it is remembered, so opening the screen again is quiet', (
@@ -209,7 +211,7 @@ void main() {
 
       expect(find.text('العلامة الكاملة'), findsNothing);
       expect(find.text('نتائجي'), findsOneWidget);
-      expect(find.text('\u200E9 / 10\u200E'), findsOneWidget);
+      expect(find.text('9 من 10'), findsOneWidget);
     });
 
     testWidgets('a result still waiting for the teacher is quiet', (

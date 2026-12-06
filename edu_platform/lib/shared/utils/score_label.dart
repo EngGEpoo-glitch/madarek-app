@@ -1,7 +1,7 @@
-/// A grade as "4 / 6", kept in the order it was written.
+/// A grade as "4 من 6".
 ///
-/// Digits and the slash carry no direction of their own, so inside an Arabic
-/// (right-to-left) paragraph "4 / 6" is drawn as "6 / 4" and a grade reads
-/// wrong. The left-to-right marks pin the numbers and the slash to the order
-/// they have in the string.
-String scoreLabel(int score, int total) => '\u200E$score / $total\u200E';
+/// A slash between two numbers is direction-neutral, so inside an Arabic
+/// (right-to-left) line "4 / 6" is drawn as "6 / 4" and the grade reads wrong.
+/// The word "من" carries the direction itself, so it needs no control
+/// characters and reads correctly in both directions.
+String scoreLabel(int score, int total) => '$score من $total';

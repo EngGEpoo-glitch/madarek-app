@@ -55,7 +55,7 @@ class _StudentRegistrationPageState
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'ابدأ رحلتك في مَدارك',
+                        'ابدأ رحلتك في مدارك',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.titleLarge
                             ?.copyWith(fontWeight: FontWeight.w900),
