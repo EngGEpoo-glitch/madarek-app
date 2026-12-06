@@ -99,9 +99,9 @@ class MockLectureContentRepository implements LectureContentRepository {
     required String quizId,
     required Map<String, String> answers,
   }) async => const QuizSubmissionResult(
-    score: 2,
-    totalScore: 2,
     submissionId: 'mock-submission',
+    totalScore: 2,
+    score: 2,
   );
 
   @override
