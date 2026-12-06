@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failures.dart';
@@ -138,11 +139,7 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
     }
   }
 
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _showMessage(String message) => showAppMessage(context, message);
 
   static String _errorMessage(Object error, String fallback) =>
       error is AppFailure ? error.message : fallback;
