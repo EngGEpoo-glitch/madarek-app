@@ -47,6 +47,14 @@ class TeacherDashboard extends ConsumerWidget {
               onPressed: () => context.push('/teacher/grading'),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: AppButton.secondary(
+              label: 'تقارير أولياء الأمور',
+              icon: Icons.chat_outlined,
+              onPressed: () => context.push('/teacher/reports'),
+            ),
+          ),
           Expanded(
             child: lectures.when(
               loading: () => const LoadingView(),
