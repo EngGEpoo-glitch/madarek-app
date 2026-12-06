@@ -536,7 +536,10 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time
           && getAfter(studentPath(request.resource.data.studentId)).data.authUid == request.auth.uid
         );
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin();
+      // The in-app account deletion removes the sign-in profile too. Deleting
+      // a profile never grants a role, so self-delete is safe to allow.
+      allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
     }
 
     match /teachers/{teacherId} {
@@ -565,7 +568,9 @@ service cloud.firestore {
       allow create: if validStudentRegistration(studentId);
       // Students can no longer rewrite their own record (teacher, grade, score).
       allow update: if isAdmin();
-      allow delete: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
+      allow delete: if isAdmin()
+        || (isTeacher() && resource.data.teacherId == request.auth.uid)
+        || (isStudent() && resource.data.authUid == request.auth.uid);
 
       match /progress/{lectureId} {
         allow read: if isAdmin()

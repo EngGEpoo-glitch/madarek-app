@@ -29,6 +29,19 @@ class RoleDashboard extends ConsumerWidget {
           ],
         ),
         actions: [
+          PopupMenuButton<String>(
+            tooltip: 'الحساب',
+            icon: const Icon(Icons.account_circle_outlined),
+            onSelected: (value) {
+              if (value == 'delete') context.push('/account/delete');
+            },
+            itemBuilder: (context) => [
+              const PopupMenuItem(
+                value: 'delete',
+                child: Text('حذف حسابي'),
+              ),
+            ],
+          ),
           IconButton(
             tooltip: 'تسجيل الخروج',
             onPressed: () async {
