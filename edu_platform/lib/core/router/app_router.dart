@@ -11,6 +11,7 @@ import '../../features/auth/presentation/pages/login_page.dart';
 import '../../features/auth/presentation/pages/splash_page.dart';
 import '../../features/grading/presentation/pages/grade_submission_page.dart';
 import '../../features/honor_roll/presentation/pages/honor_roll_page.dart';
+import '../../features/questions/presentation/pages/teacher_questions_page.dart';
 import '../../features/reports/presentation/pages/parent_reports_page.dart';
 import '../../features/grading/presentation/pages/grading_queue_page.dart';
 import '../../features/legal/presentation/pages/privacy_policy_page.dart';
@@ -170,6 +171,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => GradeSubmissionPage(
           submissionId: state.pathParameters['submissionId']!,
         ),
+      ),
+      GoRoute(
+        path: '/teacher/questions',
+        builder: (context, state) => const TeacherQuestionsPage(),
       ),
       GoRoute(
         path: '/teacher/reports',

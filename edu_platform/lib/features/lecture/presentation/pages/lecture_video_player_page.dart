@@ -3,6 +3,7 @@ import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chewie/chewie.dart';
 import 'package:video_player/video_player.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/lecture_content_provider.dart';
@@ -43,12 +44,46 @@ class _LectureVideoPlayerPageState
   bool _progressSaveAttempted = false;
   double _progress = 0;
 
+  /// Set when the link cannot be played inside the app. YouTube, Drive and
+  /// other page links answer with HTML, not a video stream, so the player
+  /// cannot open them; the screen offers the link instead of a dead player.
+  bool _linkOnly = false;
+  String? _linkNote;
+  bool _savingManualCompletion = false;
+
+  /// Hosts whose links are pages, never a media file the in-app player can
+  /// stream. A teacher pasting a YouTube or Drive link is the common case.
+  static bool _isPageLink(String url) {
+    final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+    if (host.isEmpty) return false;
+    const pageHosts = [
+      'youtube.com',
+      'youtu.be',
+      'm.youtube.com',
+      'music.youtube.com',
+      'drive.google.com',
+      'drive.usercontent.google.com',
+      'vimeo.com',
+      'facebook.com',
+      'fb.watch',
+    ];
+    return pageHosts.any((page) => host == page || host.endsWith('.$page'));
+  }
+
   @override
   void initState() {
     super.initState();
     final uri = Uri.tryParse(widget.arguments.videoUrl);
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
       _error = 'رابط الفيديو غير صالح.';
+      return;
+    }
+
+    if (_isPageLink(widget.arguments.videoUrl)) {
+      _linkOnly = true;
+      _linkNote = uri.host.contains('youtu')
+          ? 'الرابط على يوتيوب، فيفتح خارج التطبيق.'
+          : 'هذا الرابط يفتح خارج التطبيق.';
       return;
     }
 
@@ -82,7 +117,12 @@ class _LectureVideoPlayerPageState
       if (mounted) setState(() {});
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'تعذر تحميل الفيديو. تحقق من الرابط والاتصال.');
+        setState(() {
+          // A link the player cannot stream still works for the student: the
+          // page offers to open it instead of leaving a dead player behind.
+          _linkOnly = true;
+          _linkNote = 'تعذر تشغيل هذا الرابط داخل التطبيق.';
+        });
       }
     }
   }
@@ -187,7 +227,12 @@ class _LectureVideoPlayerPageState
                     aspectRatio: 16 / 9,
                     child: ColoredBox(
                       color: Colors.black,
-                      child: _error != null
+                      child: _linkOnly
+                          ? _ExternalVideoNotice(
+                              url: widget.arguments.videoUrl,
+                              note: _linkNote,
+                            )
+                          : _error != null
                           ? Center(
                               child: Padding(
                                 padding: const EdgeInsets.all(18),
@@ -244,6 +289,21 @@ class _LectureVideoPlayerPageState
                         ),
                         child: const Text('إعادة محاولة حفظ التقدم'),
                       ),
+                    if (_linkOnly)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: OutlinedButton.icon(
+                          onPressed: _progressSaved || _savingManualCompletion
+                              ? null
+                              : _completeManually,
+                          icon: const Icon(Icons.check_circle_outline_rounded),
+                          label: Text(
+                            _savingManualCompletion
+                                ? 'جارٍ الحفظ...'
+                                : 'أنهيت مشاهدة الفيديو',
+                          ),
+                        ),
+                      ),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
                       onPressed: _isAskingTeacher ? null : _askTeacher,
@@ -262,6 +322,17 @@ class _LectureVideoPlayerPageState
         ),
       ),
     );
+  }
+
+  /// A link the app cannot watch for the student: they confirm they watched
+  /// it, and the same progress path runs with the whole video as watched.
+  Future<void> _completeManually() async {
+    setState(() => _savingManualCompletion = true);
+    try {
+      await _saveProgress(100, 100);
+    } finally {
+      if (mounted) setState(() => _savingManualCompletion = false);
+    }
   }
 
   Future<void> _askTeacher() async {
@@ -317,4 +388,52 @@ class _LectureVideoPlayerPageState
   }
 
   void _showMessage(String message) => showAppMessage(context, message);
+}
+
+/// Shown when the lecture link is a web page (YouTube, Drive) rather than a
+/// video file: the app cannot stream it, so it opens where it does play.
+class _ExternalVideoNotice extends StatelessWidget {
+  const _ExternalVideoNotice({required this.url, this.note});
+
+  final String url;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        // A 16:9 box is short on a phone: the notice scales down rather than
+        // pushing the button out of the black area.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.ondemand_video_rounded,
+                color: Colors.white,
+                size: 34,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                note ?? 'هذا الفيديو يفتح خارج التطبيق.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+              ),
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                onPressed: () => launchUrl(
+                  Uri.parse(url),
+                  mode: LaunchMode.externalApplication,
+                ),
+                icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                label: const Text('فتح الفيديو'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
