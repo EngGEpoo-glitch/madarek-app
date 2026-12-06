@@ -26,7 +26,9 @@ class GeminiService {
     }
 
     final model = GenerativeModel(
-      model: 'gemini-1.5-flash',
+      // gemini-1.5-flash was retired; the current recommended fast model for
+      // new projects is 3.5 Flash-Lite.
+      model: 'gemini-3.5-flash-lite',
       apiKey: _apiKey,
       systemInstruction: Content.system(systemPrompt),
     );
@@ -36,7 +38,7 @@ class GeminiService {
   Future<String> sendMessage(String message) async {
     final chat = _chat;
     if (chat == null) {
-      throw const AppFailure('تعذر بدء المحادثة. أعد فتح الصفحة.');
+      throw const AppFailure('المساعد غير متاح حاليًا. جرّب مرة أخرى بعد قليل.');
     }
 
     try {

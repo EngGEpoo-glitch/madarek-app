@@ -50,6 +50,14 @@ class TeacherDashboard extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: AppButton.secondary(
+              label: 'أسئلة الطلاب',
+              icon: Icons.question_answer_outlined,
+              onPressed: () => context.push('/teacher/questions'),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: AppButton.secondary(
               label: 'تقارير أولياء الأمور',
               icon: Icons.chat_outlined,
               onPressed: () => context.push('/teacher/reports'),
