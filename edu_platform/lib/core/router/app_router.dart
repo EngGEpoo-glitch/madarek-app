@@ -10,6 +10,7 @@ import '../../features/auth/presentation/pages/splash_page.dart';
 import '../../features/grading/presentation/pages/grade_submission_page.dart';
 import '../../features/grading/presentation/pages/grading_queue_page.dart';
 import '../../features/lecture/presentation/pages/lecture_details_page.dart';
+import '../../features/reports/presentation/pages/parent_reports_page.dart';
 import '../../features/lecture/presentation/pages/create_quiz_page.dart';
 import '../../features/lecture/presentation/pages/take_quiz_page.dart';
 import '../../features/lecture/presentation/pages/lecture_video_player_page.dart';
@@ -146,6 +147,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => GradeSubmissionPage(
           submissionId: state.pathParameters['submissionId']!,
         ),
+      ),
+      GoRoute(
+        path: '/teacher/reports',
+        builder: (context, state) => const ParentReportsPage(),
       ),
       GoRoute(
         path: '/student',
