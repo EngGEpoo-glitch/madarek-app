@@ -42,6 +42,17 @@ class QuizQuestion {
     'points': points,
   };
 
+  /// The same question with its answer key filled in, for the teacher's view of
+  /// an exam or homework whose key lives in the answerKey subcollection.
+  QuizQuestion withCorrectAnswer(String answer) => QuizQuestion(
+    id: id,
+    text: text,
+    type: type,
+    options: options,
+    correctAnswer: answer,
+    points: points,
+  );
+
   factory QuizQuestion.fromJson(Map<String, dynamic> json) => QuizQuestion(
     id: json['id'] as String? ?? '',
     text: json['text'] as String? ?? '',

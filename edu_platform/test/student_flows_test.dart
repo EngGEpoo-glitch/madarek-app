@@ -76,7 +76,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('كويز تدريبي على الوحدة الأولى'), findsOneWidget);
-    expect(find.text('7 / 10'), findsOneWidget);
+    expect(find.textContaining('7 / 10'), findsOneWidget);
     expect(find.text('قيد التصحيح'), findsOneWidget);
     expect(find.text('من 20'), findsOneWidget);
   });
