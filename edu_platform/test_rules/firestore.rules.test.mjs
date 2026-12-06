@@ -1158,6 +1158,98 @@ await check(
   false,
 );
 
+
+// ------------------------------------------------------------ support reports
+// The support chat files a problem for the team instead of pretending to fix
+// it. The student a report is about is the caller's own, and a filed report
+// can be moved between states but never rewritten or deleted.
+const reportFields = (extra = {}) => ({
+  summary: 'الطالب لا يستطيع فتح المحاضرة',
+  transcript: [{ fromUser: true, text: 'المحاضرة لا تفتح' }],
+  status: 'new',
+  studentId: SID1,
+  studentName: 'طالب',
+  teacherId: TEACHER,
+  raisedByUid: STUDENT_UID,
+  raisedByName: 'طالب',
+  createdAt: serverTimestamp(),
+  ...extra,
+});
+
+await check(
+  'student files a report about themselves',
+  setDoc(doc(collection(student, 'supportReports')), reportFields()),
+  true,
+);
+await check(
+  'student files a report about another student',
+  setDoc(doc(collection(student, 'supportReports')), reportFields({ studentId: SID2 })),
+  false,
+);
+await check(
+  'student files a report already marked open',
+  setDoc(doc(collection(student, 'supportReports')), reportFields({ status: 'open' })),
+  false,
+);
+await check(
+  'student files a report in someone else\'s name',
+  setDoc(doc(collection(student, 'supportReports')), reportFields({ raisedByUid: STUDENT2_UID })),
+  false,
+);
+await check(
+  'student files a report naming a teacher that is not theirs',
+  setDoc(doc(collection(student, 'supportReports')), reportFields({ teacherId: TEACHER2 })),
+  false,
+);
+await check(
+  'student files a general report with no student attached',
+  setDoc(doc(collection(student, 'supportReports')),
+    reportFields({ studentId: null, studentName: '', teacherId: null })),
+  true,
+);
+await check(
+  'signed-out visitor files a report',
+  setDoc(doc(collection(anon(), 'supportReports')), reportFields()),
+  false,
+);
+
+const REPORT_ID = 'report-seeded';
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), 'supportReports', REPORT_ID), reportFields());
+});
+
+await check(
+  'teacher reads a report about their student',
+  getDoc(doc(teacher, 'supportReports', REPORT_ID)),
+  true,
+);
+await check(
+  'another teacher reads it',
+  getDoc(doc(testEnv.authenticatedContext(TEACHER2).firestore(), 'supportReports', REPORT_ID)),
+  false,
+);
+await check(
+  'student reads the report they filed',
+  getDoc(doc(student, 'supportReports', REPORT_ID)),
+  true,
+);
+await check('admin reads any report', getDoc(doc(admin, 'supportReports', REPORT_ID)), true);
+await check(
+  'teacher moves the report to closed',
+  updateDoc(doc(teacher, 'supportReports', REPORT_ID), { status: 'closed' }),
+  true,
+);
+await check(
+  'teacher rewrites the summary',
+  updateDoc(doc(teacher, 'supportReports', REPORT_ID), { summary: 'شيء آخر' }),
+  false,
+);
+await check(
+  'student deletes the report they filed',
+  deleteDoc(doc(student, 'supportReports', REPORT_ID)),
+  false,
+);
+
 // ---------------------------------------------------------------------- report
 const failures = results.filter(([status]) => status === 'FAIL');
 for (const [status, name] of results) console.log(`${status}  ${name}`);
