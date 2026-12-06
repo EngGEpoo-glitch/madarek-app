@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:madarek/core/providers/auth_provider.dart';
 import 'package:madarek/core/providers/repository_providers.dart';
 import 'package:madarek/core/theme/app_theme.dart';
 import 'package:madarek/features/auth/data/repositories/mock_auth_repository.dart';
@@ -10,6 +11,7 @@ import 'package:madarek/features/grading/presentation/providers/grading_provider
 import 'package:madarek/features/reports/data/repositories/mock_parent_reports_repository.dart';
 import 'package:madarek/features/reports/presentation/pages/parent_reports_page.dart';
 import 'package:madarek/features/reports/presentation/providers/parent_reports_providers.dart';
+import 'package:madarek/shared/models/app_user.dart';
 import 'package:madarek/shared/models/grading_submission.dart';
 import 'package:madarek/shared/models/lecture_quiz.dart';
 import 'package:madarek/shared/models/parent_report.dart';
@@ -39,9 +41,21 @@ GradingSubmission _result({
 Widget _page({
   required MockGradingRepository grading,
   required List<Uri> launched,
+  String? teacherName,
 }) => ProviderScope(
   overrides: [
     authRepositoryProvider.overrideWithValue(MockAuthRepository()),
+    if (teacherName != null)
+      authControllerProvider.overrideWith(
+        (ref) => AuthController(MockAuthRepository())
+          ..syncUser(
+            AppUser(
+              id: 'teacher-001',
+              name: teacherName,
+              role: UserRole.teacher,
+            ),
+          ),
+      ),
     gradingRepositoryProvider.overrideWithValue(grading),
     parentReportsRepositoryProvider.overrideWithValue(
       MockParentReportsRepository(),
@@ -158,6 +172,27 @@ void main() {
       expect(report.text, contains('وهناك اختباران آخران في التطبيق.'));
     });
 
+    test('a teacher with a name signs the report', () {
+      final report = ParentReport(
+        studentName: 'سارة أحمد',
+        grade: 3,
+        results: [_result(score: 4)],
+        teacherName: 'د. محمد أحمد',
+      );
+      expect(report.text, endsWith('شكرًا لتعاونكم.\nد. محمد أحمد'));
+    });
+
+    test('a teacher without a name leaves no empty signature behind', () {
+      final report = ParentReport(
+        studentName: 'سارة أحمد',
+        grade: 3,
+        results: [_result(score: 4)],
+        teacherName: '   ',
+      );
+      expect(report.text, endsWith('شكرًا لتعاونكم.'));
+      expect(report.text.split('\n').last, 'شكرًا لتعاونكم.');
+    });
+
     test('the link carries the message', () {
       final report = ParentReport(
         studentName: 'سارة أحمد',
@@ -226,6 +261,31 @@ void main() {
       final text = uri.queryParameters['text']!;
       expect(text, contains('تقرير درجات الطالب: سارة أحمد'));
       expect(text, contains('امتحان الوحدة الأولى (امتحان): 4 من 7'));
+    });
+
+    testWidgets('the signed-in teacher signs the message', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      final launched = <Uri>[];
+      await tester.pumpWidget(
+        _page(
+          grading: MockGradingRepository(),
+          launched: launched,
+          teacherName: 'د. محمد أحمد',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('whatsapp-student-001')));
+      await tester.pumpAndSettle();
+
+      expect(launched, hasLength(1));
+      final text = launched.single.queryParameters['text']!;
+      expect(text, endsWith('شكرًا لتعاونكم.\nد. محمد أحمد'));
     });
 
     testWidgets('a student without a number never opens a link', (

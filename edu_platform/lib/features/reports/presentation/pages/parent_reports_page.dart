@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failures.dart';
+import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
 import '../../../../core/widgets/role_dashboard.dart';
@@ -107,6 +108,8 @@ class _StudentReportCardState extends ConsumerState<_StudentReportCard> {
       studentName: widget.student.name,
       grade: widget.student.grade,
       results: widget.results,
+      // The teacher signs the report themselves, so the parent knows who wrote.
+      teacherName: ref.read(authControllerProvider)?.name,
     );
     setState(() => _opening = true);
     try {

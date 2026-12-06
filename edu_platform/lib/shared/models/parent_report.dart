@@ -35,10 +35,16 @@ class ParentReport {
     required this.studentName,
     required this.grade,
     required this.results,
+    this.teacherName,
   });
 
   final String studentName;
   final int grade;
+
+  /// The teacher's own name, from their user profile. It signs the message, so
+  /// a parent sees who is writing; when the profile has no name the message
+  /// closes with the thank-you line alone instead of a dangling signature.
+  final String? teacherName;
 
   /// The student's assessments, newest first.
   final List<GradingSubmission> results;
@@ -85,6 +91,8 @@ class ParentReport {
 
     lines.add('');
     lines.add('شكرًا لتعاونكم.');
+    final signature = teacherName?.trim() ?? '';
+    if (signature.isNotEmpty) lines.add(signature);
     return lines.join('\n');
   }
 
