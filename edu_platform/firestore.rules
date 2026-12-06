@@ -703,6 +703,60 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // A problem a user reported from the support chat. The chat cannot settle
+    // a student's problem itself, so it files one of these for the team.
+    // The student a report is about is never taken from the caller: it must be
+    // their own record, and the teacher on the report must be that student's
+    // teacher, so a report cannot be filed about somebody else's student.
+    match /supportReports/{reportId} {
+      allow read: if isAdmin()
+        || (isTeacher() && resource.data.teacherId == request.auth.uid)
+        || (signedIn() && resource.data.raisedByUid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          'summary',
+          'transcript',
+          'status',
+          'studentId',
+          'studentName',
+          'teacherId',
+          'raisedByUid',
+          'raisedByName',
+          'createdAt',
+        ])
+        && request.resource.data.summary is string
+        && request.resource.data.summary.size() > 0
+        && request.resource.data.summary.size() <= 2000
+        && request.resource.data.transcript is list
+        && request.resource.data.transcript.size() <= 100
+        && request.resource.data.status == 'new'
+        && request.resource.data.raisedByUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && (
+          request.resource.data.studentId == null
+          || (
+            get(studentPath(request.resource.data.studentId)).data.teacherId
+              == request.resource.data.teacherId
+            && (
+              isAdmin()
+              || request.resource.data.studentId == authenticatedStudentId()
+              || (isTeacher()
+                  && get(studentPath(request.resource.data.studentId)).data.teacherId
+                     == request.auth.uid)
+            )
+          )
+        );
+      // The team moves a report between states. Nothing else about it changes,
+      // and nobody deletes one, so a filed problem stays filed.
+      allow update: if (
+          isAdmin()
+          || (isTeacher() && resource.data.teacherId == request.auth.uid)
+        )
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['new', 'open', 'closed'];
+      allow delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

@@ -1,28 +1,38 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/services/gemini_service.dart';
+import '../../../support/domain/models/support_report.dart';
+import '../../../support/presentation/providers/support_providers.dart';
 
-class ChatBotPage extends StatefulWidget {
+class ChatBotPage extends ConsumerStatefulWidget {
   const ChatBotPage({
     super.key,
     required this.systemPrompt,
     required this.chatTitle,
+    this.enableEscalation = false,
   });
 
   final String systemPrompt;
   final String chatTitle;
 
+  /// Shows the "إبلاغ الفريق" action. The assistant can answer questions, but a
+  /// problem with an account or a lesson needs a person, so the support chat
+  /// hands the conversation to the team instead of pretending to fix it.
+  final bool enableEscalation;
+
   @override
-  State<ChatBotPage> createState() => _ChatBotPageState();
+  ConsumerState<ChatBotPage> createState() => _ChatBotPageState();
 }
 
-class _ChatBotPageState extends State<ChatBotPage> {
+class _ChatBotPageState extends ConsumerState<ChatBotPage> {
   final _controller = TextEditingController();
   final _scrollController = ScrollController();
   final _messages = <_ChatMessage>[];
   late final GeminiService _gemini;
   bool _sending = false;
+  bool _filing = false;
 
   @override
   void initState() {
@@ -44,7 +54,17 @@ class _ChatBotPageState extends State<ChatBotPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.chatTitle)),
+    appBar: AppBar(
+      title: Text(widget.chatTitle),
+      actions: [
+        if (widget.enableEscalation)
+          TextButton.icon(
+            onPressed: _filing ? null : _fileReport,
+            icon: const Icon(Icons.support_agent_rounded, size: 19),
+            label: const Text('إبلاغ الفريق'),
+          ),
+      ],
+    ),
     body: SafeArea(
       child: Column(
         children: [
@@ -134,6 +154,59 @@ class _ChatBotPageState extends State<ChatBotPage> {
     }
   }
 
+  /// Sends the conversation to the team, so a problem the assistant cannot
+  /// settle reaches a person instead of stopping at the chat.
+  Future<void> _fileReport() async {
+    final summary = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) =>
+          _ReportDialog(initialSummary: _lastUserMessage()),
+    );
+    if (summary == null || summary.isEmpty || !mounted) return;
+
+    setState(() => _filing = true);
+    try {
+      await ref
+          .read(supportRepositoryProvider)
+          .fileReport(summary: summary, transcript: _transcript());
+      if (!mounted) return;
+      _showSnack('تم إرسال البلاغ للفريق. سنتابع المشكلة من جهتنا.');
+    } on AppFailure catch (failure) {
+      if (!mounted) return;
+      _showSnack(failure.message);
+    } catch (_) {
+      if (!mounted) return;
+      _showSnack('تعذر إرسال البلاغ. حاول مرة أخرى.');
+    } finally {
+      if (mounted) setState(() => _filing = false);
+    }
+  }
+
+  String _lastUserMessage() {
+    for (final message in _messages.reversed) {
+      if (message.isUser) return message.text;
+    }
+    return '';
+  }
+
+  List<SupportMessage> _transcript() {
+    final recent = _messages.length > 100
+        ? _messages.sublist(_messages.length - 100)
+        : _messages;
+    return recent
+        .map(
+          (message) =>
+              SupportMessage(fromUser: message.isUser, text: message.text),
+        )
+        .toList(growable: false);
+  }
+
+  void _showSnack(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scrollController.hasClients) return;
@@ -144,6 +217,72 @@ class _ChatBotPageState extends State<ChatBotPage> {
       );
     });
   }
+}
+
+/// Asks for the one line the team needs, already holding what the student
+/// typed so they do not have to write it twice.
+class _ReportDialog extends StatefulWidget {
+  const _ReportDialog({required this.initialSummary});
+
+  final String initialSummary;
+
+  @override
+  State<_ReportDialog> createState() => _ReportDialogState();
+}
+
+class _ReportDialogState extends State<_ReportDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialSummary);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('إبلاغ الفريق'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'سيصل البلاغ لفريق مدارك مع آخر رسائل هذه المحادثة.',
+          style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _controller,
+          autofocus: true,
+          minLines: 2,
+          maxLines: 4,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(
+            labelText: 'المشكلة باختصار',
+            border: OutlineInputBorder(),
+          ),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('إلغاء'),
+      ),
+      FilledButton(
+        onPressed: _controller.text.trim().isEmpty
+            ? null
+            : () => Navigator.of(context).pop(_controller.text.trim()),
+        child: const Text('إرسال البلاغ'),
+      ),
+    ],
+  );
 }
 
 class _ChatMessage {

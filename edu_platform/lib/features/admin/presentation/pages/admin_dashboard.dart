@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/error/failures.dart';
+import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/role_dashboard.dart';
 import '../../../../shared/models/app_user.dart';
 import '../providers/admin_providers.dart';
@@ -77,6 +79,12 @@ class AdminDashboard extends ConsumerWidget {
                         ),
                       ],
                     ),
+                  ),
+                  const SizedBox(height: 10),
+                  AppButton.secondary(
+                    label: 'بلاغات الدعم الفني',
+                    icon: Icons.support_agent_rounded,
+                    onPressed: () => context.push('/admin/support'),
                   ),
                 ],
               ),

@@ -1,14 +1,20 @@
-name: Android APK
+name: Android builds
 
-# The APK is built here rather than on a laptop so the file he installs comes
-# from the same commit that is on main.
+# The APK and the app bundle are built here rather than on a laptop, so the file
+# he installs comes from the same commit that is on main.
 on:
   workflow_dispatch:
   push:
     branches: [main]
 
+env:
+  # Node 20 is deprecated for JavaScript actions. Running them on Node 24 now
+  # removes the warning and means the switch GitHub makes later cannot break a
+  # build that was green yesterday.
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
 jobs:
-  apk:
+  android:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -35,11 +41,35 @@ jobs:
           flutter analyze
           flutter test
 
+      - name: Use the upload keystore when it is configured
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "No ANDROID_KEYSTORE_BASE64 secret is set, so the release build"
+            echo "is signed with the debug key. It installs on a phone and it"
+            echo "cannot be uploaded to Play."
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          {
+            echo "storeFile=upload-keystore.jks"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > android/key.properties
+
       - name: Build debug APK
         run: flutter build apk --debug
 
       - name: Build release APK
         run: flutter build apk --release
+
+      - name: Build release app bundle
+        run: flutter build appbundle --release
 
       - name: Upload the APKs
         uses: actions/upload-artifact@v7
@@ -49,3 +79,10 @@ jobs:
           path: |
             edu_platform/build/app/outputs/flutter-apk/app-debug.apk
             edu_platform/build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Upload the app bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: madarek-aab
+          if-no-files-found: error
+          path: edu_platform/build/app/outputs/bundle/release/app-release.aab

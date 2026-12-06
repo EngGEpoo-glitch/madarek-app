@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/chat/presentation/pages/chat_bot_page.dart';
 import '../../features/account/presentation/pages/delete_account_page.dart';
+import '../../features/chat/presentation/pages/lecture_tutor_page.dart';
 import '../../features/admin/presentation/pages/admin_dashboard.dart';
 import '../../features/auth/presentation/pages/forgot_password_page.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
@@ -19,6 +20,8 @@ import '../../features/lecture/presentation/pages/lecture_video_player_page.dart
 import '../../features/student/presentation/pages/student_dashboard.dart';
 import '../../features/student/presentation/pages/student_results_page.dart';
 import '../../features/student/presentation/pages/student_registration_page.dart';
+import '../../features/support/presentation/pages/my_reports_page.dart';
+import '../../features/support/presentation/pages/support_queue_page.dart';
 import '../../features/teacher/presentation/pages/teacher_dashboard.dart';
 import '../../features/teacher/presentation/pages/lecture_editor_page.dart';
 import '../providers/auth_provider.dart';
@@ -110,6 +113,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const ChatBotPage(
           chatTitle: 'الدعم الفني',
           systemPrompt: 'أنت مساعد دعم فني. ساعد الطالب في حل أي مشكلة تقنية.',
+          enableEscalation: true,
         ),
       ),
       GoRoute(
@@ -128,6 +132,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
+        path: '/lectures/:lectureId/tutor',
+        builder: (context, state) => LectureTutorPage(
+          lectureId: state.pathParameters['lectureId']!,
+        ),
+      ),
+      GoRoute(
         path: '/lectures/:lectureId',
         builder: (context, state) =>
             LectureDetailsPage(lectureId: state.pathParameters['lectureId']!),
@@ -135,6 +145,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/admin',
         builder: (context, state) => const AdminDashboard(),
+      ),
+      GoRoute(
+        path: '/admin/support',
+        builder: (context, state) =>
+            const SupportQueuePage(role: UserRole.admin),
       ),
       GoRoute(
         path: '/teacher',
@@ -159,6 +174,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const HonorRollPage(),
       ),
       GoRoute(
+        path: '/teacher/support',
+        builder: (context, state) =>
+            const SupportQueuePage(role: UserRole.teacher),
+      ),
+      GoRoute(
         path: '/student',
         builder: (context, state) => const StudentDashboard(),
       ),
@@ -169,6 +189,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/account/delete',
         builder: (context, state) => const DeleteAccountPage(),
+      ),
+      GoRoute(
+        path: '/student/support',
+        builder: (context, state) => const MyReportsPage(),
       ),
     ],
   );

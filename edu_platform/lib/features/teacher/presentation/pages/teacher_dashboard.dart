@@ -63,6 +63,14 @@ class TeacherDashboard extends ConsumerWidget {
               onPressed: () => context.push('/teacher/honor-roll'),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: AppButton.secondary(
+              label: 'بلاغات الدعم الفني',
+              icon: Icons.support_agent_rounded,
+              onPressed: () => context.push('/teacher/support'),
+            ),
+          ),
           Expanded(
             child: lectures.when(
               loading: () => const LoadingView(),
