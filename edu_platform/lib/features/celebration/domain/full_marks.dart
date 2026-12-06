@@ -1,3 +1,5 @@
+import '../../../../shared/models/quiz_result.dart';
+
 /// Whether a handed-in assessment earned the full mark.
 ///
 /// An ungraded result cannot be a perfect one: an exam or a homework is marked
@@ -41,4 +43,36 @@ class FullMarksAward {
   /// "10 من 10": a slash between two numbers reads the wrong way round in
   /// Arabic, so the mark is always said with "من".
   String get markLabel => '$score من $totalScore';
+}
+
+/// The newest graded result that earned the full mark and that the student has
+/// not been celebrated for yet.
+///
+/// This is what closes the gap between handing in and being graded: an exam is
+/// marked days later, so the full mark shows up on the results screen instead of
+/// at submit time, and it should still be worth a moment.
+QuizResult? firstUnseenFullMark(
+  Iterable<QuizResult> results,
+  Set<String> seenIds,
+) {
+  final candidates =
+      results
+          .where(
+            (result) =>
+                !seenIds.contains(result.id) &&
+                earnedFullMarks(
+                  score: result.score,
+                  totalScore: result.totalScore,
+                ),
+          )
+          .toList()
+        ..sort((left, right) {
+          final leftDate = left.submittedAt;
+          final rightDate = right.submittedAt;
+          if (leftDate == null && rightDate == null) return 0;
+          if (leftDate == null) return 1;
+          if (rightDate == null) return -1;
+          return rightDate.compareTo(leftDate);
+        });
+  return candidates.isEmpty ? null : candidates.first;
 }

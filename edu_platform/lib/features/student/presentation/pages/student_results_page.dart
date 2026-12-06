@@ -10,14 +10,28 @@ import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 import '../../../../shared/models/quiz_result.dart';
 import '../../../../shared/utils/score_label.dart';
+import '../../../celebration/domain/full_marks.dart';
+import '../../../celebration/presentation/providers/celebration_providers.dart';
+import '../../../celebration/presentation/widgets/full_marks_celebration.dart';
 
 /// Every assessment the student has handed in, with the score the app already
 /// stores in Firestore, so a grade is still there after the app is closed.
-class StudentResultsPage extends ConsumerWidget {
+///
+/// A teacher-graded full mark lands here days after the hand-in, so this is
+/// where the celebration for it fires: once per result, remembered on the
+/// device.
+class StudentResultsPage extends ConsumerStatefulWidget {
   const StudentResultsPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<StudentResultsPage> createState() => _StudentResultsPageState();
+}
+
+class _StudentResultsPageState extends ConsumerState<StudentResultsPage> {
+  bool _checkedForCelebration = false;
+
+  @override
+  Widget build(BuildContext context) {
     final results = ref.watch(studentQuizResultsProvider);
     return RoleDashboard(
       role: UserRole.student,
@@ -27,38 +41,58 @@ class StudentResultsPage extends ConsumerWidget {
           message: error is AppFailure ? error.message : 'تعذر تحميل نتائجك.',
           onRetry: () => ref.invalidate(studentQuizResultsProvider),
         ),
-        data: (items) => items.isEmpty
-            ? const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(28),
-                  child: Text(
-                    'لم تسلّم أي اختبار بعد.\n'
-                    'ستظهر درجاتك هنا بعد أول تسليم.',
-                    textAlign: TextAlign.center,
+        data: (items) {
+          _celebrateNewFullMark(items);
+          return items.isEmpty
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(28),
+                    child: Text(
+                      'لم تسلّم أي اختبار بعد.\n'
+                      'ستظهر درجاتك هنا بعد أول تسليم.',
+                      textAlign: TextAlign.center,
+                    ),
                   ),
-                ),
-              )
-            : ListView.builder(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-                itemCount: items.length + 1,
-                itemBuilder: (context, index) {
-                  if (index == 0) {
-                    return const Padding(
-                      padding: EdgeInsets.only(bottom: 12),
-                      child: Text(
-                        'نتائجي',
-                        style: TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+                  itemCount: items.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      return const Padding(
+                        padding: EdgeInsets.only(bottom: 12),
+                        child: Text(
+                          'نتائجي',
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
-                      ),
-                    );
-                  }
-                  return _ResultTile(result: items[index - 1]);
-                },
-              ),
+                      );
+                    }
+                    return _ResultTile(result: items[index - 1]);
+                  },
+                );
+        },
       ),
     );
+  }
+
+  /// Shows the celebration for a full mark the student has not seen yet, after
+  /// the frame so the list is on screen behind it.
+  void _celebrateNewFullMark(List<QuizResult> items) {
+    if (_checkedForCelebration) return;
+    _checkedForCelebration = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final store = ref.read(celebrationSeenStoreProvider);
+      final result = firstUnseenFullMark(items, await store.seenIds());
+      if (result == null || !mounted) return;
+      await showFullMarksCelebration(
+        context,
+        FullMarksAward(score: result.score!, totalScore: result.totalScore),
+      );
+      await store.markSeen(result.id);
+    });
   }
 }
 
