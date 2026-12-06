@@ -217,7 +217,7 @@ class _VideoTabState extends ConsumerState<_VideoTab> {
           ),
         const SizedBox(height: 12),
         FilledButton.icon(
-          onPressed: () => context.push('/chat/ai-tutor'),
+          onPressed: () => context.push('/lectures/${widget.lecture.id}/tutor'),
           icon: const Icon(Icons.psychology_outlined),
           label: const Text('اسأل المدرس الذكي'),
         ),

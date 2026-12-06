@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/chat/presentation/pages/chat_bot_page.dart';
+import '../../features/chat/presentation/pages/lecture_tutor_page.dart';
 import '../../features/admin/presentation/pages/admin_dashboard.dart';
 import '../../features/auth/presentation/pages/forgot_password_page.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
@@ -125,6 +126,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   ),
           );
         },
+      ),
+      GoRoute(
+        path: '/lectures/:lectureId/tutor',
+        builder: (context, state) => LectureTutorPage(
+          lectureId: state.pathParameters['lectureId']!,
+        ),
       ),
       GoRoute(
         path: '/lectures/:lectureId',
