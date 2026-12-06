@@ -1,11 +1,8 @@
-import 'dart:convert';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../domain/models/admin_stats.dart';
@@ -14,20 +11,14 @@ import '../../domain/models/teacher_profile.dart';
 import '../../domain/repositories/admin_repository.dart';
 
 class FirestoreAdminRepository implements AdminRepository {
-  FirestoreAdminRepository({
-    FirebaseFirestore? firestore,
-    FirebaseAuth? auth,
-    FirebaseStorage? storage,
-  }) : _firestore = firestore ?? FirebaseFirestore.instance,
-       _auth = auth ?? FirebaseAuth.instance,
-       _storage = storage ?? FirebaseStorage.instance;
+  FirestoreAdminRepository({FirebaseFirestore? firestore, FirebaseAuth? auth})
+    : _firestore = firestore ?? FirebaseFirestore.instance,
+      _auth = auth ?? FirebaseAuth.instance;
 
   final FirebaseFirestore _firestore;
   final FirebaseAuth _auth;
-  final FirebaseStorage _storage;
   static const _codeAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   static const _codeBatchSize = 50;
-  static const _demoSeedId = 'phase6-demo-mohamed-ayman-v1';
 
   @override
   Future<AdminStats> getStats() async {
@@ -292,175 +283,6 @@ class FirestoreAdminRepository implements AdminRepository {
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر توليد الأكواد.');
     }
-  }
-
-  @override
-  Future<int> ensureDemoLectureSeeded({required String teacherName}) async {
-    final admin = _auth.currentUser;
-    if (admin == null) throw const AppFailure('سجّل الدخول كمسؤول أولًا.');
-
-    Reference? uploadedPdf;
-    try {
-      final adminProfile = await _firestore
-          .collection('users')
-          .doc(admin.uid)
-          .get();
-      if (adminProfile.data()?['role'] != 'admin') {
-        throw const AppFailure('هذه العملية متاحة لمسؤول المنصة فقط.');
-      }
-
-      final lectureReference = _firestore
-          .collection('lectures')
-          .doc(_demoSeedId);
-      if ((await lectureReference.get()).exists) return 0;
-
-      final normalizedSearchName = _normalizeTeacherName(teacherName);
-      final teachers = await _firestore.collection('teachers').get();
-      final matches = teachers.docs.where((document) {
-        final name = document.data()['name'];
-        return name is String &&
-            _normalizeTeacherName(name).contains(normalizedSearchName);
-      }).toList();
-      if (matches.isEmpty) {
-        throw AppFailure('لم يتم العثور على المدرس "$teacherName".');
-      }
-      if (matches.length > 1) {
-        throw AppFailure(
-          'وجد أكثر من مدرس باسم قريب من "$teacherName"، '
-          'عدّل الاسم ليكون مميزًا.',
-        );
-      }
-
-      final teacherDocument = matches.single;
-      final allowedGrades =
-          (teacherDocument.data()['allowedGrades'] as List<dynamic>? ?? [])
-              .whereType<num>()
-              .map((grade) => grade.toInt())
-              .where((grade) => grade >= 1 && grade <= 12)
-              .toSet()
-              .toList()
-            ..sort();
-      if (allowedGrades.isEmpty) {
-        throw const AppFailure('عيّن صفًا دراسيًا للمدرس قبل زرع المحاضرات.');
-      }
-
-      final existingLectures = await _firestore
-          .collection('lectures')
-          .where('teacherId', isEqualTo: teacherDocument.id)
-          .get();
-      final sameGrade =
-          existingLectures.docs
-              .where(
-                (document) => document.data()['grade'] == allowedGrades.first,
-              )
-              .toList()
-            ..sort((left, right) {
-              final leftSequence =
-                  (left.data()['sequence'] as num?)?.toInt() ?? 0;
-              final rightSequence =
-                  (right.data()['sequence'] as num?)?.toInt() ?? 0;
-              return leftSequence.compareTo(rightSequence);
-            });
-      final previousLecture = sameGrade.isEmpty ? null : sameGrade.last;
-      final sequence =
-          ((previousLecture?.data()['sequence'] as num?)?.toInt() ?? 0) + 1;
-      final pdfReference = _storage.ref().child(
-        'lectures/${lectureReference.id}/demo-handout-'
-        '${DateTime.now().microsecondsSinceEpoch}.pdf',
-      );
-      final upload = await pdfReference.putData(
-        _demoPdfBytes(),
-        SettableMetadata(contentType: 'application/pdf'),
-      );
-      uploadedPdf = pdfReference;
-
-      final didCreate = await _firestore.runTransaction<bool>((
-        transaction,
-      ) async {
-        if ((await transaction.get(lectureReference)).exists) return false;
-        transaction
-          ..set(lectureReference, {
-            'title': 'مقدمة في الأحياء - محاضرة تجريبية',
-            'teacherId': teacherDocument.id,
-            'grade': allowedGrades.first,
-            'sequence': sequence,
-            'previousLectureId': previousLecture?.id,
-            'videoUrl': 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
-            'createdAt': FieldValue.serverTimestamp(),
-            'demoSeedId': _demoSeedId,
-          })
-          ..set(lectureReference.collection('files').doc('demo-pdf'), {
-            'name': 'ملزمة تجريبية.pdf',
-            'size': upload.totalBytes,
-            'storagePath': pdfReference.fullPath,
-            'createdAt': FieldValue.serverTimestamp(),
-          });
-        return true;
-      });
-      if (!didCreate) {
-        await pdfReference.delete();
-        uploadedPdf = null;
-        return 0;
-      }
-      uploadedPdf = null;
-      return 1;
-    } on FirebaseException catch (error) {
-      if (uploadedPdf != null) {
-        try {
-          await uploadedPdf.delete();
-        } on FirebaseException catch (cleanupError) {
-          throw AppFailure(
-            'تعذر حفظ بيانات المحاضرات (${error.message ?? error.code})، '
-            'كما تعذر حذف ملف PDF التجريبي '
-            '(${cleanupError.message ?? cleanupError.code}).',
-          );
-        }
-      }
-      throw AppFailure(
-        error.message ?? 'تعذر إضافة المحاضرات التجريبية إلى Firestore.',
-      );
-    }
-  }
-
-  String _normalizeTeacherName(String name) => name
-      .trim()
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .replaceAll('أ', 'ا')
-      .replaceAll('إ', 'ا')
-      .replaceAll('آ', 'ا')
-      .replaceAll('ى', 'ي')
-      .toLowerCase();
-
-  Uint8List _demoPdfBytes() {
-    const content = 'BT /F1 18 Tf 40 760 Td (Madarek Demo Handout) Tj ET';
-    final bodies = [
-      '<< /Type /Catalog /Pages 2 0 R >>',
-      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] '
-          '/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-      '<< /Length ${utf8.encode(content).length} >>\nstream\n$content\nendstream',
-    ];
-    final output = StringBuffer('%PDF-1.4\n');
-    final offsets = <int>[];
-    var byteOffset = utf8.encode(output.toString()).length;
-    for (var index = 0; index < bodies.length; index++) {
-      offsets.add(byteOffset);
-      final object = '${index + 1} 0 obj\n${bodies[index]}\nendobj\n';
-      output.write(object);
-      byteOffset += utf8.encode(object).length;
-    }
-    final xrefOffset = byteOffset;
-    output
-      ..write('xref\n0 ${bodies.length + 1}\n')
-      ..write('0000000000 65535 f \n');
-    for (final offset in offsets) {
-      output.write('${offset.toString().padLeft(10, '0')} 00000 n \n');
-    }
-    output
-      ..write('trailer\n<< /Size ${bodies.length + 1} /Root 1 0 R >>\n')
-      ..write('startxref\n$xrefOffset\n%%EOF\n');
-    return Uint8List.fromList(utf8.encode(output.toString()));
   }
 
   List<String> _createUniqueCodes(int count) {

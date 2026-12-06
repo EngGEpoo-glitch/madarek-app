@@ -36,6 +36,13 @@ class MockAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<void> sendPasswordResetEmail(String email) async {
+    if (!email.contains('@')) {
+      throw const AppFailure('أدخل البريد الإلكتروني المسجّل لحسابك.');
+    }
+  }
+
+  @override
   Future<void> logout() async {
     _currentUser = null;
     _authChanges.add(null);

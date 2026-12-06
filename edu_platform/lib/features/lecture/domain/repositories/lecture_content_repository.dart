@@ -2,6 +2,7 @@ import '../../../../shared/models/lecture.dart';
 import '../../../../shared/models/lecture_file.dart';
 import '../../../../shared/models/lecture_progress.dart';
 import '../../../../shared/models/lecture_quiz.dart';
+import '../../../../shared/models/quiz_result.dart';
 
 abstract interface class LectureContentRepository {
   Future<List<int>> getAllowedGradesForTeacher();
@@ -39,6 +40,9 @@ abstract interface class LectureContentRepository {
     required String quizId,
     required Map<String, String> answers,
   });
+
+  /// Every assessment the signed-in student has handed in, newest first.
+  Future<List<QuizResult>> getStudentQuizResults();
 
   Future<Map<String, LectureProgress>> getStudentProgress();
 

@@ -6,6 +6,7 @@ import '../../shared/models/lecture.dart';
 import '../../shared/models/lecture_file.dart';
 import '../../shared/models/lecture_progress.dart';
 import '../../shared/models/lecture_quiz.dart';
+import '../../shared/models/quiz_result.dart';
 
 final lectureContentRepositoryProvider = Provider<LectureContentRepository>(
   (ref) => FirestoreLectureContentRepository(),
@@ -33,6 +34,10 @@ final lectureQuizzesProvider = FutureProvider.family<List<LectureQuiz>, String>(
 
 final quizByIdProvider = FutureProvider.family<LectureQuiz, String>(
   (ref, quizId) => ref.watch(lectureContentRepositoryProvider).getQuiz(quizId),
+);
+
+final studentQuizResultsProvider = FutureProvider<List<QuizResult>>(
+  (ref) => ref.watch(lectureContentRepositoryProvider).getStudentQuizResults(),
 );
 
 final studentLectureProgressProvider =

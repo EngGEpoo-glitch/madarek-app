@@ -29,6 +29,4 @@ abstract interface class AdminRepository {
     required String teacherId,
     required String packageId,
   });
-
-  Future<int> ensureDemoLectureSeeded({required String teacherName});
 }

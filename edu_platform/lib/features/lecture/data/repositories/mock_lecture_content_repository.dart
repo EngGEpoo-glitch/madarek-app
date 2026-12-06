@@ -2,6 +2,7 @@ import '../../../../shared/models/lecture.dart';
 import '../../../../shared/models/lecture_file.dart';
 import '../../../../shared/models/lecture_progress.dart';
 import '../../../../shared/models/lecture_quiz.dart';
+import '../../../../shared/models/quiz_result.dart';
 import '../../domain/repositories/lecture_content_repository.dart';
 
 class MockLectureContentRepository implements LectureContentRepository {
@@ -103,6 +104,9 @@ class MockLectureContentRepository implements LectureContentRepository {
     totalScore: 2,
     score: 2,
   );
+
+  @override
+  Future<List<QuizResult>> getStudentQuizResults() async => const [];
 
   @override
   Future<Map<String, LectureProgress>> getStudentProgress() async => const {};

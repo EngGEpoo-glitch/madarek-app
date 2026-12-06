@@ -3,6 +3,8 @@ import 'package:madarek/core/error/failures.dart';
 import 'package:madarek/features/auth/data/repositories/mock_auth_repository.dart';
 import 'package:madarek/features/lecture/data/repositories/mock_lecture_repository.dart';
 import 'package:madarek/features/admin/data/repositories/mock_admin_repository.dart';
+import 'package:madarek/shared/models/lecture_quiz.dart';
+import 'package:madarek/shared/models/quiz_result.dart';
 import 'package:madarek/shared/models/student_account.dart';
 import 'package:madarek/shared/models/lecture.dart';
 
@@ -50,6 +52,47 @@ void main() {
 
       expect(validLogin, isA<AppSuccess>());
       expect(invalidLogin, isA<AppError>());
+    },
+  );
+
+  test('A quiz result reports its grade only once it is scored', () {
+    const ungraded = QuizResult(
+      id: 'submission-1',
+      quizId: 'quiz-1',
+      lectureId: 'lecture-1',
+      quizTitle: 'امتحان الوحدة الأولى',
+      type: QuizType.exam,
+      totalScore: 20,
+    );
+    const graded = QuizResult(
+      id: 'submission-2',
+      quizId: 'quiz-2',
+      lectureId: 'lecture-1',
+      quizTitle: 'كويز تدريبي',
+      type: QuizType.quiz,
+      totalScore: 10,
+      score: 7,
+    );
+
+    expect(ungraded.isGraded, isFalse);
+    expect(ungraded.ratio, isNull);
+    expect(graded.isGraded, isTrue);
+    expect(graded.ratio, 0.7);
+  });
+
+  test(
+    'Password reset accepts an email address and refuses a student number',
+    () async {
+      final repository = MockAuthRepository();
+
+      await expectLater(
+        repository.sendPasswordResetEmail('teacher@example.com'),
+        completes,
+      );
+      await expectLater(
+        repository.sendPasswordResetEmail('student-123'),
+        throwsA(isA<AppFailure>()),
+      );
     },
   );
 
