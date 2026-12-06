@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/providers/auth_provider.dart';
+import '../../features/update/presentation/widgets/update_widgets.dart';
 import '../../shared/models/app_user.dart';
 
 class RoleDashboard extends ConsumerWidget {
@@ -40,6 +41,10 @@ class RoleDashboard extends ConsumerWidget {
                 value: 'delete',
                 child: Text('حذف حسابي'),
               ),
+              const PopupMenuItem(
+                enabled: false,
+                child: VersionLabel(),
+              ),
             ],
           ),
           IconButton(
@@ -52,7 +57,12 @@ class RoleDashboard extends ConsumerWidget {
           ),
         ],
       ),
-      body: child,
+      body: Column(
+        children: [
+          const UpdateBanner(),
+          Expanded(child: child),
+        ],
+      ),
     );
   }
 }

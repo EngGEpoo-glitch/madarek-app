@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../../../../core/widgets/app_message.dart';
+import '../../../update/presentation/widgets/update_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -69,6 +70,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         size: 34,
                       ),
                     ),
+                    const UpdateBanner(),
                     const SizedBox(height: 20),
                     Text(
                       'مرحبًا بك في مدارك',
@@ -163,6 +165,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         fontSize: 12,
                       ),
                     ),
+                    const SizedBox(height: 4),
+                    const VersionLabel(),
                   ],
                 ),
               ),
