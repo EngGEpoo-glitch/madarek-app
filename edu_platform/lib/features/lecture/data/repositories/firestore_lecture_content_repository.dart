@@ -374,18 +374,37 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         throw const AppFailure('لا تملك صلاحية إضافة اختبار لهذه المحاضرة.');
       }
       final reference = _firestore.collection('quizzes').doc();
-      await reference.set({
-        'lectureId': lectureId,
-        'teacherId': user.uid,
-        'grade': lecture.grade,
-        'title': normalizedTitle,
-        'type': type.value,
-        'timeLimitMinutes': timeLimitMinutes,
-        'randomizeQuestions': randomizeQuestions,
-        'totalScore': totalScore,
-        'questions': questions.map((question) => question.toJson()).toList(),
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+      // الكويزات التدريبية تُصحَّح على الجهاز ويعرض للطالب درجته فورًا، لذلك
+      // تبقى إجاباتها داخل مستند الاختبار. أما الامتحانات والواجبات فإجاباتها
+      // تُحفظ في مجموعة فرعية لا يقرأها إلا المدرس صاحب الاختبار، ويصححها هو.
+      final isPractice = type == QuizType.quiz;
+      final batch = _firestore.batch()
+        ..set(reference, {
+          'lectureId': lectureId,
+          'teacherId': user.uid,
+          'grade': lecture.grade,
+          'title': normalizedTitle,
+          'type': type.value,
+          'timeLimitMinutes': timeLimitMinutes,
+          'randomizeQuestions': randomizeQuestions,
+          'totalScore': totalScore,
+          'questions': questions
+              .map(
+                (question) => isPractice
+                    ? question.toJson()
+                    : question.toPublicJson(),
+              )
+              .toList(),
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      if (!isPractice) {
+        for (final question in questions) {
+          batch.set(reference.collection('answerKey').doc(question.id), {
+            'answer': question.correctAnswer,
+          });
+        }
+      }
+      await batch.commit();
       return LectureQuiz(
         id: reference.id,
         lectureId: lectureId,
@@ -423,12 +442,17 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       if (quiz.questions.isEmpty) {
         throw const AppFailure('هذا الاختبار لا يحتوي على أسئلة.');
       }
-      var score = 0;
-      for (final question in quiz.questions) {
-        final answer = answers[question.id]?.trim() ?? '';
-        if (answer.toLowerCase() ==
-            question.correctAnswer.trim().toLowerCase()) {
-          score += question.points;
+
+      final isPractice = quiz.type == QuizType.quiz;
+      int? score;
+      if (isPractice) {
+        score = 0;
+        for (final question in quiz.questions) {
+          final answer = answers[question.id]?.trim() ?? '';
+          if (answer.toLowerCase() ==
+              question.correctAnswer.trim().toLowerCase()) {
+            score += question.points;
+          }
         }
       }
 
@@ -438,14 +462,14 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         'studentId': studentId,
         'teacherId': quiz.teacherId,
         'answers': answers,
-        'score': score,
         'totalScore': quiz.totalScore,
+        if (score != null) 'score': score,
         'submittedAt': FieldValue.serverTimestamp(),
       });
       return QuizSubmissionResult(
-        score: score,
-        totalScore: quiz.totalScore,
         submissionId: reference.id,
+        totalScore: quiz.totalScore,
+        score: score,
       );
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تسليم الاختبار.');

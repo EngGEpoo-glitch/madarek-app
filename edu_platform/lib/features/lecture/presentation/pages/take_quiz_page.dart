@@ -192,8 +192,13 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
         context: context,
         barrierDismissible: false,
         builder: (context) => AlertDialog(
-          title: const Text('نتيجة الاختبار'),
-          content: Text('درجتك: ${result.score} من ${result.totalScore}'),
+          title: Text(result.score == null ? 'تم التسليم' : 'نتيجة الاختبار'),
+          content: Text(
+            result.score == null
+                ? 'وصلت إجاباتك إلى المدرس. '
+                      'تظهر الدرجة بعد التصحيح من ${result.totalScore} درجة.'
+                : 'درجتك: ${result.score} من ${result.totalScore}',
+          ),
           actions: [
             FilledButton(
               onPressed: () => Navigator.pop(context),

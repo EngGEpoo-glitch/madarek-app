@@ -1,65 +1,79 @@
 rules_version = '2';
 
+// مَدارك — Firestore security rules.
+// This is the only Firestore rules file in the repository. firebase.json in this
+// folder points at it, and nothing else deploys rules for this project.
 service cloud.firestore {
   match /databases/{database}/documents {
+    // ------------------------------------------------------------------
+    // Paths and helpers
+    // ------------------------------------------------------------------
     function signedIn() {
       return request.auth != null;
     }
 
-    function userDocumentPath(uid) {
+    function userPath(uid) {
       return /databases/$(database)/documents/users/$(uid);
     }
 
+    function teacherPath(teacherId) {
+      return /databases/$(database)/documents/teachers/$(teacherId);
+    }
+
+    function studentPath(studentId) {
+      return /databases/$(database)/documents/students/$(studentId);
+    }
+
+    function lecturePath(lectureId) {
+      return /databases/$(database)/documents/lectures/$(lectureId);
+    }
+
+    function quizPath(quizId) {
+      return /databases/$(database)/documents/quizzes/$(quizId);
+    }
+
+    function codePath(codeId) {
+      return /databases/$(database)/documents/codes/$(codeId);
+    }
+
+    function packagePath(packageId) {
+      return /databases/$(database)/documents/packages/$(packageId);
+    }
+
+    function progressPath(studentId, lectureId) {
+      return /databases/$(database)/documents/students/$(studentId)/progress/$(lectureId);
+    }
+
     function hasUserProfile() {
-      return signedIn() && exists(userDocumentPath(request.auth.uid));
+      return signedIn() && exists(userPath(request.auth.uid));
     }
 
     function isAdmin() {
       return hasUserProfile()
-        && get(userDocumentPath(request.auth.uid)).data.role == 'admin';
+        && get(userPath(request.auth.uid)).data.role == 'admin';
     }
 
     function isTeacher() {
       return hasUserProfile()
-        && get(userDocumentPath(request.auth.uid)).data.role == 'teacher';
+        && get(userPath(request.auth.uid)).data.role == 'teacher';
     }
 
     function isStudent() {
       return hasUserProfile()
-        && get(userDocumentPath(request.auth.uid)).data.role == 'student';
+        && get(userPath(request.auth.uid)).data.role == 'student';
     }
 
-    function studentDocumentPath(uid) {
-      return /databases/$(database)/documents/students/$(uid);
-    }
-
-    function codeDocumentPath(code) {
-      return /databases/$(database)/documents/codes/$(code);
-    }
-
-    function packageDocumentPath(packageId) {
-      return /databases/$(database)/documents/packages/$(packageId);
-    }
-
-    function teacherDocumentPath(teacherId) {
-      return /databases/$(database)/documents/teachers/$(teacherId);
-    }
-
-    function lectureDocumentPath(lectureId) {
-      return /databases/$(database)/documents/lectures/$(lectureId);
-    }
-
-    function studentProgressPath(studentId, lectureId) {
-      return /databases/$(database)/documents/students/$(studentId)/progress/$(lectureId);
-    }
-
+    // The students/{id} document that belongs to the signed-in account.
     function authenticatedStudentId() {
-      return get(userDocumentPath(request.auth.uid)).data.studentId;
+      return get(userPath(request.auth.uid)).data.studentId;
     }
 
+    // ------------------------------------------------------------------
+    // Lecturers
+    // ------------------------------------------------------------------
     function teacherCanCreateLecture() {
       let data = request.resource.data;
-      let teacher = get(teacherDocumentPath(request.auth.uid)).data;
+      let teacher = get(teacherPath(request.auth.uid)).data;
       return isTeacher()
         && data.keys().hasOnly([
           'title', 'teacherId', 'grade', 'sequence',
@@ -79,19 +93,19 @@ service cloud.firestore {
           ||
           (data.sequence > 1
             && data.previousLectureId is string
-            && exists(lectureDocumentPath(data.previousLectureId))
-            && get(lectureDocumentPath(data.previousLectureId)).data.teacherId == request.auth.uid
-            && get(lectureDocumentPath(data.previousLectureId)).data.grade == data.grade
+            && exists(lecturePath(data.previousLectureId))
+            && get(lecturePath(data.previousLectureId)).data.teacherId == request.auth.uid
+            && get(lecturePath(data.previousLectureId)).data.grade == data.grade
             && (
-              !('sequence' in get(lectureDocumentPath(data.previousLectureId)).data)
-              || get(lectureDocumentPath(data.previousLectureId)).data.sequence == data.sequence - 1
+              !('sequence' in get(lecturePath(data.previousLectureId)).data)
+              || get(lecturePath(data.previousLectureId)).data.sequence == data.sequence - 1
             )
           )
         );
     }
 
     function teacherCanUpdateLecture() {
-      let teacher = get(teacherDocumentPath(request.auth.uid)).data;
+      let teacher = get(teacherPath(request.auth.uid)).data;
       return isTeacher()
         && resource.data.teacherId == request.auth.uid
         && request.resource.data.teacherId == request.auth.uid
@@ -112,8 +126,8 @@ service cloud.firestore {
 
     function studentCanReadLectureData(lecture) {
       return isStudent()
-        && get(studentDocumentPath(authenticatedStudentId())).data.teacherId == lecture.teacherId
-        && get(studentDocumentPath(authenticatedStudentId())).data.grade == lecture.grade;
+        && get(studentPath(authenticatedStudentId())).data.teacherId == lecture.teacherId
+        && get(studentPath(authenticatedStudentId())).data.grade == lecture.grade;
     }
 
     function studentCanAccessLectureProgress(studentId, lecture) {
@@ -123,9 +137,9 @@ service cloud.firestore {
           || lecture.sequence <= 1
           || (
             lecture.previousLectureId is string
-            && exists(studentProgressPath(studentId, lecture.previousLectureId))
-            && get(studentProgressPath(studentId, lecture.previousLectureId)).data.completed == true
-            && get(studentProgressPath(studentId, lecture.previousLectureId)).data.watchedPercent >= 0.8
+            && exists(progressPath(studentId, lecture.previousLectureId))
+            && get(progressPath(studentId, lecture.previousLectureId)).data.completed == true
+            && get(progressPath(studentId, lecture.previousLectureId)).data.watchedPercent >= 0.8
           )
         );
     }
@@ -135,16 +149,19 @@ service cloud.firestore {
     }
 
     function canReadLectureFile(lectureId) {
-      let lecture = get(lectureDocumentPath(lectureId)).data;
+      let lecture = get(lecturePath(lectureId)).data;
       return isAdmin()
         || (isTeacher() && lecture.teacherId == request.auth.uid)
         || studentCanReadLectureData(lecture);
     }
 
+    // ------------------------------------------------------------------
+    // Activation codes
+    // ------------------------------------------------------------------
     function validGeneratedCode(codeId) {
       let data = request.resource.data;
-      let teacher = get(teacherDocumentPath(data.teacherId)).data;
-      let packageData = get(packageDocumentPath(data.packageId)).data;
+      let teacher = get(teacherPath(data.teacherId)).data;
+      let packageData = get(packagePath(data.packageId)).data;
       return data.keys().hasAll([
           'code', 'teacherId', 'packageId', 'allowedGrades',
           'isUsed', 'expiresAt', 'createdAt'
@@ -156,9 +173,9 @@ service cloud.firestore {
         && data.code == codeId
         && codeId.matches('^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$')
         && data.teacherId is string
-        && exists(teacherDocumentPath(data.teacherId))
+        && exists(teacherPath(data.teacherId))
         && data.packageId is string
-        && exists(packageDocumentPath(data.packageId))
+        && exists(packagePath(data.packageId))
         && data.allowedGrades is list
         && data.allowedGrades.size() > 0
         && data.allowedGrades == teacher.allowedGrades
@@ -172,7 +189,7 @@ service cloud.firestore {
 
     function canRedeemCode(codeId) {
       let studentId = request.resource.data.studentId;
-      let student = getAfter(studentDocumentPath(studentId)).data;
+      let student = getAfter(studentPath(studentId)).data;
       return signedIn()
         && resource.data.code == codeId
         && resource.data.teacherId is string
@@ -190,6 +207,7 @@ service cloud.firestore {
         && student.activationCode == codeId;
     }
 
+    // Read-only check used by the registration screen before an account exists.
     function canValidateActivationCode(codeId) {
       return resource.data.code == codeId
         && resource.data.teacherId is string
@@ -198,6 +216,47 @@ service cloud.firestore {
         && resource.data.isUsed == false
         && resource.data.expiresAt is timestamp
         && resource.data.expiresAt > request.time;
+    }
+
+    // ------------------------------------------------------------------
+    // Student registration and progress
+    // ------------------------------------------------------------------
+    // A brand-new account may create its own students document, but only while
+    // redeeming an unused activation code for that code's teacher and grade.
+    function validStudentRegistration(studentId) {
+      let data = request.resource.data;
+      let code = get(codePath(data.activationCode)).data;
+      return signedIn()
+        && data.keys().hasAll([
+          'studentId', 'authUid', 'name', 'teacherId', 'grade',
+          'parentPhone', 'status', 'activationCode', 'createdAt', 'totalScore'
+        ])
+        && data.keys().hasOnly([
+          'studentId', 'authUid', 'name', 'teacherId', 'grade',
+          'parentPhone', 'status', 'activationCode', 'createdAt', 'totalScore'
+        ])
+        && data.studentId == studentId
+        && data.authUid == request.auth.uid
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 120
+        && data.teacherId is string
+        && data.grade is int
+        && data.grade >= 1
+        && data.grade <= 12
+        && data.parentPhone is string
+        && data.parentPhone.size() >= 6
+        && data.parentPhone.size() <= 20
+        && data.status == 'active'
+        && data.totalScore == 0
+        && data.activationCode is string
+        && data.activationCode.size() == 8
+        && data.createdAt == request.time
+        && code.teacherId == data.teacherId
+        && code.isUsed == false
+        && code.expiresAt is timestamp
+        && code.expiresAt > request.time
+        && data.grade in code.allowedGrades;
     }
 
     function validProgressData(studentId, lectureId) {
@@ -222,16 +281,160 @@ service cloud.firestore {
     }
 
     function studentCanWriteProgress(studentId, lectureId) {
-      let lecture = get(lectureDocumentPath(lectureId)).data;
+      let lecture = get(lecturePath(lectureId)).data;
       return isStudent()
         && authenticatedStudentId() == studentId
-        && get(studentDocumentPath(studentId)).data.authUid == request.auth.uid
+        && get(studentPath(studentId)).data.authUid == request.auth.uid
         && studentCanAccessLectureProgress(studentId, lecture);
     }
 
+    // ------------------------------------------------------------------
+    // Quizzes and submissions
+    // ------------------------------------------------------------------
+    function teacherCanCreateQuiz() {
+      let data = request.resource.data;
+      let lecture = get(lecturePath(data.lectureId)).data;
+      return isTeacher()
+        && data.keys().hasAll([
+          'lectureId', 'teacherId', 'grade', 'title', 'type',
+          'timeLimitMinutes', 'randomizeQuestions', 'totalScore',
+          'questions', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'lectureId', 'teacherId', 'grade', 'title', 'type',
+          'timeLimitMinutes', 'randomizeQuestions', 'totalScore',
+          'questions', 'createdAt'
+        ])
+        && data.lectureId is string
+        && lecture.teacherId == request.auth.uid
+        && data.teacherId == request.auth.uid
+        && data.grade == lecture.grade
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 200
+        && data.type in ['quiz', 'exam', 'homework']
+        && data.timeLimitMinutes is int
+        && data.timeLimitMinutes >= 1
+        && data.timeLimitMinutes <= 600
+        && data.randomizeQuestions is bool
+        && data.totalScore is int
+        && data.totalScore >= 1
+        && data.totalScore <= 10000
+        && data.questions is list
+        && data.questions.size() > 0
+        && data.questions.size() <= 100
+        && data.createdAt == request.time;
+    }
+
+    function teacherCanUpdateQuiz() {
+      return isTeacher()
+        && resource.data.teacherId == request.auth.uid
+        && request.resource.data.teacherId == request.auth.uid
+        && request.resource.data.lectureId == resource.data.lectureId
+        && request.resource.data.grade == resource.data.grade
+        && request.resource.data.questions is list
+        && request.resource.data.questions.size() > 0
+        && request.resource.data.questions.size() <= 100;
+    }
+
+    function teacherOwnsQuiz(quizId) {
+      return isTeacher()
+        && get(quizPath(quizId)).data.teacherId == request.auth.uid;
+    }
+
+    function teacherOwnsQuizAfterWrite(quizId) {
+      return isTeacher()
+        && getAfter(quizPath(quizId)).data.teacherId == request.auth.uid;
+    }
+
+    // Answer-key documents hold one correct answer per question and are only
+    // readable by the teacher who owns the quiz (and the platform admin).
+    function validAnswerKeyDocument() {
+      return request.resource.data.keys().hasOnly(['answer'])
+        && request.resource.data.answer is string
+        && request.resource.data.answer.size() > 0
+        && request.resource.data.answer.size() <= 500;
+    }
+
+    // Students submit their answers themselves. How the score is handled depends
+    // on the assessment type:
+    //  - "quiz" is practice. Its answer key stays in the quiz document so the
+    //    student sees a grade immediately; the score the app writes must be an
+    //    integer inside 0..totalScore, so it cannot claim more than the quiz is
+    //    worth. Forging a practice score only lies to the student themselves.
+    //  - "exam" and "homework" keep their answer key in the teacher-only
+    //    answerKey subcollection, are handed in without a score, and are graded
+    //    by the owning teacher.
+    function validSubmission() {
+      let data = request.resource.data;
+      let quiz = get(quizPath(data.quizId)).data;
+      let student = get(studentPath(data.studentId)).data;
+      return isStudent()
+        && data.keys().hasAll([
+          'quizId', 'lectureId', 'studentId', 'teacherId',
+          'answers', 'totalScore', 'submittedAt'
+        ])
+        && data.quizId is string
+        && data.lectureId == quiz.lectureId
+        && data.teacherId == quiz.teacherId
+        && data.studentId == authenticatedStudentId()
+        && student.authUid == request.auth.uid
+        && student.teacherId == quiz.teacherId
+        && student.grade == quiz.grade
+        && data.totalScore == quiz.totalScore
+        && data.answers is map
+        && data.answers.keys().size() <= 200
+        && data.submittedAt == request.time
+        && (
+          (
+            quiz.type == 'quiz'
+            && data.keys().hasOnly([
+              'quizId', 'lectureId', 'studentId', 'teacherId',
+              'answers', 'totalScore', 'submittedAt', 'score'
+            ])
+            && data.score is int
+            && data.score >= 0
+            && data.score <= quiz.totalScore
+          )
+          || (
+            quiz.type != 'quiz'
+            && data.keys().hasOnly([
+              'quizId', 'lectureId', 'studentId', 'teacherId',
+              'answers', 'totalScore', 'submittedAt'
+            ])
+          )
+        );
+    }
+
+    function teacherCanGradeSubmission() {
+      return isTeacher()
+        && resource.data.teacherId == request.auth.uid
+        && request.resource.data.teacherId == resource.data.teacherId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['score', 'gradedAt'])
+        && request.resource.data.score is int
+        && request.resource.data.score >= 0
+        && request.resource.data.score <= resource.data.totalScore
+        && request.resource.data.gradedAt == request.time;
+    }
+
+    // ------------------------------------------------------------------
+    // Collections
+    // ------------------------------------------------------------------
     match /users/{uid} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
-      allow create: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      // A role can never be self-assigned. A new account may only create its own
+      // profile as a student, linked to the students document it just created.
+      allow create: if isAdmin()
+        || (
+          signedIn()
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['role', 'name', 'studentId', 'createdAt'])
+          && request.resource.data.role == 'student'
+          && request.resource.data.name is string
+          && request.resource.data.studentId is string
+          && request.resource.data.createdAt == request.time
+          && getAfter(studentPath(request.resource.data.studentId)).data.authUid == request.auth.uid
+        );
       allow update, delete: if isAdmin();
     }
 
@@ -254,22 +457,20 @@ service cloud.firestore {
       allow update: if isAdmin() || canRedeemCode(codeId);
     }
 
-    // تعديل: السماح للطالب بإنشاء حسابه بدون تعقيدات
     match /students/{studentId} {
       allow read: if isAdmin()
         || (isTeacher() && resource.data.teacherId == request.auth.uid)
-        || (isStudent() && request.auth.uid == resource.data.authUid);
-      allow create: if true;
-      allow update: if isAdmin()
-        || (isTeacher() && resource.data.teacherId == request.auth.uid)
-        || (isStudent() && request.auth.uid == resource.data.authUid);
+        || (isStudent() && resource.data.authUid == request.auth.uid);
+      allow create: if validStudentRegistration(studentId);
+      // Students can no longer rewrite their own record (teacher, grade, score).
+      allow update: if isAdmin();
       allow delete: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
 
       match /progress/{lectureId} {
         allow read: if isAdmin()
-          || (isTeacher() && get(studentDocumentPath(studentId)).data.teacherId == request.auth.uid)
+          || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
           || (isStudent() && authenticatedStudentId() == studentId
-              && get(studentDocumentPath(studentId)).data.authUid == request.auth.uid);
+              && get(studentPath(studentId)).data.authUid == request.auth.uid);
         allow create: if studentCanWriteProgress(studentId, lectureId)
           && validProgressData(studentId, lectureId);
         allow update: if studentCanWriteProgress(studentId, lectureId)
@@ -293,7 +494,7 @@ service cloud.firestore {
         allow create: if isAdmin()
           || (
             isTeacher()
-            && get(/databases/$(database)/documents/lectures/$(lectureId)).data.teacherId == request.auth.uid
+            && get(lecturePath(lectureId)).data.teacherId == request.auth.uid
             && request.resource.data.keys().hasOnly(['name', 'size', 'storagePath', 'createdAt'])
             && request.resource.data.name is string
             && request.resource.data.size is int
@@ -304,14 +505,26 @@ service cloud.firestore {
           );
         allow update: if false;
         allow delete: if isAdmin()
-          || (isTeacher() && get(lectureDocumentPath(lectureId)).data.teacherId == request.auth.uid);
+          || (isTeacher() && get(lecturePath(lectureId)).data.teacherId == request.auth.uid);
       }
     }
 
     match /quizzes/{quizId} {
-      allow read: if isAdmin() || isTeacher() || isStudent();
-      allow create: if isTeacher() && request.resource.data.teacherId == request.auth.uid;
-      allow update, delete: if isAdmin() || isTeacher();
+      // Readable by the admin, by the teacher who wrote it, and by students of
+      // that teacher in the quiz's grade. It never contains the answer key.
+      allow get, list: if isAdmin()
+        || (isTeacher() && resource.data.teacherId == request.auth.uid)
+        || studentCanReadLectureData(resource.data);
+      allow create: if isAdmin() || teacherCanCreateQuiz();
+      allow update: if isAdmin() || teacherCanUpdateQuiz();
+      allow delete: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
+
+      match /answerKey/{questionId} {
+        allow read: if isAdmin() || teacherOwnsQuiz(quizId);
+        allow create: if isAdmin()
+          || (teacherOwnsQuizAfterWrite(quizId) && validAnswerKeyDocument());
+        allow update, delete: if isAdmin() || teacherOwnsQuiz(quizId);
+      }
     }
 
     match /questions/{questionId} {
@@ -321,11 +534,11 @@ service cloud.firestore {
         && request.resource.data.keys().hasAll(['lectureId', 'studentId', 'teacherId', 'message', 'status', 'createdAt'])
         && request.resource.data.keys().hasOnly(['lectureId', 'studentId', 'teacherId', 'message', 'status', 'createdAt'])
         && request.resource.data.lectureId is string
-        && exists(lectureDocumentPath(request.resource.data.lectureId))
+        && exists(lecturePath(request.resource.data.lectureId))
         && request.resource.data.studentId == authenticatedStudentId()
-        && get(studentDocumentPath(request.resource.data.studentId)).data.authUid == request.auth.uid
-        && request.resource.data.teacherId == get(lectureDocumentPath(request.resource.data.lectureId)).data.teacherId
-        && studentCanReadLectureData(get(lectureDocumentPath(request.resource.data.lectureId)).data)
+        && get(studentPath(request.resource.data.studentId)).data.authUid == request.auth.uid
+        && request.resource.data.teacherId == get(lecturePath(request.resource.data.lectureId)).data.teacherId
+        && studentCanReadLectureData(get(lecturePath(request.resource.data.lectureId)).data)
         && request.resource.data.message is string
         && request.resource.data.message.size() >= 3
         && request.resource.data.message.size() <= 1000
@@ -346,9 +559,12 @@ service cloud.firestore {
     }
 
     match /submissions/{submissionId} {
-      allow read: if isAdmin() || isTeacher() || isStudent();
-      allow create: if isStudent();
-      allow update, delete: if false;
+      allow read: if isAdmin()
+        || (isTeacher() && resource.data.teacherId == request.auth.uid)
+        || (isStudent() && resource.data.studentId == authenticatedStudentId());
+      allow create: if validSubmission();
+      allow update: if isAdmin() || teacherCanGradeSubmission();
+      allow delete: if isAdmin();
     }
 
     match /{document=**} {

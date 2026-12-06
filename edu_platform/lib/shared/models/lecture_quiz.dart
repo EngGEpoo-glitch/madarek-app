@@ -33,6 +33,15 @@ class QuizQuestion {
     'points': points,
   };
 
+  /// The question as students are allowed to see it: no answer key.
+  Map<String, dynamic> toPublicJson() => {
+    'id': id,
+    'text': text,
+    'type': type.name,
+    'options': options,
+    'points': points,
+  };
+
   factory QuizQuestion.fromJson(Map<String, dynamic> json) => QuizQuestion(
     id: json['id'] as String? ?? '',
     text: json['text'] as String? ?? '',
@@ -89,14 +98,18 @@ class LectureQuiz {
   final List<QuizQuestion> questions;
 }
 
+/// The receipt for a handed-in assessment. [score] is only set for practice
+/// quizzes, which are graded on the device and show the result immediately.
+/// Exams and homework come back without a score and are graded by the teacher,
+/// because their answer key never leaves the server.
 class QuizSubmissionResult {
   const QuizSubmissionResult({
-    required this.score,
-    required this.totalScore,
     required this.submissionId,
+    required this.totalScore,
+    this.score,
   });
 
-  final int score;
-  final int totalScore;
   final String submissionId;
+  final int totalScore;
+  final int? score;
 }
