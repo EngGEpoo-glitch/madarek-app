@@ -9,7 +9,9 @@ import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
 import '../../../../core/widgets/role_dashboard.dart';
 import '../../../../shared/models/app_user.dart';
+import '../../../../shared/models/grading_submission.dart';
 import '../../../../shared/models/lecture.dart';
+import '../../../grading/presentation/providers/grading_providers.dart';
 
 class TeacherDashboard extends ConsumerWidget {
   const TeacherDashboard({super.key});
@@ -17,6 +19,12 @@ class TeacherDashboard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final lectures = ref.watch(lecturesProvider);
+    final pending =
+        ref.watch(gradingQueueProvider).asData?.value ??
+        const <GradingSubmission>[];
+    final pendingCount = pending
+        .where((submission) => !submission.isGraded)
+        .length;
     return RoleDashboard(
       role: UserRole.teacher,
       child: Column(
@@ -27,6 +35,16 @@ class TeacherDashboard extends ConsumerWidget {
               label: 'إنشاء محاضرة جديدة',
               icon: Icons.add_circle_outline_rounded,
               onPressed: () => context.push('/teacher/lectures/new'),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: AppButton.secondary(
+              label: pendingCount == 0
+                  ? 'تصحيح التسليمات'
+                  : 'تصحيح التسليمات ($pendingCount)',
+              icon: Icons.fact_check_outlined,
+              onPressed: () => context.push('/teacher/grading'),
             ),
           ),
           Expanded(

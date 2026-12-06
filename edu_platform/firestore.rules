@@ -472,15 +472,32 @@ service cloud.firestore {
         );
     }
 
+    // The owning teacher grades a handed-in assessment, and may only touch the
+    // grade, the per-question marks and the grading time.
+    //
+    // `score` is what the student's results screen shows, and the bound
+    // 0..totalScore is what keeps a published grade inside the assessment's
+    // worth. `questionScores` is the breakdown the teacher worked from; rules
+    // cannot add a map up or walk its values, so the total is not checked
+    // against it here. That is safe because the writer is the teacher who owns
+    // the quiz, and the only number a student sees is the bounded `score`.
     function teacherCanGradeSubmission() {
       return isTeacher()
         && resource.data.teacherId == request.auth.uid
         && request.resource.data.teacherId == resource.data.teacherId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['score', 'gradedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['score', 'gradedAt', 'questionScores'])
         && request.resource.data.score is int
         && request.resource.data.score >= 0
         && request.resource.data.score <= resource.data.totalScore
-        && request.resource.data.gradedAt == request.time;
+        && request.resource.data.gradedAt == request.time
+        && (
+          !('questionScores' in request.resource.data)
+          || (
+            request.resource.data.questionScores is map
+            && request.resource.data.questionScores.keys().size() <= 200
+          )
+        );
     }
 
     // ------------------------------------------------------------------

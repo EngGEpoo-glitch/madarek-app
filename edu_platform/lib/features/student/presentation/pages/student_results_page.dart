@@ -9,6 +9,7 @@ import '../../../../core/widgets/role_dashboard.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 import '../../../../shared/models/quiz_result.dart';
+import '../../../../shared/utils/score_label.dart';
 
 /// Every assessment the student has handed in, with the score the app already
 /// stores in Firestore, so a grade is still there after the app is closed.
@@ -94,7 +95,7 @@ class _ResultTile extends StatelessWidget {
           children: [
             Text(
               result.isGraded
-                  ? '${result.score} / ${result.totalScore}'
+                  ? scoreLabel(result.score!, result.totalScore)
                   : 'قيد التصحيح',
               style: TextStyle(fontWeight: FontWeight.w800, color: tint),
             ),

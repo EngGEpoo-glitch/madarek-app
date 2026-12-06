@@ -522,6 +522,11 @@ await check(
   false,
 );
 await check(
+  'student writes per-question marks on own submission',
+  updateDoc(doc(student, 'submissions', 'sub-1'), { questionScores: { q1: 5 } }),
+  false,
+);
+await check(
   'student rewrites own students doc (grade)',
   updateDoc(doc(student, 'students', SID1), { grade: 4 }),
   false,
@@ -692,6 +697,44 @@ await check(
 await check(
   'teacher rewrites submitted answers',
   updateDoc(doc(teacher, 'submissions', 'sub-1'), { answers: { q1: 'أ' } }),
+  false,
+);
+await check(
+  'teacher grades with a per-question breakdown',
+  updateDoc(doc(teacher, 'submissions', 'sub-exam'), {
+    score: 3,
+    gradedAt: serverTimestamp(),
+    questionScores: { q1: 3 },
+  }),
+  true,
+);
+await check(
+  'teacher grades with a breakdown of more than 200 questions',
+  updateDoc(doc(teacher, 'submissions', 'sub-exam'), {
+    score: 3,
+    gradedAt: serverTimestamp(),
+    questionScores: Object.fromEntries(
+      Array.from({ length: 201 }, (_, index) => [`q${index}`, 0]),
+    ),
+  }),
+  false,
+);
+await check(
+  'teacher grades with a breakdown that is not a map',
+  updateDoc(doc(teacher, 'submissions', 'sub-exam'), {
+    score: 3,
+    gradedAt: serverTimestamp(),
+    questionScores: 'q1',
+  }),
+  false,
+);
+await check(
+  'teacher grades and rewrites the answers in one write',
+  updateDoc(doc(teacher, 'submissions', 'sub-exam'), {
+    score: 3,
+    gradedAt: serverTimestamp(),
+    answers: { q1: 'ب' },
+  }),
   false,
 );
 await check(

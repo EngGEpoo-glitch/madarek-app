@@ -1,0 +1,292 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
+import '../../../../core/error/failures.dart';
+import '../../../../shared/models/grading_submission.dart';
+import '../../../../shared/models/lecture_quiz.dart';
+import '../../domain/repositories/grading_repository.dart';
+
+/// Grading against Firestore.
+///
+/// Submissions are read by filtering on `teacherId` alone, which the rules
+/// already allow and which needs no composite index. The quiz document carries
+/// the questions; for exams and homework the answer key lives in the
+/// teacher-only `answerKey` subcollection and is merged in for the grading
+/// screen only.
+class FirestoreGradingRepository implements GradingRepository {
+  FirestoreGradingRepository({FirebaseAuth? auth, FirebaseFirestore? firestore})
+    : _auth = auth ?? FirebaseAuth.instance,
+      _firestore = firestore ?? FirebaseFirestore.instance;
+
+  final FirebaseAuth _auth;
+  final FirebaseFirestore _firestore;
+
+  @override
+  Future<List<GradingSubmission>> getSubmissionsToGrade() async {
+    final teacherId = await _requireTeacherId();
+    try {
+      final snapshot = await _firestore
+          .collection('submissions')
+          .where('teacherId', isEqualTo: teacherId)
+          .get();
+
+      final quizzes = <String, LectureQuiz?>{};
+      final studentNames = <String, String>{};
+      final submissions = <GradingSubmission>[];
+      for (final document in snapshot.docs) {
+        final data = document.data();
+        final quizId = data['quizId'];
+        if (quizId is! String || quizId.isEmpty) continue;
+        if (!quizzes.containsKey(quizId)) {
+          quizzes[quizId] = await _loadQuiz(quizId);
+        }
+        final quiz = quizzes[quizId];
+        final studentId = data['studentId'] as String? ?? '';
+        if (!studentNames.containsKey(studentId)) {
+          studentNames[studentId] = await _loadStudentName(studentId);
+        }
+        final submittedAt = data['submittedAt'];
+        final gradedAt = data['gradedAt'];
+        submissions.add(
+          GradingSubmission(
+            id: document.id,
+            quizId: quizId,
+            lectureId: data['lectureId'] as String? ?? quiz?.lectureId ?? '',
+            studentId: studentId,
+            studentName: studentNames[studentId] ?? 'طالب',
+            quizTitle: quiz?.title ?? 'اختبار لم يعد متاحًا',
+            type: quiz?.type ?? QuizType.quiz,
+            totalScore:
+                (data['totalScore'] as num?)?.toInt() ?? quiz?.totalScore ?? 0,
+            // The list does not need the questions or the answers, only the
+            // state of the submission; the grading screen loads those.
+            questions: const [],
+            answers: const {},
+            score: (data['score'] as num?)?.toInt(),
+            submittedAt: submittedAt is Timestamp
+                ? submittedAt.toDate()
+                : null,
+            gradedAt: gradedAt is Timestamp ? gradedAt.toDate() : null,
+          ),
+        );
+      }
+
+      submissions.sort((left, right) {
+        if (left.isGraded != right.isGraded) return left.isGraded ? 1 : -1;
+        final leftDate = left.submittedAt;
+        final rightDate = right.submittedAt;
+        if (leftDate == null && rightDate == null) return 0;
+        if (leftDate == null) return 1;
+        if (rightDate == null) return -1;
+        return rightDate.compareTo(leftDate);
+      });
+      return submissions;
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر تحميل التسليمات.');
+    }
+  }
+
+  @override
+  Future<GradingSubmission> getSubmission(String submissionId) async {
+    final teacherId = await _requireTeacherId();
+    try {
+      final snapshot = await _firestore
+          .collection('submissions')
+          .doc(submissionId)
+          .get();
+      final data = snapshot.data();
+      if (data == null) throw const AppFailure('هذا التسليم غير موجود.');
+      if (data['teacherId'] != teacherId) {
+        throw const AppFailure('هذا التسليم ليس من محاضراتك.');
+      }
+
+      final quizId = data['quizId'] as String? ?? '';
+      final quiz = await _loadQuiz(quizId);
+      final answerKey = await _loadAnswerKey(quizId, quiz);
+      final questions = [
+        for (final question in quiz?.questions ?? const <QuizQuestion>[])
+          question.correctAnswer.isEmpty && answerKey.containsKey(question.id)
+              ? question.withCorrectAnswer(answerKey[question.id]!)
+              : question,
+      ];
+
+      final answers = <String, String>{};
+      final rawAnswers = data['answers'];
+      if (rawAnswers is Map) {
+        for (final entry in rawAnswers.entries) {
+          final key = entry.key;
+          final value = entry.value;
+          if (key is String && value is String) answers[key] = value;
+        }
+      }
+
+      final questionScores = <String, int>{};
+      final rawScores = data['questionScores'];
+      if (rawScores is Map) {
+        for (final entry in rawScores.entries) {
+          final key = entry.key;
+          final value = entry.value;
+          if (key is String && value is num) {
+            questionScores[key] = value.toInt();
+          }
+        }
+      }
+
+      final studentId = data['studentId'] as String? ?? '';
+      final submittedAt = data['submittedAt'];
+      final gradedAt = data['gradedAt'];
+      return GradingSubmission(
+        id: snapshot.id,
+        quizId: quizId,
+        lectureId: data['lectureId'] as String? ?? quiz?.lectureId ?? '',
+        studentId: studentId,
+        studentName: await _loadStudentName(studentId),
+        quizTitle: quiz?.title ?? 'اختبار لم يعد متاحًا',
+        type: quiz?.type ?? QuizType.quiz,
+        totalScore:
+            (data['totalScore'] as num?)?.toInt() ?? quiz?.totalScore ?? 0,
+        questions: questions,
+        answers: answers,
+        score: (data['score'] as num?)?.toInt(),
+        submittedAt: submittedAt is Timestamp ? submittedAt.toDate() : null,
+        gradedAt: gradedAt is Timestamp ? gradedAt.toDate() : null,
+        questionScores: questionScores,
+      );
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر تحميل التسليم.');
+    }
+  }
+
+  @override
+  Future<void> saveGrades({
+    required String submissionId,
+    required Map<String, int> questionScores,
+  }) async {
+    final teacherId = await _requireTeacherId();
+    try {
+      final reference = _firestore
+          .collection('submissions')
+          .doc(submissionId);
+      final snapshot = await reference.get();
+      final data = snapshot.data();
+      if (data == null) throw const AppFailure('هذا التسليم غير موجود.');
+      if (data['teacherId'] != teacherId) {
+        throw const AppFailure('هذا التسليم ليس من محاضراتك.');
+      }
+      final totalScore = (data['totalScore'] as num?)?.toInt() ?? 0;
+      final score = questionScores.values.fold<int>(
+        0,
+        (total, mark) => total + mark,
+      );
+      if (questionScores.values.any((mark) => mark < 0) ||
+          score > totalScore) {
+        throw const AppFailure('مجموع الدرجات خارج حدود الاختبار.');
+      }
+      // `score` is the grade the student's results screen reads, and `gradedAt`
+      // is what tells a graded submission from a waiting one. The rules allow a
+      // teacher to change exactly these three fields on their own submissions.
+      await reference.update({
+        'questionScores': questionScores,
+        'score': score,
+        'gradedAt': FieldValue.serverTimestamp(),
+      });
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر حفظ الدرجات.');
+    }
+  }
+
+  Future<String> _requireTeacherId() async {
+    final user = _auth.currentUser;
+    if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
+    try {
+      final data = (await _firestore
+              .collection('users')
+              .doc(user.uid)
+              .get())
+          .data();
+      if (data?['role'] != 'teacher') {
+        throw const AppFailure('التصحيح متاح للمدرس فقط.');
+      }
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر التحقق من الحساب.');
+    }
+    return user.uid;
+  }
+
+  Future<LectureQuiz?> _loadQuiz(String quizId) async {
+    if (quizId.isEmpty) return null;
+    try {
+      final snapshot = await _firestore.collection('quizzes').doc(quizId).get();
+      final data = snapshot.data();
+      if (data == null) return null;
+      return LectureQuiz(
+        id: snapshot.id,
+        lectureId: data['lectureId'] as String? ?? '',
+        teacherId: data['teacherId'] as String? ?? '',
+        title: data['title'] as String? ?? '',
+        type: quizTypeFromString(data['type'] as String?),
+        timeLimitMinutes: (data['timeLimitMinutes'] as num?)?.toInt() ?? 0,
+        randomizeQuestions: data['randomizeQuestions'] == true,
+        totalScore: (data['totalScore'] as num?)?.toInt() ?? 0,
+        questions: _parseQuestions(data['questions']),
+      );
+    } on FirebaseException {
+      return null;
+    }
+  }
+
+  Future<Map<String, String>> _loadAnswerKey(
+    String quizId,
+    LectureQuiz? quiz,
+  ) async {
+    if (quizId.isEmpty || quiz == null || quiz.type == QuizType.quiz) {
+      return const {};
+    }
+    try {
+      final snapshot = await _firestore
+          .collection('quizzes')
+          .doc(quizId)
+          .collection('answerKey')
+          .get();
+      final key = <String, String>{};
+      for (final document in snapshot.docs) {
+        final answer = document.data()['answer'];
+        if (answer is String && answer.isNotEmpty) {
+          key[document.id] = answer;
+        }
+      }
+      return key;
+    } on FirebaseException {
+      // A missing key is not fatal: the teacher still sees the student's answer
+      // and can mark it, only without the model answer next to it.
+      return const {};
+    }
+  }
+
+  Future<String> _loadStudentName(String studentId) async {
+    if (studentId.isEmpty) return 'طالب';
+    try {
+      final data = (await _firestore
+              .collection('students')
+              .doc(studentId)
+              .get())
+          .data();
+      final name = data?['name'];
+      if (name is String && name.trim().isNotEmpty) return name.trim();
+    } on FirebaseException {
+      // The submission is still gradable without the student's name.
+    }
+    return 'طالب';
+  }
+
+  List<QuizQuestion> _parseQuestions(dynamic value) {
+    if (value is! List) return const [];
+    return value
+        .whereType<Map>()
+        .map(
+          (question) =>
+              QuizQuestion.fromJson(Map<String, dynamic>.from(question)),
+        )
+        .toList(growable: false);
+  }
+}
