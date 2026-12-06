@@ -12,6 +12,8 @@ include: package:flutter_lints/flutter.yaml
 analyzer:
   exclude:
     - build/**
+    # `npm install` in test_rules brings in firebase-tools' Dart templates.
+    - test_rules/node_modules/**
     - android/**
     - ios/**
     - web/**

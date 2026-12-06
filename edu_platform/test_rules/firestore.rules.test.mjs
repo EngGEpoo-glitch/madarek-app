@@ -44,6 +44,8 @@ const CODE2 = 'WXYZ6789';
 const LECTURE = 'lecture-1';
 const LECTURE2 = 'lecture-2';
 const QUIZ = 'quiz-1';
+const LECTURE3 = 'lecture-3';
+const LECTURE4 = 'lecture-4';
 
 async function seed() {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
@@ -200,6 +202,50 @@ async function seed() {
       studentId: SID1,
       teacherId: TEACHER,
       answers: { q1: 'أ', q2: 'نعم' },
+      totalScore: 5,
+      submittedAt: Timestamp.now(),
+    });
+
+    // Two lectures the student can reach, one of them already finished, so the
+    // XP rules can be tested apart from the lecture rules.
+    for (const [id, title] of [
+      [LECTURE3, 'محاضرة ثالثة'],
+      [LECTURE4, 'محاضرة رابعة'],
+    ]) {
+      await setDoc(doc(db, 'lectures', id), {
+        title,
+        teacherId: TEACHER,
+        grade: 3,
+        sequence: 2,
+        previousLectureId: LECTURE,
+        videoUrl: '',
+        createdAt: Timestamp.now(),
+      });
+    }
+    await setDoc(doc(db, 'students', SID1, 'progress', LECTURE3), {
+      studentId: SID1,
+      lectureId: LECTURE3,
+      watchedPercent: 0.9,
+      lastPositionSeconds: 540,
+      durationSeconds: 600,
+      completed: true,
+      updatedAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, 'submissions', 'sub-2'), {
+      quizId: QUIZ,
+      lectureId: LECTURE,
+      studentId: SID2,
+      teacherId: TEACHER,
+      answers: { q1: 'أ', q2: 'نعم' },
+      totalScore: 5,
+      submittedAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, 'submissions', 'sub-exam'), {
+      quizId: 'exam-1',
+      lectureId: LECTURE,
+      studentId: SID1,
+      teacherId: TEACHER,
+      answers: { q1: 'أ' },
       totalScore: 5,
       submittedAt: Timestamp.now(),
     });
@@ -836,6 +882,158 @@ await check(
   true,
 );
 await check('admin reads any submission', getDoc(doc(admin, 'submissions', 'sub-1')), true);
+
+// ------------------------------------------------------------------ XP awards
+// XP is one immutable award document per finished lecture or handed-in
+// assessment. A student may create only their own, only for work the app can
+// see they really did, and only for the fixed number of points per source.
+const award = (db, studentId, awardId, fields) =>
+  setDoc(doc(db, 'students', studentId, 'xpAwards', awardId), {
+    studentId,
+    awardedAt: serverTimestamp(),
+    ...fields,
+  });
+
+await check(
+  'student awards itself 500 XP for a finished lecture',
+  award(student, SID1, `lecture_${LECTURE3}`, {
+    source: 'lecture',
+    sourceId: LECTURE3,
+    points: 500,
+  }),
+  false,
+);
+await check(
+  'student files a lecture award under the wrong id',
+  award(student, SID1, `lecture_${LECTURE3}-extra`, {
+    source: 'lecture',
+    sourceId: LECTURE3,
+    points: 10,
+  }),
+  false,
+);
+await check(
+  'student awards XP for a lecture it finished',
+  award(student, SID1, `lecture_${LECTURE3}`, {
+    source: 'lecture',
+    sourceId: LECTURE3,
+    points: 10,
+  }),
+  true,
+);
+await check(
+  'student awards the same finished lecture twice',
+  award(student, SID1, `lecture_${LECTURE3}`, {
+    source: 'lecture',
+    sourceId: LECTURE3,
+    points: 10,
+  }),
+  false,
+);
+await check(
+  'student awards XP for a lecture with no finished progress',
+  award(student, SID1, `lecture_${LECTURE4}`, {
+    source: 'lecture',
+    sourceId: LECTURE4,
+    points: 10,
+  }),
+  false,
+);
+await check(
+  'student awards XP for a lecture of another teacher',
+  award(student, SID1, `lecture_${LECTURE2}`, {
+    source: 'lecture',
+    sourceId: LECTURE2,
+    points: 10,
+  }),
+  false,
+);
+await check(
+  'student awards itself the exam value for a practice quiz',
+  award(student, SID1, 'quiz_sub-1', {
+    source: 'quiz',
+    sourceId: 'sub-1',
+    points: 30,
+  }),
+  false,
+);
+await check(
+  'student awards XP for its own handed-in quiz',
+  award(student, SID1, 'quiz_sub-1', {
+    source: 'quiz',
+    sourceId: 'sub-1',
+    points: 15,
+  }),
+  true,
+);
+await check(
+  'student awards the same submission twice',
+  award(student, SID1, 'quiz_sub-1', {
+    source: 'quiz',
+    sourceId: 'sub-1',
+    points: 15,
+  }),
+  false,
+);
+await check(
+  'student awards XP for another student submission',
+  award(student, SID1, 'quiz_sub-2', {
+    source: 'quiz',
+    sourceId: 'sub-2',
+    points: 15,
+  }),
+  false,
+);
+await check(
+  'student awards the exam value for its own exam submission',
+  award(student, SID1, 'quiz_sub-exam', {
+    source: 'quiz',
+    sourceId: 'sub-exam',
+    points: 30,
+  }),
+  true,
+);
+await check(
+  'student writes an award for another student',
+  award(student, SID2, `lecture_${LECTURE3}`, {
+    source: 'lecture',
+    sourceId: LECTURE3,
+    points: 10,
+  }),
+  false,
+);
+await check(
+  'student raises its own award afterwards',
+  updateDoc(doc(student, 'students', SID1, 'xpAwards', `lecture_${LECTURE3}`), {
+    points: 999,
+  }),
+  false,
+);
+await check(
+  'student deletes its own award',
+  deleteDoc(doc(student, 'students', SID1, 'xpAwards', `lecture_${LECTURE3}`)),
+  false,
+);
+await check(
+  'student reads its own awards',
+  getDocs(collection(student, 'students', SID1, 'xpAwards')),
+  true,
+);
+await check(
+  'student reads another student awards',
+  getDocs(collection(student, 'students', SID2, 'xpAwards')),
+  false,
+);
+await check(
+  'teacher reads the awards of their student',
+  getDocs(collection(teacher, 'students', SID1, 'xpAwards')),
+  true,
+);
+await check(
+  'admin reads any awards',
+  getDocs(collection(admin, 'students', SID1, 'xpAwards')),
+  true,
+);
 
 // ---------------------------------------------------------------------- report
 const failures = results.filter(([status]) => status === 'FAIL');

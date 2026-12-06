@@ -44,6 +44,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/students/$(studentId)/progress/$(lectureId);
     }
 
+    function submissionPath(submissionId) {
+      return /databases/$(database)/documents/submissions/$(submissionId);
+    }
+
     function hasUserProfile() {
       return signedIn() && exists(userPath(request.auth.uid));
     }
@@ -289,6 +293,68 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
+    // XP awards
+    // ------------------------------------------------------------------
+    // XP is one immutable document per finished lecture or handed-in
+    // assessment, under students/{studentId}/xpAwards/{awardId}. The app sums
+    // those documents, so there is no running total a student could raise: an
+    // award is worth exactly the number for its source (the same numbers as
+    // XpValues in the app), the award id comes from the lecture or submission,
+    // and an award can never be updated or deleted.
+    function xpForQuizType(quizType) {
+      return quizType == 'quiz' ? 15 : (quizType == 'homework' ? 20 : 30);
+    }
+
+    function validXpAwardFields(studentId) {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'studentId', 'source', 'sourceId', 'points', 'awardedAt'
+        ])
+        && data.keys().hasOnly([
+          'studentId', 'source', 'sourceId', 'points', 'awardedAt'
+        ])
+        && data.studentId == studentId
+        && data.sourceId is string
+        && data.sourceId.size() > 0
+        && data.sourceId.size() <= 200
+        && data.points is int
+        && data.awardedAt == request.time;
+    }
+
+    // A lecture pays only once the student's own progress says it is finished.
+    function validLectureXpAward(studentId, awardId) {
+      let data = request.resource.data;
+      return data.source == 'lecture'
+        && awardId == 'lecture_' + data.sourceId
+        && data.points == 10
+        && exists(progressPath(studentId, data.sourceId))
+        && get(progressPath(studentId, data.sourceId)).data.completed == true
+        && studentCanReadLectureData(get(lecturePath(data.sourceId)).data);
+    }
+
+    // An assessment pays only for a submission that is this student's own, from
+    // the teacher they belong to, and worth exactly what that quiz type pays.
+    function validQuizXpAward(studentId, awardId) {
+      let data = request.resource.data;
+      return data.source == 'quiz'
+        && awardId == 'quiz_' + data.sourceId
+        && exists(submissionPath(data.sourceId))
+        && get(submissionPath(data.sourceId)).data.studentId == studentId
+        && get(submissionPath(data.sourceId)).data.teacherId
+            == get(studentPath(studentId)).data.teacherId
+        && exists(quizPath(get(submissionPath(data.sourceId)).data.quizId))
+        && data.points == xpForQuizType(
+            get(quizPath(get(submissionPath(data.sourceId)).data.quizId)).data.type
+          );
+    }
+
+    function studentCanAwardXp(studentId) {
+      return isStudent()
+        && authenticatedStudentId() == studentId
+        && get(studentPath(studentId)).data.authUid == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
     // Quizzes and submissions
     // ------------------------------------------------------------------
     function teacherCanCreateQuiz() {
@@ -478,6 +544,25 @@ service cloud.firestore {
           && request.resource.data.watchedPercent >= resource.data.watchedPercent
           && (resource.data.completed != true || request.resource.data.completed == true);
         allow delete: if isAdmin();
+      }
+
+      // XP is awarded by the student's own device for work it just did, and the
+      // rules pin every award to that work: a lecture award needs the student's
+      // own completed progress, an assessment award needs that student's own
+      // submission, and the points must be exactly the value for the source.
+      // Awards are create-only, so a source can never be counted twice.
+      match /xpAwards/{awardId} {
+        allow read: if isAdmin()
+          || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
+          || (isStudent() && authenticatedStudentId() == studentId
+              && get(studentPath(studentId)).data.authUid == request.auth.uid);
+        allow create: if studentCanAwardXp(studentId)
+          && validXpAwardFields(studentId)
+          && validLectureXpAward(studentId, awardId);
+        allow create: if studentCanAwardXp(studentId)
+          && validXpAwardFields(studentId)
+          && validQuizXpAward(studentId, awardId);
+        allow update, delete: if false;
       }
     }
 

@@ -5,6 +5,8 @@ import 'package:video_player/video_player.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/lecture_content_provider.dart';
+import '../../../../shared/models/xp_award.dart';
+import '../../../student/presentation/providers/xp_providers.dart';
 
 class VideoPlayerRouteArgs {
   const VideoPlayerRouteArgs({
@@ -119,13 +121,17 @@ class _LectureVideoPlayerPageState
           );
       _progressSaved = true;
       ref.invalidate(studentLectureProgressProvider);
+      final awardedPoints = await _awardLectureXp();
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(
-            const SnackBar(
+            SnackBar(
               content: Text(
-                'أحسنت! أكملت 80٪ من الفيديو، فُتحت المحاضرة التالية.',
+                awardedPoints == null
+                    ? 'أحسنت! أكملت 80٪ من الفيديو، فُتحت المحاضرة التالية.'
+                    : 'أحسنت! أكملت 80٪ من الفيديو، فُتحت المحاضرة التالية. '
+                          'ربحت ${xpPointsLabel(awardedPoints)}.',
               ),
             ),
           );
@@ -138,6 +144,21 @@ class _LectureVideoPlayerPageState
       }
     } finally {
       if (mounted) setState(() => _isSavingProgress = false);
+    }
+  }
+
+  /// XP rides along with the saved progress: if awarding fails, the lecture is
+  /// still unlocked and the student keeps watching, so this never throws.
+  Future<int?> _awardLectureXp() async {
+    try {
+      final award = await ref
+          .read(xpRepositoryProvider)
+          .awardForLecture(widget.arguments.lectureId);
+      if (award == null) return null;
+      ref.invalidate(studentXpProvider);
+      return award.points;
+    } on AppFailure {
+      return null;
     }
   }
 

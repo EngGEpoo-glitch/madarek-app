@@ -57,6 +57,16 @@
         "durationSeconds": "int",
         "completed": "bool",
         "updatedAt": "timestamp"
+      },
+      "xpAwards/{awardId}": {
+        "studentId": "string",
+        "source": [
+          "lecture",
+          "quiz"
+        ],
+        "sourceId": "string (lecture id, or submission id for an assessment)",
+        "points": "int (fixed per source: lecture 10, quiz 15, homework 20, exam 30)",
+        "awardedAt": "timestamp"
       }
     }
   },

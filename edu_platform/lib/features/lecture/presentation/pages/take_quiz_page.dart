@@ -9,6 +9,8 @@ import '../../../../core/providers/lecture_content_provider.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
 import '../../../../shared/models/lecture_quiz.dart';
+import '../../../../shared/models/xp_award.dart';
+import '../../../student/presentation/providers/xp_providers.dart';
 
 class TakeQuizPage extends ConsumerStatefulWidget {
   const TakeQuizPage({super.key, required this.quizId});
@@ -186,6 +188,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
       final result = await ref
           .read(lectureContentRepositoryProvider)
           .submitQuiz(quizId: quiz.id, answers: Map.of(_answers));
+      final awardedPoints = await _awardQuizXp(quiz, result.submissionId);
       if (!mounted) return;
       setState(() => _submitted = true);
       await showDialog<void>(
@@ -194,10 +197,13 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
         builder: (context) => AlertDialog(
           title: Text(result.score == null ? 'تم التسليم' : 'نتيجة الاختبار'),
           content: Text(
-            result.score == null
-                ? 'وصلت إجاباتك إلى المدرس. '
-                      'تظهر الدرجة بعد التصحيح من ${result.totalScore} درجة.'
-                : 'درجتك: ${result.score} من ${result.totalScore}',
+            [
+              result.score == null
+                  ? 'وصلت إجاباتك إلى المدرس. '
+                        'تظهر الدرجة بعد التصحيح من ${result.totalScore} درجة.'
+                  : 'درجتك: ${result.score} من ${result.totalScore}',
+              if (awardedPoints != null) 'ربحت ${xpPointsLabel(awardedPoints)}',
+            ].join('\n'),
           ),
           actions: [
             FilledButton(
@@ -215,6 +221,25 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  /// XP is a bonus on top of the submitted answers, so a failure here must not
+  /// turn a successful hand-in into an error.
+  Future<int?> _awardQuizXp(LectureQuiz quiz, String submissionId) async {
+    try {
+      final award = await ref
+          .read(xpRepositoryProvider)
+          .awardForQuiz(
+            quizId: quiz.id,
+            quizType: quiz.type,
+            submissionId: submissionId,
+          );
+      if (award == null) return null;
+      ref.invalidate(studentXpProvider);
+      return award.points;
+    } on AppFailure {
+      return null;
     }
   }
 
