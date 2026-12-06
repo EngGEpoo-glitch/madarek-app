@@ -11,6 +11,7 @@ import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/grading_submission.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 import '../../../../shared/utils/score_label.dart';
+import '../../../exam/presentation/widgets/exam_exit_notice.dart';
 import '../providers/grading_providers.dart';
 import '../widgets/grading_labels.dart';
 
@@ -46,10 +47,8 @@ class _GradeSubmissionPageState extends ConsumerState<GradeSubmissionPage> {
     setState(() => _marks[question.id] = clamped);
   }
 
-  int _draftTotal(GradingSubmission submission) => submission.questions.fold<int>(
-    0,
-    (total, question) => total + (_marks[question.id] ?? 0),
-  );
+  int _draftTotal(GradingSubmission submission) => submission.questions
+      .fold<int>(0, (total, question) => total + (_marks[question.id] ?? 0));
 
   Future<void> _save(GradingSubmission submission) async {
     if (_saving) return;
@@ -67,15 +66,13 @@ class _GradeSubmissionPageState extends ConsumerState<GradeSubmissionPage> {
       ref.invalidate(gradingQueueProvider);
       ref.invalidate(submissionToGradeProvider(widget.submissionId));
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم حفظ الدرجات')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تم حفظ الدرجات')));
       context.pop();
     } on AppFailure catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error.message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -83,7 +80,9 @@ class _GradeSubmissionPageState extends ConsumerState<GradeSubmissionPage> {
 
   @override
   Widget build(BuildContext context) {
-    final submission = ref.watch(submissionToGradeProvider(widget.submissionId));
+    final submission = ref.watch(
+      submissionToGradeProvider(widget.submissionId),
+    );
     return RoleDashboard(
       role: UserRole.teacher,
       child: submission.when(
@@ -116,6 +115,10 @@ class _GradeSubmissionPageState extends ConsumerState<GradeSubmissionPage> {
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
                   children: [
                     _SubmissionHeader(submission: data),
+                    ExamExitNotice(
+                      studentId: data.studentId,
+                      quizId: data.quizId,
+                    ),
                     const SizedBox(height: 4),
                     for (var index = 0; index < data.questions.length; index++)
                       _QuestionCard(
@@ -227,9 +230,8 @@ class _SubmissionHeader extends StatelessWidget {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.primary.withValues(alpha: 0.09),
+                    color: Theme.of(context).colorScheme.primary
+                        .withValues(alpha: 0.09),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
@@ -245,10 +247,7 @@ class _SubmissionHeader extends StatelessWidget {
                 Expanded(
                   child: Text(
                     'سُلّم في ${formatGradingDate(submission.submittedAt)}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Colors.grey.shade600,
-                    ),
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
                   ),
                 ),
               ],
@@ -310,10 +309,7 @@ class _QuestionCard extends StatelessWidget {
                 ),
                 Text(
                   pointsLabel(question.points),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.grey.shade600,
-                  ),
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                 ),
               ],
             ),
@@ -332,10 +328,7 @@ class _QuestionCard extends StatelessWidget {
                 children: [
                   Text(
                     'إجابة الطالب',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Colors.grey.shade700,
-                    ),
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
                   ),
                   const SizedBox(height: 2),
                   Text(

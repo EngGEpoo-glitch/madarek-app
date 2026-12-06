@@ -1078,6 +1078,86 @@ await check(
   true,
 );
 
+// ----------------------------------------------------------------- exam exits
+// Leaving an exam is appended once per exit, and the student may only create
+// it: an exit that was recorded must survive the student who left.
+const exitDoc = (db, studentId, quizId, n, extra = {}) =>
+  setDoc(doc(db, 'students', studentId, 'examExits', `${quizId}_${n}`), {
+    quizId,
+    exitNumber: n,
+    teacherId: TEACHER,
+    exitedAt: serverTimestamp(),
+    ...extra,
+  });
+
+await check(
+  'student records leaving an exam',
+  exitDoc(student, SID1, QUIZ, 1),
+  true,
+);
+await check(
+  'student records a second exit',
+  exitDoc(student, SID1, QUIZ, 2),
+  true,
+);
+await check(
+  'student rewrites a recorded exit',
+  exitDoc(student, SID1, QUIZ, 1),
+  false,
+);
+await check(
+  'student records an exit for another student',
+  exitDoc(student, SID2, QUIZ, 1),
+  false,
+);
+await check(
+  'student records exit number 0',
+  exitDoc(student, SID1, QUIZ, 0),
+  false,
+);
+await check(
+  'student records exit number 51',
+  exitDoc(student, SID1, QUIZ, 51),
+  false,
+);
+await check(
+  'student files the exit under an id that does not match',
+  setDoc(doc(student, 'students', SID1, 'examExits', `${QUIZ}_9`), {
+    quizId: QUIZ,
+    exitNumber: 1,
+    teacherId: TEACHER,
+    exitedAt: serverTimestamp(),
+  }),
+  false,
+);
+await check(
+  'student names a teacher that is not theirs',
+  exitDoc(student, SID1, QUIZ, 3, { teacherId: TEACHER2 }),
+  false,
+);
+await check(
+  'student deletes a recorded exit',
+  deleteDoc(doc(student, 'students', SID1, 'examExits', `${QUIZ}_1`)),
+  false,
+);
+await check(
+  'teacher reads the exits of their student',
+  getDocs(collection(teacher, 'students', SID1, 'examExits')),
+  true,
+);
+await check(
+  'another student reads them',
+  getDocs(
+    collection(
+      testEnv.authenticatedContext(STUDENT2_UID).firestore(),
+      'students',
+      SID1,
+      'examExits',
+    ),
+  ),
+  false,
+);
+
 // ---------------------------------------------------------------------- report
 const failures = results.filter(([status]) => status === 'FAIL');
 for (const [status, name] of results) console.log(`${status}  ${name}`);
