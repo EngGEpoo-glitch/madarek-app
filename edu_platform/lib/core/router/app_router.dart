@@ -11,9 +11,10 @@ import '../../features/auth/presentation/pages/login_page.dart';
 import '../../features/auth/presentation/pages/splash_page.dart';
 import '../../features/grading/presentation/pages/grade_submission_page.dart';
 import '../../features/honor_roll/presentation/pages/honor_roll_page.dart';
-import '../../features/grading/presentation/pages/grading_queue_page.dart';
-import '../../features/lecture/presentation/pages/lecture_details_page.dart';
 import '../../features/reports/presentation/pages/parent_reports_page.dart';
+import '../../features/grading/presentation/pages/grading_queue_page.dart';
+import '../../features/legal/presentation/pages/privacy_policy_page.dart';
+import '../../features/lecture/presentation/pages/lecture_details_page.dart';
 import '../../features/lecture/presentation/pages/create_quiz_page.dart';
 import '../../features/lecture/presentation/pages/take_quiz_page.dart';
 import '../../features/lecture/presentation/pages/lecture_video_player_page.dart';
@@ -48,7 +49,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           location == '/splash' ||
           location == '/login' ||
           location == '/forgot-password' ||
-          location == '/student/register';
+          location == '/student/register' ||
+          location == '/privacy';
 
       if (user == null) {
         return isEntryPage ? null : '/login';
@@ -79,6 +81,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/', builder: (context, state) => const SplashPage()),
       GoRoute(path: '/splash', builder: (context, state) => const SplashPage()),
       GoRoute(path: '/login', builder: (context, state) => const LoginPage()),
+      GoRoute(
+        path: '/privacy',
+        builder: (context, state) => const PrivacyPolicyPage(),
+      ),
       GoRoute(
         path: '/forgot-password',
         builder: (context, state) => const ForgotPasswordPage(),
