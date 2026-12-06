@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/legacy.dart';
 
 import '../../features/auth/domain/repositories/auth_repository.dart';
 import '../../shared/models/app_user.dart';
+import '../data/user_profile_cache.dart';
 import 'repository_providers.dart';
 
 final authStateProvider = StreamProvider<AppUser?>(
@@ -26,6 +27,8 @@ class AuthController extends StateNotifier<AppUser?> {
 
   Future<void> logout() async {
     await _repository.logout();
+    // The next session must not read the previous account's role or student id.
+    userProfileCache.clear();
     state = null;
   }
 }

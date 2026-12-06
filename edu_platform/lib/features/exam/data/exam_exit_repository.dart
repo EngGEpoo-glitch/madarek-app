@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/data/user_profile_cache.dart';
 
 /// Records that a student left an exam, so the teacher can see it.
 ///
@@ -64,8 +65,8 @@ class FirestoreExamExitRepository implements ExamExitRepository {
   Future<String> _currentStudentId() async {
     final uid = _auth.currentUser?.uid;
     if (uid == null) throw StateError('لا يوجد مستخدم مسجل الدخول.');
-    final snapshot = await _firestore.collection('users').doc(uid).get();
-    final studentId = snapshot.data()?['studentId'] as String?;
+    final profile = await userProfileCache.profileFor(_firestore, uid);
+    final studentId = profile['studentId'] as String?;
     if (studentId == null || studentId.isEmpty) {
       throw StateError('لا يوجد ملف طالب لهذا الحساب.');
     }

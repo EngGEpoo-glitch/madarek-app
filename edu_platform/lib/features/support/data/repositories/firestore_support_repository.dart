@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../../../core/error/failures.dart';
 import '../../domain/models/support_report.dart';
 import '../../domain/repositories/support_repository.dart';
+import '../../../../core/data/user_profile_cache.dart';
 
 /// Support reports against Firestore.
 ///
@@ -28,8 +29,7 @@ class FirestoreSupportRepository implements SupportRepository {
 
     try {
       final profile =
-          (await _firestore.collection('users').doc(user.uid).get()).data() ??
-          const <String, dynamic>{};
+          await userProfileCache.profileFor(_firestore, user.uid);
       final role = profile['role'] as String?;
       final name = profile['name'] as String? ?? '';
 
@@ -71,8 +71,7 @@ class FirestoreSupportRepository implements SupportRepository {
 
     try {
       final profile =
-          (await _firestore.collection('users').doc(user.uid).get()).data() ??
-          const <String, dynamic>{};
+          await userProfileCache.profileFor(_firestore, user.uid);
       final role = profile['role'] as String?;
 
       Query<Map<String, dynamic>> query = _firestore.collection(

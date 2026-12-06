@@ -6,6 +6,7 @@ import '../../../../core/error/failures.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/lecture.dart';
 import '../../domain/repositories/lecture_repository.dart';
+import '../../../../core/data/user_profile_cache.dart';
 
 class FirestoreLectureRepository implements LectureRepository {
   FirestoreLectureRepository({FirebaseAuth? auth, FirebaseFirestore? firestore})
@@ -23,9 +24,8 @@ class FirestoreLectureRepository implements LectureRepository {
     }
 
     try {
-      final userData =
-          (await _firestore.collection('users').doc(user.uid).get()).data();
-      final role = userRoleFromString(userData?['role'] as String?);
+      final userData = await userProfileCache.profileFor(_firestore, user.uid);
+      final role = userRoleFromString(userData['role'] as String?);
       if (role == null) {
         return const AppError(AppFailure('تعذر تحديد صلاحية الحساب.'));
       }
@@ -34,7 +34,7 @@ class FirestoreLectureRepository implements LectureRepository {
       if (role == UserRole.teacher) {
         query = query.where('teacherId', isEqualTo: user.uid);
       } else if (role == UserRole.student) {
-        final studentId = userData?['studentId'];
+        final studentId = userData['studentId'];
         if (studentId is! String || studentId.isEmpty) {
           return const AppSuccess(<Lecture>[]);
         }
