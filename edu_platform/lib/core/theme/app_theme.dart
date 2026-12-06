@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 abstract final class AppTheme {
   static const primary = Color(0xFF5B4FE9);
@@ -16,7 +15,10 @@ abstract final class AppTheme {
       surface: Colors.white,
     ),
     scaffoldBackgroundColor: background,
-    textTheme: GoogleFonts.cairoTextTheme().apply(
+    // The family is bundled as an asset (see pubspec), so the first frame is
+    // already in Cairo with no network round trip.
+    textTheme: ThemeData.light().textTheme.apply(
+      fontFamily: 'Cairo',
       bodyColor: ink,
       displayColor: ink,
     ),
