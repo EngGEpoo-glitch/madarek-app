@@ -10,6 +10,8 @@ import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 import '../../../../shared/models/xp_award.dart';
+import '../../../celebration/domain/full_marks.dart';
+import '../../../celebration/presentation/widgets/full_marks_celebration.dart';
 import '../../../student/presentation/providers/xp_providers.dart';
 
 class TakeQuizPage extends ConsumerStatefulWidget {
@@ -191,6 +193,17 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
       final awardedPoints = await _awardQuizXp(quiz, result.submissionId);
       if (!mounted) return;
       setState(() => _submitted = true);
+      // A full mark is the one result worth stopping for: everything else
+      // keeps the plain dialog.
+      final fullMarks = FullMarksAward.from(
+        score: result.score,
+        totalScore: result.totalScore,
+        points: awardedPoints,
+      );
+      if (fullMarks != null) {
+        await showFullMarksCelebration(context, fullMarks);
+        return;
+      }
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
