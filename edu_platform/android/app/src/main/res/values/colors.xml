@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The deep end of the brand gradient: an adaptive icon's background layer
+         is a flat colour, so it matches the darkest part of the icon. -->
+    <color name="ic_launcher_background">#4A3FD0</color>
+</resources>
