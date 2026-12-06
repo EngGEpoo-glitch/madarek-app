@@ -1,0 +1,845 @@
+// Rules tests for edu_platform/firestore.rules.
+// Every case mirrors a read or write that the Flutter app actually performs
+// (allowed) or an attack the rules must refuse (denied).
+import { readFileSync } from 'node:fs';
+import {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} from '@firebase/rules-unit-testing';
+import {
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  collection,
+  query,
+  where,
+  getDocs,
+  addDoc,
+  writeBatch,
+  runTransaction,
+  serverTimestamp,
+  Timestamp,
+} from 'firebase/firestore';
+
+const testEnv = await initializeTestEnvironment({
+  projectId: 'madarek-rules-test',
+  firestore: { rules: readFileSync('firestore.rules', 'utf8') },
+});
+
+const future = Timestamp.fromDate(new Date(Date.now() + 30 * 24 * 3600 * 1000));
+const past = Timestamp.fromDate(new Date(Date.now() - 3600 * 1000));
+
+const ADMIN = 'admin-uid';
+const TEACHER = 'teacher-uid';
+const TEACHER2 = 'teacher2-uid';
+const STUDENT_UID = 'student-uid-1';
+const STUDENT2_UID = 'student-uid-2';
+const SID1 = 'sid-1';
+const SID2 = 'sid-2';
+const CODE = 'ABCD2345';
+const CODE2 = 'WXYZ6789';
+const LECTURE = 'lecture-1';
+const LECTURE2 = 'lecture-2';
+const QUIZ = 'quiz-1';
+
+async function seed() {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', ADMIN), { role: 'admin', name: 'admin' });
+    await setDoc(doc(db, 'users', TEACHER), {
+      role: 'teacher',
+      name: 'مدرس',
+      email: 't@example.com',
+    });
+    await setDoc(doc(db, 'teachers', TEACHER), {
+      name: 'مدرس',
+      email: 't@example.com',
+      phone: '0100',
+      allowedGrades: [3, 4],
+      status: 'active',
+      studentCount: 0,
+    });
+    await setDoc(doc(db, 'users', TEACHER2), {
+      role: 'teacher',
+      name: 'مدرس آخر',
+      email: 't2@example.com',
+    });
+    await setDoc(doc(db, 'teachers', TEACHER2), {
+      name: 'مدرس آخر',
+      email: 't2@example.com',
+      phone: '0101',
+      allowedGrades: [3],
+      status: 'active',
+      studentCount: 0,
+    });
+    await setDoc(doc(db, 'packages', 'pkg-30'), {
+      name: 'باقة',
+      codeCount: 50,
+      durationDays: 30,
+      price: 100,
+    });
+    await setDoc(doc(db, 'codes', CODE), {
+      code: CODE,
+      teacherId: TEACHER,
+      packageId: 'pkg-30',
+      allowedGrades: [3, 4],
+      isUsed: false,
+      expiresAt: future,
+      createdAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, 'codes', CODE2), {
+      code: CODE2,
+      teacherId: TEACHER2,
+      packageId: 'pkg-30',
+      allowedGrades: [3],
+      isUsed: false,
+      expiresAt: future,
+      createdAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, 'codes', 'EXPIRED1'), {
+      code: 'EXPIRED1',
+      teacherId: TEACHER,
+      packageId: 'pkg-30',
+      allowedGrades: [3],
+      isUsed: false,
+      expiresAt: past,
+      createdAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, 'lectures', LECTURE), {
+      title: 'محاضرة',
+      teacherId: TEACHER,
+      grade: 3,
+      sequence: 1,
+      previousLectureId: null,
+      videoUrl: 'https://example.com/v.mp4',
+      createdAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, 'lectures', LECTURE2), {
+      title: 'محاضرة أخرى',
+      teacherId: TEACHER2,
+      grade: 3,
+      sequence: 1,
+      previousLectureId: null,
+      videoUrl: '',
+      createdAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, 'quizzes', QUIZ), {
+      lectureId: LECTURE,
+      teacherId: TEACHER,
+      grade: 3,
+      title: 'كويز',
+      type: 'quiz',
+      timeLimitMinutes: 10,
+      randomizeQuestions: false,
+      totalScore: 5,
+      questions: [
+        { id: 'q1', text: 'س', type: 'multipleChoice', options: ['أ', 'ب'], points: 3 },
+        { id: 'q2', text: 'ص', type: 'shortAnswer', options: [], points: 2 },
+      ],
+      createdAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, 'quizzes', 'exam-1'), {
+      lectureId: LECTURE,
+      teacherId: TEACHER,
+      grade: 3,
+      title: 'امتحان',
+      type: 'exam',
+      timeLimitMinutes: 30,
+      randomizeQuestions: false,
+      totalScore: 5,
+      questions: [
+        { id: 'q1', text: 'س', type: 'multipleChoice', options: ['أ', 'ب'], points: 5 },
+      ],
+      createdAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, 'quizzes', 'exam-1', 'answerKey', 'q1'), { answer: 'أ' });
+    await setDoc(doc(db, 'quizzes', QUIZ, 'answerKey', 'q1'), { answer: 'أ' });
+    await setDoc(doc(db, 'quizzes', QUIZ, 'answerKey', 'q2'), { answer: 'نعم' });
+    await setDoc(doc(db, 'students', SID1), {
+      studentId: SID1,
+      authUid: STUDENT_UID,
+      name: 'طالب',
+      teacherId: TEACHER,
+      grade: 3,
+      parentPhone: '0100000000',
+      status: 'active',
+      activationCode: CODE,
+      createdAt: Timestamp.now(),
+      totalScore: 0,
+    });
+    await setDoc(doc(db, 'users', STUDENT_UID), {
+      role: 'student',
+      name: 'طالب',
+      studentId: SID1,
+      createdAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, 'students', SID2), {
+      studentId: SID2,
+      authUid: STUDENT2_UID,
+      name: 'طالب ٢',
+      teacherId: TEACHER,
+      grade: 3,
+      parentPhone: '0100000001',
+      status: 'active',
+      activationCode: CODE,
+      createdAt: Timestamp.now(),
+      totalScore: 0,
+    });
+    await setDoc(doc(db, 'users', STUDENT2_UID), {
+      role: 'student',
+      name: 'طالب ٢',
+      studentId: SID2,
+      createdAt: Timestamp.now(),
+    });
+    await setDoc(doc(db, 'submissions', 'sub-1'), {
+      quizId: QUIZ,
+      lectureId: LECTURE,
+      studentId: SID1,
+      teacherId: TEACHER,
+      answers: { q1: 'أ', q2: 'نعم' },
+      totalScore: 5,
+      submittedAt: Timestamp.now(),
+    });
+  });
+}
+
+const results = [];
+// assertSucceeds resolves when the request is allowed; assertFails resolves when
+// it is denied with permission-denied. So resolving always means "as expected".
+async function check(name, promise, shouldPass) {
+  const fn = shouldPass ? assertSucceeds : assertFails;
+  try {
+    await fn(promise);
+    results.push(['PASS', name]);
+  } catch (error) {
+    results.push(['FAIL', `${name} :: ${String(error.message).slice(0, 300)}`]);
+  }
+}
+
+await testEnv.clearFirestore();
+await seed();
+
+// ---------------------------------------------------------------- registration
+const fresh = (uid) => testEnv.authenticatedContext(uid).firestore();
+const anon = () => testEnv.unauthenticatedContext().firestore();
+
+// The signup screen checks a code before any account exists.
+await check('anon reads unused code to list allowed grades', getDoc(doc(anon(), 'codes', CODE)), true);
+await check('anon cannot read an expired code', getDoc(doc(anon(), 'codes', 'EXPIRED1')), false);
+
+const newUid = 'new-student-uid';
+const newSid = 'new-sid';
+const regDb = fresh(newUid);
+const regTx = async (overrides = {}, code = CODE) => {
+  const sid = overrides.studentId ?? newSid;
+  return runTransaction(regDb, async (tx) => {
+    const codeSnap = await tx.get(doc(regDb, 'codes', code));
+    if (!codeSnap.exists()) throw new Error('no code');
+    const codeData = codeSnap.data();
+    tx.set(doc(regDb, 'students', sid), {
+      studentId: sid,
+      authUid: newUid,
+      name: 'طالب جديد',
+      teacherId: codeData.teacherId,
+      grade: 3,
+      parentPhone: '0100000002',
+      status: 'active',
+      activationCode: code,
+      createdAt: serverTimestamp(),
+      totalScore: 0,
+      ...overrides,
+    });
+    tx.set(doc(regDb, 'users', newUid), {
+      role: 'student',
+      name: 'طالب جديد',
+      studentId: sid,
+      createdAt: serverTimestamp(),
+    });
+    tx.update(doc(regDb, 'codes', code), {
+      isUsed: true,
+      studentId: sid,
+      usedAt: serverTimestamp(),
+    });
+  });
+};
+
+await check('student self-registration transaction (app flow)', regTx(), true);
+// undo the redemption so later cases start clean
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'codes', CODE), {
+    code: CODE,
+    teacherId: TEACHER,
+    packageId: 'pkg-30',
+    allowedGrades: [3, 4],
+    isUsed: false,
+    expiresAt: future,
+    createdAt: Timestamp.now(),
+  });
+  await deleteDoc(doc(db, 'students', newSid));
+  await deleteDoc(doc(db, 'users', newUid));
+});
+
+await check('registration with grade outside the code', regTx({ grade: 9 }), false);
+await check('registration pointing at another teacher', regTx({ teacherId: TEACHER2 }), false);
+await check('registration with an expired code', regTx({}, 'EXPIRED1'), false);
+await check('registration claiming another authUid', regTx({ authUid: STUDENT2_UID }), false);
+
+// self-assigned roles
+await check(
+  'self-created users doc with role admin',
+  setDoc(doc(fresh('evil-uid'), 'users', 'evil-uid'), {
+    role: 'admin',
+    name: 'x',
+    createdAt: serverTimestamp(),
+  }),
+  false,
+);
+await check(
+  'self-created users doc with role teacher',
+  setDoc(doc(fresh('evil-uid'), 'users', 'evil-uid'), {
+    role: 'teacher',
+    name: 'x',
+    createdAt: serverTimestamp(),
+  }),
+  false,
+);
+await check(
+  'student creates a students doc without a code',
+  setDoc(doc(fresh('evil-uid'), 'students', 'evil-sid'), {
+    studentId: 'evil-sid',
+    authUid: 'evil-uid',
+    name: 'x',
+    teacherId: TEACHER,
+    grade: 3,
+    parentPhone: '0100',
+    status: 'active',
+    activationCode: CODE,
+    createdAt: serverTimestamp(),
+    totalScore: 0,
+  }),
+  false,
+);
+await check(
+  'student rewrites own users doc (role change)',
+  updateDoc(doc(fresh(STUDENT_UID), 'users', STUDENT_UID), { role: 'admin' }),
+  false,
+);
+
+// --------------------------------------------------------------------- student
+const student = fresh(STUDENT_UID);
+await check('student reads own users doc', getDoc(doc(student, 'users', STUDENT_UID)), true);
+await check('student reads own students doc', getDoc(doc(student, 'students', SID1)), true);
+await check('student reads another student doc', getDoc(doc(student, 'students', SID2)), false);
+await check(
+  'student lecture list query (teacherId + grade)',
+  getDocs(query(collection(student, 'lectures'), where('teacherId', '==', TEACHER), where('grade', '==', 3))),
+  true,
+);
+await check('student reads a lecture of another teacher', getDoc(doc(student, 'lectures', LECTURE2)), false);
+await check(
+  'student quiz list query (lectureId + teacherId + grade)',
+  getDocs(
+    query(
+      collection(student, 'quizzes'),
+      where('lectureId', '==', LECTURE),
+      where('teacherId', '==', TEACHER),
+      where('grade', '==', 3),
+    ),
+  ),
+  true,
+);
+await check('student reads the quiz document', getDoc(doc(student, 'quizzes', QUIZ)), true);
+await check('student reads the answer key', getDoc(doc(student, 'quizzes', QUIZ, 'answerKey', 'q1')), false);
+await check(
+  'student lists the answer key',
+  getDocs(collection(student, 'quizzes', QUIZ, 'answerKey')),
+  false,
+);
+await check('student reads own submission', getDoc(doc(student, 'submissions', 'sub-1')), true);
+await check(
+  'student lists every submission',
+  getDocs(collection(student, 'submissions')),
+  false,
+);
+await check(
+  'student lists own submissions',
+  getDocs(query(collection(student, 'submissions'), where('studentId', '==', SID1))),
+  true,
+);
+await check(
+  'student hands in a practice quiz with its score',
+  addDoc(collection(student, 'submissions'), {
+    quizId: QUIZ,
+    lectureId: LECTURE,
+    studentId: SID1,
+    teacherId: TEACHER,
+    answers: { q1: 'ب', q2: 'لا' },
+    score: 0,
+    totalScore: 5,
+    submittedAt: serverTimestamp(),
+  }),
+  true,
+);
+await check(
+  'student hands in a practice quiz with its score (app flow)',
+  addDoc(collection(student, 'submissions'), {
+    quizId: QUIZ,
+    lectureId: LECTURE,
+    studentId: SID1,
+    teacherId: TEACHER,
+    answers: { q1: 'ب' },
+    score: 3,
+    totalScore: 5,
+    submittedAt: serverTimestamp(),
+  }),
+  true,
+);
+await check(
+  'student claims a practice score above the total',
+  addDoc(collection(student, 'submissions'), {
+    quizId: QUIZ,
+    lectureId: LECTURE,
+    studentId: SID1,
+    teacherId: TEACHER,
+    answers: { q1: 'ب' },
+    score: 50,
+    totalScore: 5,
+    submittedAt: serverTimestamp(),
+  }),
+  false,
+);
+await check(
+  'student hands in an exam with a score',
+  addDoc(collection(student, 'submissions'), {
+    quizId: 'exam-1',
+    lectureId: LECTURE,
+    studentId: SID1,
+    teacherId: TEACHER,
+    answers: { q1: 'أ' },
+    score: 5,
+    totalScore: 5,
+    submittedAt: serverTimestamp(),
+  }),
+  false,
+);
+await check(
+  'student hands in an exam without a score (app flow)',
+  addDoc(collection(student, 'submissions'), {
+    quizId: 'exam-1',
+    lectureId: LECTURE,
+    studentId: SID1,
+    teacherId: TEACHER,
+    answers: { q1: 'أ' },
+    totalScore: 5,
+    submittedAt: serverTimestamp(),
+  }),
+  true,
+);
+await check(
+  'student reads the exam answer key',
+  getDoc(doc(student, 'quizzes', 'exam-1', 'answerKey', 'q1')),
+  false,
+);
+await check(
+  'student hands in a submission as someone else',
+  addDoc(collection(student, 'submissions'), {
+    quizId: QUIZ,
+    lectureId: LECTURE,
+    studentId: SID2,
+    teacherId: TEACHER,
+    answers: { q1: 'ب' },
+    totalScore: 5,
+    submittedAt: serverTimestamp(),
+  }),
+  false,
+);
+await check(
+  'student inflates totalScore',
+  addDoc(collection(student, 'submissions'), {
+    quizId: QUIZ,
+    lectureId: LECTURE,
+    studentId: SID1,
+    teacherId: TEACHER,
+    answers: { q1: 'ب' },
+    totalScore: 500,
+    submittedAt: serverTimestamp(),
+  }),
+  false,
+);
+await check(
+  'student edits a submission afterwards',
+  updateDoc(doc(student, 'submissions', 'sub-1'), { score: 5 }),
+  false,
+);
+await check(
+  'student rewrites own students doc (grade)',
+  updateDoc(doc(student, 'students', SID1), { grade: 4 }),
+  false,
+);
+await check(
+  'student writes progress for the first lecture',
+  setDoc(doc(student, 'students', SID1, 'progress', LECTURE), {
+    studentId: SID1,
+    lectureId: LECTURE,
+    watchedPercent: 0.5,
+    lastPositionSeconds: 300,
+    durationSeconds: 600,
+    completed: false,
+    updatedAt: serverTimestamp(),
+  }),
+  true,
+);
+await check(
+  'student raises progress to completed',
+  setDoc(
+    doc(student, 'students', SID1, 'progress', LECTURE),
+    {
+      studentId: SID1,
+      lectureId: LECTURE,
+      watchedPercent: 0.9,
+      lastPositionSeconds: 540,
+      durationSeconds: 600,
+      completed: true,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true },
+  ),
+  true,
+);
+await check(
+  'student marks completed without watching',
+  setDoc(
+    doc(student, 'students', SID1, 'progress', LECTURE),
+    {
+      studentId: SID1,
+      lectureId: LECTURE,
+      watchedPercent: 0.9,
+      lastPositionSeconds: 540,
+      durationSeconds: 600,
+      completed: false,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true },
+  ),
+  false,
+);
+await check(
+  'student writes progress for another student',
+  setDoc(doc(student, 'students', SID2, 'progress', LECTURE), {
+    studentId: SID2,
+    lectureId: LECTURE,
+    watchedPercent: 0.9,
+    lastPositionSeconds: 540,
+    durationSeconds: 600,
+    completed: true,
+    updatedAt: serverTimestamp(),
+  }),
+  false,
+);
+await check(
+  'student reads another student progress',
+  getDoc(doc(student, 'students', SID2, 'progress', LECTURE)),
+  false,
+);
+await check(
+  'student asks the teacher a question',
+  addDoc(collection(student, 'questions'), {
+    lectureId: LECTURE,
+    studentId: SID1,
+    teacherId: TEACHER,
+    message: 'سؤال عن المحاضرة',
+    status: 'open',
+    createdAt: serverTimestamp(),
+  }),
+  true,
+);
+
+// --------------------------------------------------------------------- teacher
+const teacher = fresh(TEACHER);
+await check('teacher reads own teachers doc', getDoc(doc(teacher, 'teachers', TEACHER)), true);
+await check('teacher reads another teachers doc', getDoc(doc(teacher, 'teachers', TEACHER2)), false);
+await check(
+  'teacher lecture list query (own)',
+  getDocs(query(collection(teacher, 'lectures'), where('teacherId', '==', TEACHER))),
+  true,
+);
+await check(
+  'teacher creates a first lecture',
+  setDoc(doc(teacher, 'lectures', 'new-lecture'), {
+    title: 'محاضرة جديدة',
+    teacherId: TEACHER,
+    grade: 4,
+    sequence: 1,
+    previousLectureId: null,
+    videoUrl: '',
+    createdAt: serverTimestamp(),
+  }),
+  true,
+);
+await check(
+  'teacher saves a video link',
+  updateDoc(doc(teacher, 'lectures', LECTURE), {
+    videoUrl: 'https://example.com/new.mp4',
+    updatedAt: serverTimestamp(),
+  }),
+  true,
+);
+await check(
+  'teacher edits another teacher lecture',
+  updateDoc(doc(teacher, 'lectures', LECTURE2), {
+    videoUrl: 'https://example.com/x.mp4',
+    updatedAt: serverTimestamp(),
+  }),
+  false,
+);
+await check(
+  'teacher creates a quiz with its answer key in one batch',
+  (async () => {
+    const quizRef = doc(collection(teacher, 'quizzes'));
+    const batch = writeBatch(teacher);
+    batch.set(quizRef, {
+      lectureId: LECTURE,
+      teacherId: TEACHER,
+      grade: 3,
+      title: 'كويز جديد',
+      type: 'exam',
+      timeLimitMinutes: 20,
+      randomizeQuestions: true,
+      totalScore: 4,
+      questions: [
+        { id: 'q1', text: 'س', type: 'multipleChoice', options: ['أ', 'ب'], points: 2 },
+        { id: 'q2', text: 'ص', type: 'shortAnswer', options: [], points: 2 },
+      ],
+      createdAt: serverTimestamp(),
+    });
+    batch.set(doc(collection(quizRef, 'answerKey'), 'q1'), { answer: 'أ' });
+    batch.set(doc(collection(quizRef, 'answerKey'), 'q2'), { answer: 'نعم' });
+    return batch.commit();
+  })(),
+  true,
+);
+await check('teacher reads own quiz answer key', getDoc(doc(teacher, 'quizzes', QUIZ, 'answerKey', 'q1')), true);
+await check(
+  'teacher lists own quizzes',
+  getDocs(query(collection(teacher, 'quizzes'), where('lectureId', '==', LECTURE), where('teacherId', '==', TEACHER))),
+  true,
+);
+await check(
+  'teacher lists submissions for a quiz',
+  getDocs(query(collection(teacher, 'submissions'), where('teacherId', '==', TEACHER))),
+  true,
+);
+await check(
+  'teacher grades a submission',
+  updateDoc(doc(teacher, 'submissions', 'sub-1'), { score: 4, gradedAt: serverTimestamp() }),
+  true,
+);
+await check(
+  'teacher grades above the total',
+  updateDoc(doc(teacher, 'submissions', 'sub-1'), { score: 99, gradedAt: serverTimestamp() }),
+  false,
+);
+await check(
+  'teacher rewrites submitted answers',
+  updateDoc(doc(teacher, 'submissions', 'sub-1'), { answers: { q1: 'أ' } }),
+  false,
+);
+await check(
+  'teacher creates a quiz on another teacher lecture',
+  setDoc(doc(teacher, 'quizzes', 'quiz-x'), {
+    lectureId: LECTURE2,
+    teacherId: TEACHER,
+    grade: 3,
+    title: 'كويز',
+    type: 'quiz',
+    timeLimitMinutes: 10,
+    randomizeQuestions: false,
+    totalScore: 2,
+    questions: [{ id: 'q1', text: 'س', type: 'shortAnswer', options: [], points: 2 }],
+    createdAt: serverTimestamp(),
+  }),
+  false,
+);
+await check(
+  'teacher writes an answer key for another teacher quiz',
+  setDoc(doc(teacher, 'quizzes', 'quiz-of-teacher2', 'answerKey', 'q1'), { answer: 'x' }),
+  false,
+);
+await check(
+  'teacher creates a students doc directly',
+  setDoc(doc(teacher, 'students', 'teacher-made-sid'), {
+    studentId: 'teacher-made-sid',
+    authUid: 'someone',
+    name: 'x',
+    teacherId: TEACHER,
+    grade: 3,
+    parentPhone: '0100',
+    status: 'active',
+    activationCode: CODE,
+    createdAt: serverTimestamp(),
+    totalScore: 0,
+  }),
+  false,
+);
+await check(
+  'teacher answers a student question',
+  (async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'questions', 'q-open'), {
+        lectureId: LECTURE,
+        studentId: SID1,
+        teacherId: TEACHER,
+        message: 'سؤال',
+        status: 'open',
+        createdAt: Timestamp.now(),
+      });
+    });
+    return updateDoc(doc(teacher, 'questions', 'q-open'), {
+      answer: 'الجواب',
+      status: 'answered',
+      answeredAt: serverTimestamp(),
+    });
+  })(),
+  true,
+);
+
+const teacher2 = fresh(TEACHER2);
+await check('other teacher edits a quiz it does not own', updateDoc(doc(teacher2, 'quizzes', QUIZ), { title: 'x' }), false);
+await check('other teacher deletes a quiz it does not own', deleteDoc(doc(teacher2, 'quizzes', QUIZ)), false);
+await check('other teacher reads the answer key', getDoc(doc(teacher2, 'quizzes', QUIZ, 'answerKey', 'q1')), false);
+await check(
+  'other teacher reads submissions of another teacher',
+  getDocs(query(collection(teacher2, 'submissions'), where('teacherId', '==', TEACHER))),
+  false,
+);
+
+// ----------------------------------------------------------------------- admin
+const admin = fresh(ADMIN);
+await check('admin lists teachers', getDocs(collection(admin, 'teachers')), true);
+await check('admin lists students', getDocs(collection(admin, 'students')), true);
+await check(
+  'admin creates a package',
+  addDoc(collection(admin, 'packages'), {
+    name: 'باقة',
+    codeCount: 10,
+    durationDays: 30,
+    price: 50,
+    createdAt: serverTimestamp(),
+    createdBy: ADMIN,
+  }),
+  true,
+);
+await check(
+  'admin generates activation codes',
+  runTransaction(admin, async (tx) => {
+    const codes = ['AAAA2222', 'BBBB3333', 'CCCC4444'];
+    for (const code of codes) {
+      const ref = doc(admin, 'codes', code);
+      const snap = await tx.get(ref);
+      if (snap.exists()) throw new Error('collision');
+    }
+    for (const code of codes) {
+      tx.set(doc(admin, 'codes', code), {
+        code,
+        teacherId: TEACHER,
+        packageId: 'pkg-30',
+        allowedGrades: [3, 4],
+        isUsed: false,
+        expiresAt: future,
+        createdAt: serverTimestamp(),
+      });
+    }
+  }),
+  true,
+);
+await check(
+  'admin generates a full batch of 50 codes in one transaction (app flow)',
+  runTransaction(admin, async (tx) => {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const codes = [];
+    while (codes.length < 50) {
+      let code = '';
+      for (let i = 0; i < 8; i++) code += alphabet[Math.floor(Math.random() * alphabet.length)];
+      if (!codes.includes(code)) codes.push(code);
+    }
+    for (const code of codes) {
+      const ref = doc(admin, 'codes', code);
+      const snap = await tx.get(ref);
+      if (snap.exists()) throw new Error('collision');
+    }
+    for (const code of codes) {
+      tx.set(doc(admin, 'codes', code), {
+        code,
+        teacherId: TEACHER,
+        packageId: 'pkg-30',
+        allowedGrades: [3, 4],
+        isUsed: false,
+        expiresAt: future,
+        createdAt: serverTimestamp(),
+      });
+    }
+  }),
+  true,
+);
+
+await check(
+  'admin saves a new teacher account',
+  (async () => {
+    const batch = writeBatch(admin);
+    batch.set(doc(admin, 'teachers', 'new-teacher-uid'), {
+      name: 'مدرس جديد',
+      email: 'new@example.com',
+      phone: '0102',
+      allowedGrades: [3],
+      status: 'active',
+      studentCount: 0,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(admin, 'users', 'new-teacher-uid'), {
+      role: 'teacher',
+      name: 'مدرس جديد',
+      email: 'new@example.com',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return batch.commit();
+  })(),
+  true,
+);
+await check(
+  'admin seeds the demo lecture with its file',
+  (async () => {
+    const batch = writeBatch(admin);
+    batch.set(doc(admin, 'lectures', 'demo-lecture'), {
+      title: 'محاضرة تجريبية',
+      teacherId: TEACHER,
+      grade: 3,
+      sequence: 2,
+      previousLectureId: LECTURE,
+      videoUrl: 'https://example.com/demo.m3u8',
+      createdAt: serverTimestamp(),
+      demoSeedId: 'phase6-demo',
+    });
+    batch.set(doc(admin, 'lectures', 'demo-lecture', 'files', 'demo-pdf'), {
+      name: 'ملزمة.pdf',
+      size: 1024,
+      storagePath: 'lectures/demo-lecture/demo.pdf',
+      createdAt: serverTimestamp(),
+    });
+    return batch.commit();
+  })(),
+  true,
+);
+await check('admin reads any submission', getDoc(doc(admin, 'submissions', 'sub-1')), true);
+
+// ---------------------------------------------------------------------- report
+const failures = results.filter(([status]) => status === 'FAIL');
+for (const [status, name] of results) console.log(`${status}  ${name}`);
+console.log(`\n${results.length - failures.length}/${results.length} passed`);
+await testEnv.cleanup();
+process.exit(failures.length ? 1 : 0);
