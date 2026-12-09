@@ -40,6 +40,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/packages/$(packageId);
     }
 
+    function examStartPath(studentId, quizId) {
+      return /databases/$(database)/documents/students/$(studentId)/examStarts/$(quizId);
+    }
+
     function progressPath(studentId, lectureId) {
       return /databases/$(database)/documents/students/$(studentId)/progress/$(lectureId);
     }
@@ -366,6 +370,34 @@ service cloud.firestore {
         && data.exitedAt == request.time;
     }
 
+    // Opening an assessment is recorded once, by the student's own device, with
+    // the server's clock. The id is the quiz id, and the block below is
+    // create-only, so the start time can never be moved later. The hand-in rule
+    // measures the time limit from this document, not from the phone's timer.
+    function validExamStart(studentId, quizId) {
+      let data = request.resource.data;
+      return studentCanAwardXp(studentId)
+        && data.keys().hasAll(['quizId', 'teacherId', 'startedAt'])
+        && data.keys().hasOnly(['quizId', 'teacherId', 'startedAt'])
+        && data.quizId == quizId
+        && exists(quizPath(quizId))
+        && studentCanReadLectureData(get(quizPath(quizId)).data)
+        && data.teacherId == get(quizPath(quizId)).data.teacherId
+        && data.startedAt == request.time;
+    }
+
+    // Minutes allowed past the time limit before a hand-in is refused. It covers
+    // the automatic hand-in at zero and a slow connection.
+    function handInGraceMinutes() {
+      return 2;
+    }
+
+    function handedInOnTime(studentId, quizId, quiz) {
+      return exists(examStartPath(studentId, quizId))
+        && request.time <= get(examStartPath(studentId, quizId)).data.startedAt
+             + duration.value(quiz.timeLimitMinutes + handInGraceMinutes(), 'm');
+    }
+
     function studentCanAwardXp(studentId) {
       return isStudent()
         && authenticatedStudentId() == studentId
@@ -613,6 +645,16 @@ service cloud.firestore {
           || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
           || (isStudent() && authenticatedStudentId() == studentId);
         allow create: if validExamExit(studentId, exitId);
+        allow update, delete: if false;
+      }
+
+      // The moment an assessment was opened. Written once by the student's
+      // device with the server time; never rewritten or deleted.
+      match /examStarts/{quizId} {
+        allow read: if isAdmin()
+          || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
+          || (isStudent() && authenticatedStudentId() == studentId);
+        allow create: if validExamStart(studentId, quizId);
         allow update, delete: if false;
       }
     }
