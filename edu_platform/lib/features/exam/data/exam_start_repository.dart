@@ -126,3 +126,48 @@ class FirestoreExamStartRepository implements ExamStartRepository {
       return false;
     }
   }
+  /// The students/{id} document that belongs to the signed-in account.
+  Future<String> _currentStudentId() async {
+    final user = _auth.currentUser;
+    if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
+    final profile = await userProfileCache.profileFor(_firestore, user.uid);
+    final studentId = profile['studentId'];
+    if (profile['role'] != 'student' ||
+        studentId is! String ||
+        studentId.isEmpty) {
+      throw const AppFailure('بدء الاختبار متاح للطالب فقط.');
+    }
+    return studentId;
+  }
+
+  CollectionReference<Map<String, dynamic>> _starts(String studentId) =>
+      _firestore.collection('students').doc(studentId).collection('examStarts');
+}
+
+/// Used by tests and by the mock flows: a start that never touches the network.
+class InMemoryExamStartRepository implements ExamStartRepository {
+  InMemoryExamStartRepository({this.startedAt, this.alreadySubmitted = false});
+
+  DateTime? startedAt;
+  bool alreadySubmitted;
+
+  /// The assessments this repository was asked to open, in order, so a test can
+  /// show that a practice quiz never asks for a recorded start.
+  final started = <String>[];
+
+  @override
+  Future<ExamStart> startOrResume({
+    required String quizId,
+    required String teacherId,
+  }) async {
+    started.add(quizId);
+    return ExamStart(
+      startedAt: startedAt ??= DateTime.now(),
+      alreadySubmitted: alreadySubmitted,
+    );
+  }
+}
+
+final examStartRepositoryProvider = Provider<ExamStartRepository>(
+  (ref) => FirestoreExamStartRepository(),
+);
