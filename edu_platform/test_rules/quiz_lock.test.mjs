@@ -58,6 +58,16 @@ await testEnv.withSecurityRulesDisabled(async (ctx) => {
   });
   await setDoc(doc(db, 'quizzes', EXAM), quiz());
   await setDoc(doc(db, 'quizzes', OTHER), quiz());
+  // The app opens an assessment before it can be handed in; the start is what
+  // makes the hand-in legitimate, so both assessments are open here and every
+  // case below fails or passes on the lock alone.
+  for (const quizId of [EXAM, OTHER]) {
+    await setDoc(doc(db, 'students', SID, 'examStarts', quizId), {
+      quizId,
+      teacherId: TEACHER,
+      startedAt: serverTimestamp(),
+    });
+  }
 });
 
 const studentDb = testEnv.authenticatedContext(STUDENT).firestore();
