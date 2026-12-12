@@ -297,6 +297,21 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    // Watching is measured by the clock, not by the number the phone sends. A
+    // write may only claim as much watched time as has actually passed since the
+    // previous one, so setting the bar to 100% in a single write no longer
+    // unlocks the next lecture. The slack covers a slow network and a seek.
+    function progressSlackSeconds() {
+      return 20;
+    }
+
+    function progressMatchesClock(previous, next) {
+      return next.watchedPercent * next.durationSeconds
+               - previous.watchedPercent * next.durationSeconds
+             <= (request.time.toMillis() - previous.updatedAt.toMillis()) / 1000
+                + progressSlackSeconds();
+    }
+
     function studentCanWriteProgress(studentId, lectureId) {
       let lecture = get(lecturePath(lectureId)).data;
       return isStudent()
@@ -649,11 +664,17 @@ service cloud.firestore {
           || (isStudent() && authenticatedStudentId() == studentId
               && get(studentPath(studentId)).data.authUid == request.auth.uid);
         allow create: if studentCanWriteProgress(studentId, lectureId)
-          && validProgressData(studentId, lectureId);
+          && validProgressData(studentId, lectureId)
+          && request.resource.data.watchedPercent * request.resource.data.durationSeconds
+               <= progressSlackSeconds();
         allow update: if studentCanWriteProgress(studentId, lectureId)
           && validProgressData(studentId, lectureId)
           && request.resource.data.watchedPercent >= resource.data.watchedPercent
-          && (resource.data.completed != true || request.resource.data.completed == true);
+          && (resource.data.completed != true || request.resource.data.completed == true)
+          && (
+            request.resource.data.watchedPercent == resource.data.watchedPercent
+            || progressMatchesClock(resource.data, request.resource.data)
+          );
         allow delete: if isAdmin();
       }
 

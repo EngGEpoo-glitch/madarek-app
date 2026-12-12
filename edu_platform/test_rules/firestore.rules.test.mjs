@@ -222,6 +222,18 @@ async function seed() {
         createdAt: Timestamp.now(),
       });
     }
+    // Watching is now measured against the clock, so a legitimate ten minutes
+    // of watching is written here as a progress document whose last update was
+    // ten minutes ago. Only the server may write a past timestamp.
+    await setDoc(doc(db, 'students', SID1, 'progress', LECTURE), {
+      studentId: SID1,
+      lectureId: LECTURE,
+      watchedPercent: 0.0,
+      lastPositionSeconds: 0,
+      durationSeconds: 600,
+      completed: false,
+      updatedAt: Timestamp.fromDate(new Date(Date.now() - 10 * 60 * 1000)),
+    });
     await setDoc(doc(db, 'students', SID1, 'progress', LECTURE3), {
       studentId: SID1,
       lectureId: LECTURE3,
@@ -541,20 +553,7 @@ await check(
   false,
 );
 await check(
-  'student writes progress for the first lecture',
-  setDoc(doc(student, 'students', SID1, 'progress', LECTURE), {
-    studentId: SID1,
-    lectureId: LECTURE,
-    watchedPercent: 0.5,
-    lastPositionSeconds: 300,
-    durationSeconds: 600,
-    completed: false,
-    updatedAt: serverTimestamp(),
-  }),
-  true,
-);
-await check(
-  'student raises progress to completed',
+  'student advances progress as far as the ten minutes it watched',
   setDoc(
     doc(student, 'students', SID1, 'progress', LECTURE),
     {
