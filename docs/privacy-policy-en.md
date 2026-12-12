@@ -38,7 +38,7 @@ For as long as the account exists. If the account is deleted or you ask for dele
 - Ask us to correct your name or your data.
 - Ask us to delete your account and your data.
 
-For any of these, contact the teacher responsible for your account, or write to us at: **[contact email]**
+For any of these, contact the teacher responsible for your account, or write to us at: **engyousefmohammed1@gmail.com**
 
 ## Students and minors
 
@@ -54,4 +54,4 @@ If the policy changes we update the date at the top of this page, and we tell us
 
 ## Contact
 
-**[contact email]**
+**engyousefmohammed1@gmail.com**
