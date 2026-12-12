@@ -1,0 +1,53 @@
+name: Firestore rules
+
+# The rules are the only thing standing between a modified client and everyone
+# else's data, and nothing has been running their tests automatically: the APK
+# workflow runs `flutter analyze` and `flutter test`, which never touch the
+# emulator suite. This job runs it on every push and pull request, so a rule
+# that reopens a hole fails here instead of shipping.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: edu_platform/test_rules
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # The emulator needs Java 21; the APK build already pins the same version.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install the test tools
+        run: npm install --no-audit --no-fund
+
+      - name: Put the repository's rules under test
+        run: cp ../firestore.rules firestore.rules
+
+      # Every *.test.mjs in the folder runs, so a new attack test is picked up
+      # by being added and cannot be forgotten in this list.
+      - name: Run every rules test on the emulator
+        run: |
+          for file in *.test.mjs; do
+            echo "::group::$file"
+            node "$file" || exit 1
+            echo "::endgroup::"
+          done
