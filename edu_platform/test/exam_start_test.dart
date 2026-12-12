@@ -48,6 +48,16 @@ class _QuizContent extends MockLectureContentRepository {
       const QuizSubmissionResult(submissionId: 'sub-1', totalScore: 1);
 }
 
+/// A start that comes back with no time on it, which is what a swallowed
+/// refusal used to look like: the page must not run a clock on it.
+class _EmptyStarts implements ExamStartRepository {
+  @override
+  Future<ExamStart> startOrResume({
+    required String quizId,
+    required String teacherId,
+  }) async => const ExamStart();
+}
+
 /// A start repository that always fails, for the "could not record it" screen.
 class _BrokenStarts implements ExamStartRepository {
   @override
@@ -219,6 +229,17 @@ void main() {
 
     expect(find.text('بدون وقت'), findsOneWidget);
     expect(find.text('تسليم الإجابات'), findsOneWidget);
+
+    await _close(tester);
+  });
+
+  testWidgets('a start with no time on it does not open the assessment', (
+    tester,
+  ) async {
+    await _open(tester, _page(starts: _EmptyStarts()));
+
+    expect(find.text('تعذر بدء الاختبار'), findsOneWidget);
+    expect(find.text('تسليم الإجابات'), findsNothing);
 
     await _close(tester);
   });
