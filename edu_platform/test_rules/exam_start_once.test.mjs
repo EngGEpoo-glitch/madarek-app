@@ -11,8 +11,10 @@ import {
   assertSucceeds,
 } from '@firebase/rules-unit-testing';
 import {
+  deleteDoc,
   doc,
   setDoc,
+  writeBatch,
   serverTimestamp,
   Timestamp,
 } from 'firebase/firestore';
@@ -23,6 +25,7 @@ const testEnv = await initializeTestEnvironment({
 });
 
 const TEACHER = 'teacher-uid';
+const ADMIN = 'admin-uid';
 const EXAM = 'quiz-exam';
 const PRACTICE = 'quiz-practice';
 const startedHalfAnHourAgo = Timestamp.fromDate(new Date(Date.now() - 30 * 60 * 1000));
@@ -56,7 +59,14 @@ await testEnv.withSecurityRulesDisabled(async (ctx) => {
   });
   await setDoc(doc(db, 'quizzes', EXAM), quiz('exam'));
   await setDoc(doc(db, 'quizzes', PRACTICE), quiz('quiz'));
-  for (const [uid, sid] of [['uid-1', 'sid-1'], ['uid-2', 'sid-2'], ['uid-3', 'sid-3']]) {
+  for (const [uid, sid] of [
+    ['uid-1', 'sid-1'],
+    ['uid-2', 'sid-2'],
+    ['uid-3', 'sid-3'],
+    ['uid-4', 'sid-4'],
+    ['uid-5', 'sid-5'],
+    ['uid-6', 'sid-6'],
+  ]) {
     await setDoc(doc(db, 'users', uid), { role: 'student', studentId: sid, name: 'طالب' });
     await setDoc(doc(db, 'students', sid), {
       studentId: sid,
@@ -70,6 +80,25 @@ await testEnv.withSecurityRulesDisabled(async (ctx) => {
       totalScore: 0,
     });
   }
+  await setDoc(doc(db, 'users', ADMIN), { role: 'admin', name: 'أدمن' });
+  // sid-4 has a start inside its window, sid-5 one that closed, and sid-6 a
+  // closed start that already has a hand-in against it.
+  for (const sid of ['sid-4', 'sid-5', 'sid-6']) {
+    await setDoc(doc(db, 'students', sid, 'examStarts', EXAM), {
+      quizId: EXAM,
+      teacherId: TEACHER,
+      startedAt: sid === 'sid-4' ? Timestamp.now() : startedHalfAnHourAgo,
+    });
+  }
+  await setDoc(doc(db, 'submissions', `sid-6_${EXAM}`), {
+    quizId: EXAM,
+    lectureId: 'lecture-1',
+    studentId: 'sid-6',
+    teacherId: TEACHER,
+    answers: { q1: 'أ' },
+    totalScore: 10,
+    submittedAt: Timestamp.now(),
+  });
   // The second student opened the exam half an hour ago, so its ten-minute
   // limit is over. Only the server may write a past start, so this is written
   // with the rules off.
@@ -88,10 +117,14 @@ async function check(name, makePromise, expectAllowed) {
     lines.push(`OK          ${name}`);
   } catch (error) {
     failed = true;
+    const message = String(error?.message ?? error);
+    const refused = /PERMISSION_DENIED|permission-denied|insufficient/i.test(message);
     lines.push(
-      expectAllowed
-        ? `BROKEN      ${name} :: ${String(error.message).slice(0, 200)}`
-        : `VULNERABLE  ${name} (the rules allowed it)`,
+      !expectAllowed && refused
+        ? `OK          ${name}`
+        : expectAllowed
+          ? `BROKEN      ${name} :: ${message.slice(0, 200)}`
+          : `VULNERABLE  ${name} (the rules allowed it)`,
     );
   }
 }
@@ -152,6 +185,91 @@ await check(
 await check(
   'practice quiz: still hands in without a recorded start',
   () => setDoc(doc(dbFor('uid-3'), 'submissions', 'practice-attempt'), submission(dbFor('uid-3'), 'sid-3', PRACTICE, { score: 10 })),
+  true,
+);
+
+// --------------------------------------------- one more attempt, by permission
+const teacherDb = () => testEnv.authenticatedContext(TEACHER).firestore();
+const RESET_LOG = 'reset-log-1';
+
+// The teacher's grant and its record are one batch: the start is marked and the
+// log document it names is written with the same server time.
+const grantAnotherAttempt = (logId) => async () => {
+  const db = teacherDb();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'students', 'sid-4', 'examStarts', EXAM), {
+    resetAllowed: true,
+    resetLogId: logId,
+  });
+  if (logId === RESET_LOG) {
+    batch.set(doc(db, 'students', 'sid-4', 'examResets', logId), {
+      quizId: EXAM,
+      teacherId: TEACHER,
+      resetAt: serverTimestamp(),
+    });
+  }
+  return batch.commit();
+};
+
+await check(
+  'attack: a student grants himself another attempt',
+  () =>
+    setDoc(
+      doc(dbFor('uid-4'), 'students', 'sid-4', 'examStarts', EXAM),
+      { resetAllowed: true },
+      { merge: true },
+    ),
+  false,
+);
+
+await check(
+  'attack: the teacher marks a reset without writing its record',
+  grantAnotherAttempt('no-such-log'),
+  false,
+);
+
+await check(
+  'app flow: the teacher allows one more attempt, with its record',
+  grantAnotherAttempt(RESET_LOG),
+  true,
+);
+
+await check(
+  'app flow: the student spends that permission on a fresh start',
+  () =>
+    setDoc(
+      doc(dbFor('uid-4'), 'students', 'sid-4', 'examStarts', EXAM),
+      { startedAt: serverTimestamp(), resetAllowed: false },
+      { merge: true },
+    ),
+  true,
+);
+
+await check(
+  'attack: a second attempt without a new permission',
+  () =>
+    setDoc(
+      doc(dbFor('uid-4'), 'students', 'sid-4', 'examStarts', EXAM),
+      { startedAt: serverTimestamp(), resetAllowed: false },
+      { merge: true },
+    ),
+  false,
+);
+
+await check(
+  'attack: a student spends a permission that was never given',
+  () =>
+    setDoc(
+      doc(dbFor('uid-3'), 'students', 'sid-3', 'examStarts', EXAM),
+      { startedAt: serverTimestamp(), resetAllowed: false },
+      { merge: true },
+    ),
+  false,
+);
+
+await check(
+  'admin clears a recorded start',
+  () => deleteDoc(doc(dbFor(ADMIN), 'students', 'sid-4', 'examStarts', EXAM)),
   true,
 );
 
