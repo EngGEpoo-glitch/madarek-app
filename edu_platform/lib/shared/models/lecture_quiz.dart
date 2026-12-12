@@ -96,6 +96,7 @@ class LectureQuiz {
     required this.randomizeQuestions,
     required this.totalScore,
     this.questions = const [],
+    this.locked = false,
   });
 
   final String id;
@@ -107,6 +108,11 @@ class LectureQuiz {
   final bool randomizeQuestions;
   final int totalScore;
   final List<QuizQuestion> questions;
+
+  /// Set by the first hand-in, in the same write that hands the work in. Once
+  /// set, the questions, the total and the type are final: the grades coming
+  /// back are for the assessment the students actually answered.
+  final bool locked;
 }
 
 /// The receipt for a handed-in assessment. [score] is only set for practice

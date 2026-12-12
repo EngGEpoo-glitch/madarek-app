@@ -488,7 +488,24 @@ service cloud.firestore {
         && request.resource.data.grade == resource.data.grade
         && request.resource.data.questions is list
         && request.resource.data.questions.size() > 0
-        && request.resource.data.questions.size() <= 100;
+        && request.resource.data.questions.size() <= 100
+        // Once the first student hands in, the assessment they answered is the
+        // one that gets graded. Rewriting it afterwards re-bases grades that
+        // were already earned.
+        // The lock belongs to the first hand-in: a teacher cannot lift it to
+        // reopen an assessment whose grades are already in.
+        && (
+          !('locked' in request.resource.data)
+          || request.resource.data.locked == resource.data.locked
+        )
+        && (
+          resource.data.get('locked', false) != true
+          || (
+            request.resource.data.questions == resource.data.questions
+            && request.resource.data.totalScore == resource.data.totalScore
+            && request.resource.data.type == resource.data.type
+          )
+        );
     }
 
     function teacherOwnsQuiz(quizId) {
@@ -572,6 +589,11 @@ service cloud.firestore {
               'quizId', 'lectureId', 'studentId', 'teacherId',
               'answers', 'totalScore', 'submittedAt'
             ])
+            // Locking the assessment is what makes its questions final, and the
+            // lock is written by the same batch that hands the work in: one
+            // write proves both. A hand-in without the lock, or a lock without
+            // a hand-in, is refused.
+            && getAfter(quizPath(data.quizId)).data.get('locked', false) == true
           )
         );
     }
@@ -812,7 +834,21 @@ service cloud.firestore {
         || (isTeacher() && resource.data.teacherId == request.auth.uid)
         || studentCanReadLectureData(resource.data);
       allow create: if isAdmin() || teacherCanCreateQuiz();
-      allow update: if isAdmin() || teacherCanUpdateQuiz();
+      allow update: if isAdmin()
+        || teacherCanUpdateQuiz()
+        // The lock is written by the student handing the assessment in, in the
+        // same batch. It may only be set, never cleared, and only alongside a
+        // submission from this same student for this same quiz.
+        || (
+          isStudent()
+          && studentCanReadLectureData(resource.data)
+          && resource.data.get('locked', false) != true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['locked'])
+          && request.resource.data.get('locked', false) == true
+          && getAfter(
+               /databases/$(database)/documents/submissions/$(authenticatedStudentId() + '_' + quizId)
+             ).data.quizId == quizId
+        );
       allow delete: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
 
       match /answerKey/{questionId} {

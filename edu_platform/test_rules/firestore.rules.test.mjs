@@ -485,16 +485,18 @@ await check(
   false,
 );
 await check(
-  'student hands in an exam without a score (app flow)',
-  async () => {
+  'student hands in an exam and locks it in one batch (app flow)',
+  (async () => {
     // The app opens the assessment first, which records the start, then hands
-    // in under the id that carries the student and the quiz.
+    // in under the id that carries the student and the quiz, and locks the
+    // assessment in the same batch so its questions are final for everyone.
     await setDoc(doc(student, 'students', SID1, 'examStarts', 'exam-1'), {
       quizId: 'exam-1',
       teacherId: TEACHER,
       startedAt: serverTimestamp(),
     });
-    return setDoc(doc(student, 'submissions', `${SID1}_exam-1`), {
+    const batch = writeBatch(student);
+    batch.set(doc(student, 'submissions', `${SID1}_exam-1`), {
       quizId: 'exam-1',
       lectureId: LECTURE,
       studentId: SID1,
@@ -503,7 +505,9 @@ await check(
       totalScore: 5,
       submittedAt: serverTimestamp(),
     });
-  },
+    batch.update(doc(student, 'quizzes', 'exam-1'), { locked: true });
+    return batch.commit();
+  })(),
   true,
 );
 await check(
