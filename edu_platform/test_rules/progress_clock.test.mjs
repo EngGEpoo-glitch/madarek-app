@@ -1,0 +1,108 @@
+// Watching is measured against the clock. This file proves the two halves of
+// that in isolation, with its own documents, so a refusal cannot come from some
+// other rule: ten minutes of a ten-minute lecture may be claimed, and claiming
+// the rest of it one second later may not.
+import { readFileSync } from 'node:fs';
+import {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} from '@firebase/rules-unit-testing';
+import { doc, setDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+
+const testEnv = await initializeTestEnvironment({
+  projectId: 'madarek-rules-test',
+  firestore: { rules: readFileSync(process.env.RULES_FILE ?? 'firestore.rules', 'utf8') },
+});
+
+const TEACHER = 'teacher-uid';
+const STUDENT = 'student-uid';
+const SID = 'sid-1';
+const LECTURE = 'lecture-1';
+
+await testEnv.clearFirestore();
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'users', TEACHER), { role: 'teacher' });
+  await setDoc(doc(db, 'teachers', TEACHER), { name: 'مدرس', allowedGrades: [3], status: 'active' });
+  await setDoc(doc(db, 'users', STUDENT), { role: 'student', studentId: SID });
+  await setDoc(doc(db, 'students', SID), {
+    studentId: SID, authUid: STUDENT, name: 'طالب', teacherId: TEACHER,
+    grade: 3, parentPhone: '0100000000', status: 'active',
+    activationCode: 'CODE1234', totalScore: 0,
+  });
+  for (const id of [LECTURE, 'lecture-2']) {
+    await setDoc(doc(db, 'lectures', id), {
+      title: 'محاضرة', teacherId: TEACHER, grade: 3, sequence: 1, videoUrl: '',
+    });
+  }
+  // Ten minutes of watching, written by the server because only the server may
+  // write a past timestamp.
+  await setDoc(doc(db, 'students', SID, 'progress', LECTURE), {
+    studentId: SID, lectureId: LECTURE, watchedPercent: 0.0,
+    lastPositionSeconds: 0, durationSeconds: 600, completed: false,
+    updatedAt: Timestamp.fromDate(new Date(Date.now() - 10 * 60 * 1000)),
+  });
+});
+
+const db = testEnv.authenticatedContext(STUDENT).firestore();
+const progress = (percent) => ({
+  studentId: SID,
+  lectureId: LECTURE,
+  watchedPercent: percent,
+  lastPositionSeconds: Math.round(600 * percent),
+  durationSeconds: 600,
+  completed: percent >= 0.8,
+  updatedAt: serverTimestamp(),
+});
+
+const lines = [];
+let failed = false;
+async function check(name, makePromise, expectAllowed) {
+  try {
+    await (expectAllowed ? assertSucceeds : assertFails)(makePromise());
+    lines.push(`OK          ${name}`);
+  } catch (error) {
+    failed = true;
+    const message = String(error?.message ?? error);
+    const refused = /PERMISSION_DENIED|permission-denied|insufficient/i.test(message);
+    lines.push(
+      !expectAllowed && refused
+        ? `OK          ${name}`
+        : expectAllowed
+          ? `BROKEN      ${name} :: ${message.slice(0, 200)}`
+          : `VULNERABLE  ${name} (the rules allowed it)`,
+    );
+  }
+}
+
+await check(
+  'ten minutes watched of a ten-minute lecture may be claimed',
+  () => setDoc(doc(db, 'students', SID, 'progress', LECTURE), progress(0.9), { merge: true }),
+  true,
+);
+
+await check(
+  'attack: the rest of the lecture one second later',
+  () => setDoc(doc(db, 'students', SID, 'progress', LECTURE), progress(1.0), { merge: true }),
+  false,
+);
+
+await check(
+  'attack: a new progress document that starts at 90%',
+  () =>
+    setDoc(doc(db, 'students', SID, 'progress', 'lecture-2'), {
+      ...progress(0.9),
+      lectureId: 'lecture-2',
+    }),
+  false,
+);
+
+console.log(lines.join('\n'));
+console.log(
+  failed
+    ? '\nRESULT: FAILED. See the VULNERABLE / BROKEN lines above.'
+    : '\nRESULT: PASSED. Progress follows the clock.',
+);
+await testEnv.cleanup();
+process.exit(failed ? 1 : 0);

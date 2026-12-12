@@ -309,6 +309,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
               randomizeQuestions: data['randomizeQuestions'] == true,
               totalScore: (data['totalScore'] as num?)?.toInt() ?? 0,
               questions: _parseQuestions(data['questions']),
+              locked: data['locked'] == true,
             );
           })
           .toList(growable: false);
@@ -333,6 +334,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         randomizeQuestions: data['randomizeQuestions'] == true,
         totalScore: (data['totalScore'] as num?)?.toInt() ?? 0,
         questions: _parseQuestions(data['questions']),
+        locked: data['locked'] == true,
       );
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تحميل الاختبار.');
@@ -458,7 +460,8 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       }
       final int? score = isPractice ? earnedPoints : null;
 
-      final reference = await _firestore.collection('submissions').add({
+      final submissions = _firestore.collection('submissions');
+      final data = <String, dynamic>{
         'quizId': quiz.id,
         'lectureId': quiz.lectureId,
         'studentId': studentId,
@@ -467,15 +470,51 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         'totalScore': quiz.totalScore,
         'score': ?score,
         'submittedAt': FieldValue.serverTimestamp(),
-      });
+      };
+
+      // An exam or a homework is handed in once. Its id carries the student and
+      // the quiz, and the rules refuse any other shape and a second document at
+      // that id. A practice quiz is marked on the device and may be retaken, so
+      // it keeps a random id.
+      //
+      // The hand-in and the lock travel together: the rules accept an exam or
+      // homework submission only in the same batch that locks its assessment,
+      // which is what makes the questions final for everyone who answered them.
+      final reference = isPractice
+          ? submissions.doc()
+          : submissions.doc('${studentId}_${quiz.id}');
+      final batch = _firestore.batch();
+      batch.set(reference, data);
+      if (!isPractice && !quiz.locked) {
+        batch.update(_firestore.collection('quizzes').doc(quiz.id), {
+          'locked': true,
+        });
+      }
+      await batch.commit();
       return QuizSubmissionResult(
         submissionId: reference.id,
         totalScore: quiz.totalScore,
         score: score,
       );
     } on FirebaseException catch (error) {
-      throw AppFailure(error.message ?? 'تعذر تسليم الاختبار.');
+      throw AppFailure(_submissionErrorMessage(error));
     }
+  }
+
+  /// A refused hand-in is the one case a student must understand: either the
+  /// time ran out or the assessment was already handed in. The raw message for
+  /// a rules refusal is "Missing or insufficient permissions", which says
+  /// nothing to a student.
+  String _submissionErrorMessage(FirebaseException error) {
+    if (error.code == 'permission-denied') {
+      // The rules refuse a hand-in for several different reasons and the
+      // refusal itself says none of them. The screen knows whether the clock
+      // ran out, so it words the message; here it gets one that promises
+      // nothing it cannot back up.
+      return 'تعذر قبول التسليم. تحقق من اتصالك وحاول مرة أخرى، '
+          'ولو تكرر كلّم مدرسك.';
+    }
+    return error.message ?? 'تعذر تسليم الاختبار.';
   }
 
   @override

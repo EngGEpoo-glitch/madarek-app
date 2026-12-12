@@ -40,6 +40,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/packages/$(packageId);
     }
 
+    function examStartPath(studentId, quizId) {
+      return /databases/$(database)/documents/students/$(studentId)/examStarts/$(quizId);
+    }
+
     function progressPath(studentId, lectureId) {
       return /databases/$(database)/documents/students/$(studentId)/progress/$(lectureId);
     }
@@ -119,10 +123,20 @@ service cloud.firestore {
         && (
           (!('sequence' in resource.data) && !('sequence' in request.resource.data))
           ||
+          // A lecture with a sequence but no previousLectureId is the first of
+          // its chain; reading the field without a default used to deny every
+          // update on it, which made even a title typo permanent.
           (request.resource.data.sequence == resource.data.sequence
-            && request.resource.data.previousLectureId == resource.data.previousLectureId)
+            && request.resource.data.get('previousLectureId', null)
+                 == resource.data.get('previousLectureId', null))
         )
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['videoUrl', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['videoUrl', 'updatedAt', 'title'])
+        // A typo in a lecture's title used to be permanent: the only way out was
+        // deleting the lecture and losing its quizzes, files and progress.
+        && request.resource.data.get('title', '') is string
+        && request.resource.data.get('title', '').size() > 0
+        && request.resource.data.get('title', '').size() <= 200
         && request.resource.data.videoUrl is string
         && (request.resource.data.videoUrl == '' || request.resource.data.videoUrl.matches('https://.*'))
         && request.resource.data.updatedAt == request.time;
@@ -208,7 +222,10 @@ service cloud.firestore {
         && request.resource.data.packageId == resource.data.packageId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isUsed', 'studentId', 'usedAt'])
         && request.resource.data.diff(resource.data).affectedKeys().hasAll(['isUsed', 'studentId', 'usedAt'])
-        && student.activationCode == codeId;
+        && student.activationCode == codeId
+        // The student the code is spent on must be the caller's own record, so
+        // nobody can burn a code against somebody else's account.
+        && student.authUid == request.auth.uid;
     }
 
     // Read-only check used by the registration screen before an account exists.
@@ -226,7 +243,8 @@ service cloud.firestore {
     // Student registration and progress
     // ------------------------------------------------------------------
     // A brand-new account may create its own students document, but only while
-    // redeeming an unused activation code for that code's teacher and grade.
+    // redeeming an unused activation code for that code's teacher and grade,
+    // and only in the same transaction that marks that code as used.
     function validStudentRegistration(studentId) {
       let data = request.resource.data;
       let code = get(codePath(data.activationCode)).data;
@@ -260,7 +278,12 @@ service cloud.firestore {
         && code.isUsed == false
         && code.expiresAt is timestamp
         && code.expiresAt > request.time
-        && data.grade in code.allowedGrades;
+        && data.grade in code.allowedGrades
+        // The code must be spent in this same write, on this same student.
+        // Without this, a modified client could create the student and leave
+        // the code unused, then register again with it as often as it liked.
+        && getAfter(codePath(data.activationCode)).data.isUsed == true
+        && getAfter(codePath(data.activationCode)).data.studentId == studentId;
     }
 
     function validProgressData(studentId, lectureId) {
@@ -282,6 +305,21 @@ service cloud.firestore {
         && data.completed is bool
         && data.completed == (data.watchedPercent >= 0.8)
         && data.updatedAt == request.time;
+    }
+
+    // Watching is measured by the clock, not by the number the phone sends. A
+    // write may only claim as much watched time as has actually passed since the
+    // previous one, so setting the bar to 100% in a single write no longer
+    // unlocks the next lecture. The slack covers a slow network and a seek.
+    function progressSlackSeconds() {
+      return 20;
+    }
+
+    function progressMatchesClock(previous, next) {
+      return next.watchedPercent * next.durationSeconds
+               - previous.watchedPercent * next.durationSeconds
+             <= (request.time.toMillis() - previous.updatedAt.toMillis()) / 1000
+                + progressSlackSeconds();
     }
 
     function studentCanWriteProgress(studentId, lectureId) {
@@ -366,6 +404,48 @@ service cloud.firestore {
         && data.exitedAt == request.time;
     }
 
+    // Opening an assessment is recorded once, by the student's own device, with
+    // the server's clock. The id is the quiz id, and the block below is
+    // create-only, so the start time can never be moved later. The hand-in rule
+    // measures the time limit from this document, not from the phone's timer.
+    function validExamStart(studentId, quizId) {
+      let data = request.resource.data;
+      return studentCanAwardXp(studentId)
+        && data.keys().hasAll(['quizId', 'teacherId', 'startedAt'])
+        && data.keys().hasOnly(['quizId', 'teacherId', 'startedAt'])
+        && data.quizId == quizId
+        && exists(quizPath(quizId))
+        && studentCanReadLectureData(get(quizPath(quizId)).data)
+        && data.teacherId == get(quizPath(quizId)).data.teacherId
+        && data.startedAt == request.time;
+    }
+
+    // Minutes allowed past the time limit before a hand-in is refused. It covers
+    // the automatic hand-in at zero and a slow connection.
+    function handInGraceMinutes() {
+      return 2;
+    }
+
+    // The record a reset must carry: written in the same batch, for this quiz,
+    // by whoever is granting it, stamped with the same server time. A permission
+    // without its record is refused, and so is a record without a permission.
+    function resetLogWritten(studentId, quizId, logId) {
+      let log = getAfter(
+        /databases/$(database)/documents/students/$(studentId)/examResets/$(logId)
+      ).data;
+      return logId is string
+        && logId.size() > 0
+        && log.quizId == quizId
+        && log.resetBy == request.auth.uid
+        && log.resetAt == request.time;
+    }
+
+    function handedInOnTime(studentId, quizId, quiz) {
+      return exists(examStartPath(studentId, quizId))
+        && request.time <= get(examStartPath(studentId, quizId)).data.startedAt
+             + duration.value(quiz.timeLimitMinutes + handInGraceMinutes(), 'm');
+    }
+
     function studentCanAwardXp(studentId) {
       return isStudent()
         && authenticatedStudentId() == studentId
@@ -418,7 +498,24 @@ service cloud.firestore {
         && request.resource.data.grade == resource.data.grade
         && request.resource.data.questions is list
         && request.resource.data.questions.size() > 0
-        && request.resource.data.questions.size() <= 100;
+        && request.resource.data.questions.size() <= 100
+        // Once the first student hands in, the assessment they answered is the
+        // one that gets graded. Rewriting it afterwards re-bases grades that
+        // were already earned.
+        // The lock belongs to the first hand-in: a teacher cannot lift it to
+        // reopen an assessment whose grades are already in.
+        && (
+          !('locked' in request.resource.data)
+          || request.resource.data.locked == resource.data.locked
+        )
+        && (
+          resource.data.get('locked', false) != true
+          || (
+            request.resource.data.questions == resource.data.questions
+            && request.resource.data.totalScore == resource.data.totalScore
+            && request.resource.data.type == resource.data.type
+          )
+        );
     }
 
     function teacherOwnsQuiz(quizId) {
@@ -449,7 +546,7 @@ service cloud.firestore {
     //  - "exam" and "homework" keep their answer key in the teacher-only
     //    answerKey subcollection, are handed in without a score, and are graded
     //    by the owning teacher.
-    function validSubmission() {
+    function validSubmission(submissionId) {
       let data = request.resource.data;
       let quiz = get(quizPath(data.quizId)).data;
       let student = get(studentPath(data.studentId)).data;
@@ -469,6 +566,22 @@ service cloud.firestore {
         && data.answers is map
         && data.answers.keys().size() <= 200
         && data.submittedAt == request.time
+        // An exam or a homework is handed in once, inside its own time limit.
+        // The id carries the student and the quiz, so a second hand-in lands on
+        // a document that already exists and the block below refuses it, and a
+        // modified client cannot pick a fresh id. The start must be on record:
+        // it is the only clock the server can trust.
+        && (
+          quiz.type == 'quiz'
+          || (
+            submissionId == data.studentId + '_' + data.quizId
+            && exists(examStartPath(data.studentId, data.quizId))
+            && (
+              quiz.timeLimitMinutes == 0
+              || handedInOnTime(data.studentId, data.quizId, quiz)
+            )
+          )
+        )
         && (
           (
             quiz.type == 'quiz'
@@ -486,6 +599,11 @@ service cloud.firestore {
               'quizId', 'lectureId', 'studentId', 'teacherId',
               'answers', 'totalScore', 'submittedAt'
             ])
+            // Locking the assessment is what makes its questions final, and the
+            // lock is written by the same batch that hands the work in: one
+            // write proves both. A hand-in without the lock, or a lock without
+            // a hand-in, is refused.
+            && getAfter(quizPath(data.quizId)).data.get('locked', false) == true
           )
         );
     }
@@ -578,11 +696,17 @@ service cloud.firestore {
           || (isStudent() && authenticatedStudentId() == studentId
               && get(studentPath(studentId)).data.authUid == request.auth.uid);
         allow create: if studentCanWriteProgress(studentId, lectureId)
-          && validProgressData(studentId, lectureId);
+          && validProgressData(studentId, lectureId)
+          && request.resource.data.watchedPercent * request.resource.data.durationSeconds
+               <= progressSlackSeconds();
         allow update: if studentCanWriteProgress(studentId, lectureId)
           && validProgressData(studentId, lectureId)
           && request.resource.data.watchedPercent >= resource.data.watchedPercent
-          && (resource.data.completed != true || request.resource.data.completed == true);
+          && (resource.data.completed != true || request.resource.data.completed == true)
+          && (
+            request.resource.data.watchedPercent == resource.data.watchedPercent
+            || progressMatchesClock(resource.data, request.resource.data)
+          );
         allow delete: if isAdmin();
       }
 
@@ -615,6 +739,74 @@ service cloud.firestore {
         allow create: if validExamExit(studentId, exitId);
         allow update, delete: if false;
       }
+
+      // The moment an assessment was opened. Written once by the student's
+      // device with the server time; never rewritten or deleted.
+      match /examStarts/{quizId} {
+        allow read: if isAdmin()
+          || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
+          || (isStudent() && authenticatedStudentId() == studentId);
+        allow create: if validExamStart(studentId, quizId);
+        // Clearing a start is the administrator's way out of one recorded by
+        // mistake, or on a phone that died mid-exam. Deleting is not editing:
+        // no recorded time is rewritten, the record goes.
+        allow delete: if isAdmin();
+        // One more attempt is the teacher's decision, not the student's. The
+        // teacher sets resetAllowed, and the student's next start consumes it in
+        // the same write: the flag goes back to false, so one permission buys
+        // exactly one fresh window and never a loop.
+        allow update: if (
+            isAdmin()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['startedAt', 'resetLogId'])
+            && request.resource.data.startedAt == request.time
+            && resetLogWritten(studentId, quizId, request.resource.data.resetLogId)
+          )
+          || (
+            isTeacher()
+            && get(studentPath(studentId)).data.teacherId == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['resetAllowed', 'resetLogId'])
+            && request.resource.data.resetAllowed == true
+            // A permission to retry an assessment that was already handed in is
+            // a trap: the second hand-in would be refused, so the student would
+            // work for nothing.
+            && !exists(submissionPath(studentId + '_' + quizId))
+            && resetLogWritten(studentId, quizId, request.resource.data.resetLogId)
+          )
+          || (
+            studentCanAwardXp(studentId)
+            && resource.data.resetAllowed == true
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['startedAt', 'resetAllowed'])
+            && request.resource.data.startedAt == request.time
+            && request.resource.data.resetAllowed == false
+          );
+      }
+
+      // Every permission to try again, who gave it and when, so the teacher sees
+      // more than one attempt while grading. Written by the teacher only, and
+      // never rewritten or deleted.
+      match /examResets/{resetId} {
+        allow read: if isAdmin()
+          || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
+          || (isStudent() && authenticatedStudentId() == studentId);
+        allow create: if isAdmin()
+          || (
+            isTeacher()
+            && get(studentPath(studentId)).data.teacherId == request.auth.uid
+          && request.resource.data.keys().hasOnly(['quizId', 'teacherId', 'resetBy', 'resetAt'])
+          && request.resource.data.resetBy == request.auth.uid
+          && request.resource.data.quizId is string
+          && request.resource.data.quizId.size() > 0
+          && resetId.size() > 0
+          && request.resource.data.teacherId
+               == get(studentPath(studentId)).data.teacherId
+          && request.resource.data.resetAt == request.time
+          );
+        allow update, delete: if false;
+      }
+
     }
 
     match /lectures/{lectureId} {
@@ -623,7 +815,11 @@ service cloud.firestore {
         || studentCanReadLecture();
       allow create: if isAdmin() || teacherCanCreateLecture();
       allow update: if isAdmin() || teacherCanUpdateLecture();
-      allow delete: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
+      // Removing a lecture takes its quizzes, its files and its questions with
+      // it, and nothing in the app ever needed to do that. A teacher can still
+      // fix or replace what is in it; the platform admin is the one who removes
+      // it.
+      allow delete: if isAdmin();
 
       match /files/{fileId} {
         allow read: if canReadLectureFile(lectureId);
@@ -652,8 +848,27 @@ service cloud.firestore {
         || (isTeacher() && resource.data.teacherId == request.auth.uid)
         || studentCanReadLectureData(resource.data);
       allow create: if isAdmin() || teacherCanCreateQuiz();
-      allow update: if isAdmin() || teacherCanUpdateQuiz();
-      allow delete: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
+      allow update: if isAdmin()
+        || teacherCanUpdateQuiz()
+        // The lock is written by the student handing the assessment in, in the
+        // same batch. It may only be set, never cleared, and only alongside a
+        // submission from this same student for this same quiz.
+        || (
+          isStudent()
+          && studentCanReadLectureData(resource.data)
+          // Setting the lock again is allowed and changes nothing: the second
+          // student to hand in the same assessment writes the same true, and
+          // refusing that would refuse their hand-in. Clearing it never is.
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['locked'])
+          && request.resource.data.get('locked', false) == true
+          && getAfter(
+               /databases/$(database)/documents/submissions/$(authenticatedStudentId() + '_' + quizId)
+             ).data.quizId == quizId
+        );
+      // Same as a lecture: a quiz that students answered is not deleted by the
+      // teacher who wrote it. It is locked after the first hand-in, and the
+      // admin removes it.
+      allow delete: if isAdmin();
 
       match /answerKey/{questionId} {
         allow read: if isAdmin() || teacherOwnsQuiz(quizId);
@@ -698,7 +913,7 @@ service cloud.firestore {
       allow read: if isAdmin()
         || (isTeacher() && resource.data.teacherId == request.auth.uid)
         || (isStudent() && resource.data.studentId == authenticatedStudentId());
-      allow create: if validSubmission();
+      allow create: if validSubmission(submissionId);
       allow update: if isAdmin() || teacherCanGradeSubmission();
       allow delete: if isAdmin();
     }
