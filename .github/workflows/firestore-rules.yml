@@ -46,5 +46,5 @@ jobs:
       # to the emulator that `emulators:exec` starts and stops around them.
       - name: Run every rules test on the emulator
         run: |
-          firebase emulators:exec --only firestore --project madarek-rules-test \
+          npx firebase emulators:exec --only firestore --project madarek-rules-test \
             'for file in *.test.mjs; do echo "::group::$file"; node "$file" || exit 1; echo "::endgroup::"; done'
