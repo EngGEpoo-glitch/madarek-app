@@ -239,6 +239,15 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
           .read(examStartRepositoryProvider)
           .startOrResume(quizId: quiz.id, teacherId: quiz.teacherId);
       if (!mounted) return;
+      if (start.startedAt == null) {
+        // No recorded start means the hand-in would be refused later, so the
+        // assessment does not open on a clock the server knows nothing about.
+        setState(() {
+          _starting = false;
+          _startFailed = true;
+        });
+        return;
+      }
       final remaining = start.remainingSeconds(
         timeLimitMinutes: quiz.timeLimitMinutes,
         now: DateTime.now(),
@@ -345,9 +354,20 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
       );
     } on AppFailure catch (failure) {
       if (mounted) {
+        // The rules refuse a hand-in for several reasons and say none of them.
+        // The clock is the one this screen can answer for, so it names it.
+        final outOfTime = (_remainingSeconds ?? 1) <= 0;
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(failure.message)));
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                outOfTime
+                    ? 'انتهى وقت الاختبار قبل أن يصل تسليمك.'
+                    : failure.message,
+              ),
+            ),
+          );
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
