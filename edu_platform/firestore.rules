@@ -212,7 +212,10 @@ service cloud.firestore {
         && request.resource.data.packageId == resource.data.packageId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isUsed', 'studentId', 'usedAt'])
         && request.resource.data.diff(resource.data).affectedKeys().hasAll(['isUsed', 'studentId', 'usedAt'])
-        && student.activationCode == codeId;
+        && student.activationCode == codeId
+        // The student the code is spent on must be the caller's own record, so
+        // nobody can burn a code against somebody else's account.
+        && student.authUid == request.auth.uid;
     }
 
     // Read-only check used by the registration screen before an account exists.
@@ -230,7 +233,8 @@ service cloud.firestore {
     // Student registration and progress
     // ------------------------------------------------------------------
     // A brand-new account may create its own students document, but only while
-    // redeeming an unused activation code for that code's teacher and grade.
+    // redeeming an unused activation code for that code's teacher and grade,
+    // and only in the same transaction that marks that code as used.
     function validStudentRegistration(studentId) {
       let data = request.resource.data;
       let code = get(codePath(data.activationCode)).data;
@@ -264,7 +268,12 @@ service cloud.firestore {
         && code.isUsed == false
         && code.expiresAt is timestamp
         && code.expiresAt > request.time
-        && data.grade in code.allowedGrades;
+        && data.grade in code.allowedGrades
+        // The code must be spent in this same write, on this same student.
+        // Without this, a modified client could create the student and leave
+        // the code unused, then register again with it as often as it liked.
+        && getAfter(codePath(data.activationCode)).data.isUsed == true
+        && getAfter(codePath(data.activationCode)).data.studentId == studentId;
     }
 
     function validProgressData(studentId, lectureId) {
