@@ -153,7 +153,12 @@ await check(
       teacherId: TEACHER,
       startedAt: serverTimestamp(),
     });
-    return setDoc(doc(db, 'submissions', `sid-1_${EXAM}`), submission(db, 'sid-1', EXAM));
+    // The hand-in and the lock are one batch: the assessment's questions are
+    // final from the moment the first student hands it in.
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'submissions', `sid-1_${EXAM}`), submission(db, 'sid-1', EXAM));
+    batch.update(doc(db, 'quizzes', EXAM), { locked: true });
+    return batch.commit();
   },
   true,
 );

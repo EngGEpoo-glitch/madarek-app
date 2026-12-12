@@ -856,7 +856,9 @@ service cloud.firestore {
         || (
           isStudent()
           && studentCanReadLectureData(resource.data)
-          && resource.data.get('locked', false) != true
+          // Setting the lock again is allowed and changes nothing: the second
+          // student to hand in the same assessment writes the same true, and
+          // refusing that would refuse their hand-in. Clearing it never is.
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['locked'])
           && request.resource.data.get('locked', false) == true
           && getAfter(

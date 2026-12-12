@@ -10,6 +10,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   doc,
+  getDoc,
   setDoc,
   updateDoc,
   serverTimestamp,
@@ -23,7 +24,9 @@ const testEnv = await initializeTestEnvironment({
 
 const TEACHER = 'teacher-uid';
 const STUDENT = 'student-uid';
+const STUDENT2 = 'student-uid-2';
 const SID = 'sid-1';
+const SID2 = 'sid-2';
 const LECTURE = 'lecture-1';
 const EXAM = 'quiz-exam';
 const OTHER = 'quiz-other';
@@ -48,6 +51,12 @@ await testEnv.withSecurityRulesDisabled(async (ctx) => {
   await setDoc(doc(db, 'users', TEACHER), { role: 'teacher' });
   await setDoc(doc(db, 'teachers', TEACHER), { name: 'مدرس', allowedGrades: [3], status: 'active' });
   await setDoc(doc(db, 'users', STUDENT), { role: 'student', studentId: SID });
+  await setDoc(doc(db, 'users', STUDENT2), { role: 'student', studentId: SID2 });
+  await setDoc(doc(db, 'students', SID2), {
+    studentId: SID2, authUid: STUDENT2, name: 'طالب ٢', teacherId: TEACHER,
+    grade: 3, parentPhone: '0100000001', status: 'active',
+    activationCode: 'CODE5678', totalScore: 0,
+  });
   await setDoc(doc(db, 'students', SID), {
     studentId: SID, authUid: STUDENT, name: 'طالب', teacherId: TEACHER,
     grade: 3, parentPhone: '0100000000', status: 'active',
@@ -62,21 +71,24 @@ await testEnv.withSecurityRulesDisabled(async (ctx) => {
   // makes the hand-in legitimate, so both assessments are open here and every
   // case below fails or passes on the lock alone.
   for (const quizId of [EXAM, OTHER]) {
-    await setDoc(doc(db, 'students', SID, 'examStarts', quizId), {
-      quizId,
-      teacherId: TEACHER,
-      startedAt: serverTimestamp(),
-    });
+    for (const studentId of [SID, SID2]) {
+      await setDoc(doc(db, 'students', studentId, 'examStarts', quizId), {
+        quizId,
+        teacherId: TEACHER,
+        startedAt: serverTimestamp(),
+      });
+    }
   }
 });
 
 const studentDb = testEnv.authenticatedContext(STUDENT).firestore();
+const secondDb = testEnv.authenticatedContext(STUDENT2).firestore();
 const teacherDb = testEnv.authenticatedContext(TEACHER).firestore();
 
-const submission = (quizId) => ({
+const submission = (quizId, studentId = SID) => ({
   quizId,
   lectureId: LECTURE,
-  studentId: SID,
+  studentId,
   teacherId: TEACHER,
   answers: { q1: 'أ' },
   totalScore: 10,
@@ -110,6 +122,28 @@ await check(
     batch.set(doc(studentDb, 'submissions', `${SID}_${EXAM}`), submission(EXAM));
     batch.update(doc(studentDb, 'quizzes', EXAM), { locked: true });
     return batch.commit();
+  },
+  true,
+);
+
+await check(
+  'app flow: a second student hands the same assessment in',
+  () => {
+    const batch = writeBatch(secondDb);
+    batch.set(doc(secondDb, 'submissions', `${SID2}_${EXAM}`), submission(EXAM, SID2));
+    batch.update(doc(secondDb, 'quizzes', EXAM), { locked: true });
+    return batch.commit();
+  },
+  true,
+);
+
+await check(
+  'the assessment stays locked after the second hand-in',
+  async () => {
+    const snapshot = await getDoc(doc(secondDb, 'quizzes', EXAM));
+    if (snapshot.data()?.locked != true) {
+      throw new Error('the assessment is not locked after two hand-ins');
+    }
   },
   true,
 );
