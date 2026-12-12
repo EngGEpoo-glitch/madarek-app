@@ -532,6 +532,19 @@ await check(
   false,
 );
 await check(
+  'student opens a later lecture without finishing the one before it',
+  setDoc(doc(student, 'students', SID1, 'progress', LECTURE4), {
+    studentId: SID1,
+    lectureId: LECTURE4,
+    watchedPercent: 0.1,
+    lastPositionSeconds: 30,
+    durationSeconds: 600,
+    completed: false,
+    updatedAt: serverTimestamp(),
+  }),
+  true,
+);
+await check(
   'student writes progress for the first lecture',
   setDoc(doc(student, 'students', SID1, 'progress', LECTURE), {
     studentId: SID1,
