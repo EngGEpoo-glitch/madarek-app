@@ -2,9 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 /// The contact address the policy points at.
 ///
-/// TODO(owner): replace this with the real address before release. It is left
-/// visible as a bracketed placeholder on purpose, so it cannot ship unnoticed.
-const privacyContactEmail = '[البريد الإلكتروني للتواصل]';
+const privacyContactEmail = 'engyousefmohammed1@gmail.com';
 
 /// The privacy policy, inside the app.
 ///
