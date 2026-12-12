@@ -14,5 +14,5 @@ GitHub Pages on this repository, the URLs become
 `.../privacy-policy/`, and the app's deletion screen already points at the
 first one through `AppLinks.deleteAccountWebUrl`.
 
-Both pages contain `[contact email]`, which is a placeholder until the owner
-supplies the address.
+Both pages carry the contact address the owner chose,
+engyousefmohammed1@gmail.com.
