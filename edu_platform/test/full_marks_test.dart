@@ -24,6 +24,7 @@ class _ScoringContentRepository extends MockLectureContentRepository {
   Future<QuizSubmissionResult> submitQuiz({
     required String quizId,
     required Map<String, String> answers,
+    String? attemptId,
   }) async => QuizSubmissionResult(
     submissionId: 'submission-001',
     totalScore: totalScore,

@@ -429,6 +429,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
   Future<QuizSubmissionResult> submitQuiz({
     required String quizId,
     required Map<String, String> answers,
+    String? attemptId,
   }) async {
     final user = _auth.currentUser;
     if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
@@ -475,34 +476,17 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       // An exam or a homework is handed in once. Its id carries the student and
       // the quiz, and the rules refuse any other shape and a second document at
       // that id. A practice quiz is marked on the device and may be retaken, so
-      // it keeps a random id.
-      //
-      // The hand-in and the lock travel together: the rules accept an exam or
-      // homework submission only in the same batch that locks its assessment,
-      // which is what makes the questions final for everyone who answered them.
+      // it carries the attempt's own id, which is the same on every retry of
+      // that attempt.
       final reference = isPractice
-          ? submissions.doc()
+          ? submissions.doc(attemptId)
           : submissions.doc('${studentId}_${quiz.id}');
-      final batch = _firestore.batch();
-      batch.set(reference, data);
-      final locksWithTheHandIn = !isPractice && !quiz.locked;
-      if (locksWithTheHandIn) {
-        batch.update(_firestore.collection('quizzes').doc(quiz.id), {
-          'locked': true,
-        });
-      }
-      try {
-        await batch.commit();
-      } on FirebaseException catch (error) {
-        // A ruleset that does not know the lock yet refuses the student the
-        // right to write it, and refuses the whole batch with it: the hand-in
-        // would fail on a phone that is newer than the rules. The answers are
-        // the student's work, so the hand-in is retried on its own. Nothing was
-        // written by the failed batch, and the lock is written by whoever hands
-        // in next once the rules know it.
-        if (!locksWithTheHandIn || error.code != 'permission-denied') rethrow;
-        await reference.set(data);
-      }
+      final handedIn = await _handIn(
+        reference: reference,
+        data: data,
+        lockQuizId: (!isPractice && !quiz.locked) ? quiz.id : null,
+      );
+      if (!handedIn) throw const AppFailure('تعذر تسليم الاختبار.');
       return QuizSubmissionResult(
         submissionId: reference.id,
         totalScore: quiz.totalScore,
@@ -527,6 +511,48 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
           'ولو تكرر كلّم مدرسك.';
     }
     return error.message ?? 'تعذر تسليم الاختبار.';
+  }
+
+  /// Writes the hand-in and answers whether the assessment is handed in.
+  ///
+  /// A lost acknowledgement is indistinguishable from a lost write: the phone
+  /// may have written the submission and never seen the reply. The document id
+  /// is the same on every attempt, so a retry cannot create a second hand-in,
+  /// and a refused write is checked against the server before it is reported as
+  /// a failure. True means the submission is there.
+  ///
+  /// The hand-in and the lock travel together: the rules accept an exam or
+  /// homework submission only in the same batch that locks its assessment. A
+  /// ruleset that does not know the lock yet refuses the student the right to
+  /// write it and refuses the whole batch with it, so the hand-in is retried on
+  /// its own before it is given up on.
+  Future<bool> _handIn({
+    required DocumentReference<Map<String, dynamic>> reference,
+    required Map<String, dynamic> data,
+    required String? lockQuizId,
+  }) async {
+    final batch = _firestore.batch();
+    batch.set(reference, data);
+    if (lockQuizId != null) {
+      batch.update(_firestore.collection('quizzes').doc(lockQuizId), {
+        'locked': true,
+      });
+    }
+    try {
+      await batch.commit();
+      return true;
+    } on FirebaseException catch (error) {
+      if (lockQuizId != null && error.code == 'permission-denied') {
+        try {
+          await reference.set(data);
+          return true;
+        } on FirebaseException {
+          // Fall through: the write may still have landed earlier.
+        }
+      }
+    }
+    final existing = await reference.get();
+    return existing.exists;
   }
 
   @override

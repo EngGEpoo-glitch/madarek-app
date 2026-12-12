@@ -27,6 +27,11 @@ class TakeQuizPage extends ConsumerStatefulWidget {
 
 class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
   final _answers = <String, String>{};
+
+  /// The id of this attempt. It is generated once, when the screen opens, and
+  /// sent with every hand-in of this attempt: a retry after a lost reply
+  /// rewrites the same document instead of handing the work in twice.
+  late final String _attemptId = DateTime.now().microsecondsSinceEpoch.toString();
   final _shortAnswers = <String, TextEditingController>{};
   Timer? _timer;
   int? _remainingSeconds;
@@ -315,7 +320,11 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
     try {
       final result = await ref
           .read(lectureContentRepositoryProvider)
-          .submitQuiz(quizId: quiz.id, answers: Map.of(_answers));
+          .submitQuiz(
+            quizId: quiz.id,
+            answers: Map.of(_answers),
+            attemptId: _attemptId,
+          );
       final awardedPoints = await _awardQuizXp(quiz, result.submissionId);
       if (!mounted) return;
       setState(() => _submitted = true);

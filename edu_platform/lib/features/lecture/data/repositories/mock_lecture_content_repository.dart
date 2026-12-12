@@ -99,6 +99,7 @@ class MockLectureContentRepository implements LectureContentRepository {
   Future<QuizSubmissionResult> submitQuiz({
     required String quizId,
     required Map<String, String> answers,
+    String? attemptId,
   }) async => const QuizSubmissionResult(
     submissionId: 'mock-submission',
     totalScore: 2,
