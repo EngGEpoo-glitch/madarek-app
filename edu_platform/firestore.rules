@@ -123,10 +123,20 @@ service cloud.firestore {
         && (
           (!('sequence' in resource.data) && !('sequence' in request.resource.data))
           ||
+          // A lecture with a sequence but no previousLectureId is the first of
+          // its chain; reading the field without a default used to deny every
+          // update on it, which made even a title typo permanent.
           (request.resource.data.sequence == resource.data.sequence
-            && request.resource.data.previousLectureId == resource.data.previousLectureId)
+            && request.resource.data.get('previousLectureId', null)
+                 == resource.data.get('previousLectureId', null))
         )
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['videoUrl', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['videoUrl', 'updatedAt', 'title'])
+        // A typo in a lecture's title used to be permanent: the only way out was
+        // deleting the lecture and losing its quizzes, files and progress.
+        && request.resource.data.get('title', '') is string
+        && request.resource.data.get('title', '').size() > 0
+        && request.resource.data.get('title', '').size() <= 200
         && request.resource.data.videoUrl is string
         && (request.resource.data.videoUrl == '' || request.resource.data.videoUrl.matches('https://.*'))
         && request.resource.data.updatedAt == request.time;
@@ -805,7 +815,11 @@ service cloud.firestore {
         || studentCanReadLecture();
       allow create: if isAdmin() || teacherCanCreateLecture();
       allow update: if isAdmin() || teacherCanUpdateLecture();
-      allow delete: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
+      // Removing a lecture takes its quizzes, its files and its questions with
+      // it, and nothing in the app ever needed to do that. A teacher can still
+      // fix or replace what is in it; the platform admin is the one who removes
+      // it.
+      allow delete: if isAdmin();
 
       match /files/{fileId} {
         allow read: if canReadLectureFile(lectureId);
@@ -849,7 +863,10 @@ service cloud.firestore {
                /databases/$(database)/documents/submissions/$(authenticatedStudentId() + '_' + quizId)
              ).data.quizId == quizId
         );
-      allow delete: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
+      // Same as a lecture: a quiz that students answered is not deleted by the
+      // teacher who wrote it. It is locked after the first hand-in, and the
+      // admin removes it.
+      allow delete: if isAdmin();
 
       match /answerKey/{questionId} {
         allow read: if isAdmin() || teacherOwnsQuiz(quizId);
