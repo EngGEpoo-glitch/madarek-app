@@ -123,10 +123,20 @@ service cloud.firestore {
         && (
           (!('sequence' in resource.data) && !('sequence' in request.resource.data))
           ||
+          // A lecture with a sequence but no previousLectureId is the first of
+          // its chain; reading the field without a default used to deny every
+          // update on it, which made even a title typo permanent.
           (request.resource.data.sequence == resource.data.sequence
-            && request.resource.data.previousLectureId == resource.data.previousLectureId)
+            && request.resource.data.get('previousLectureId', null)
+                 == resource.data.get('previousLectureId', null))
         )
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['videoUrl', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['videoUrl', 'updatedAt', 'title'])
+        // A typo in a lecture's title used to be permanent: the only way out was
+        // deleting the lecture and losing its quizzes, files and progress.
+        && request.resource.data.get('title', '') is string
+        && request.resource.data.get('title', '').size() > 0
+        && request.resource.data.get('title', '').size() <= 200
         && request.resource.data.videoUrl is string
         && (request.resource.data.videoUrl == '' || request.resource.data.videoUrl.matches('https://.*'))
         && request.resource.data.updatedAt == request.time;
@@ -295,6 +305,21 @@ service cloud.firestore {
         && data.completed is bool
         && data.completed == (data.watchedPercent >= 0.8)
         && data.updatedAt == request.time;
+    }
+
+    // Watching is measured by the clock, not by the number the phone sends. A
+    // write may only claim as much watched time as has actually passed since the
+    // previous one, so setting the bar to 100% in a single write no longer
+    // unlocks the next lecture. The slack covers a slow network and a seek.
+    function progressSlackSeconds() {
+      return 20;
+    }
+
+    function progressMatchesClock(previous, next) {
+      return next.watchedPercent * next.durationSeconds
+               - previous.watchedPercent * next.durationSeconds
+             <= (request.time.toMillis() - previous.updatedAt.toMillis()) / 1000
+                + progressSlackSeconds();
     }
 
     function studentCanWriteProgress(studentId, lectureId) {
@@ -473,7 +498,24 @@ service cloud.firestore {
         && request.resource.data.grade == resource.data.grade
         && request.resource.data.questions is list
         && request.resource.data.questions.size() > 0
-        && request.resource.data.questions.size() <= 100;
+        && request.resource.data.questions.size() <= 100
+        // Once the first student hands in, the assessment they answered is the
+        // one that gets graded. Rewriting it afterwards re-bases grades that
+        // were already earned.
+        // The lock belongs to the first hand-in: a teacher cannot lift it to
+        // reopen an assessment whose grades are already in.
+        && (
+          !('locked' in request.resource.data)
+          || request.resource.data.locked == resource.data.locked
+        )
+        && (
+          resource.data.get('locked', false) != true
+          || (
+            request.resource.data.questions == resource.data.questions
+            && request.resource.data.totalScore == resource.data.totalScore
+            && request.resource.data.type == resource.data.type
+          )
+        );
     }
 
     function teacherOwnsQuiz(quizId) {
@@ -557,6 +599,11 @@ service cloud.firestore {
               'quizId', 'lectureId', 'studentId', 'teacherId',
               'answers', 'totalScore', 'submittedAt'
             ])
+            // Locking the assessment is what makes its questions final, and the
+            // lock is written by the same batch that hands the work in: one
+            // write proves both. A hand-in without the lock, or a lock without
+            // a hand-in, is refused.
+            && getAfter(quizPath(data.quizId)).data.get('locked', false) == true
           )
         );
     }
@@ -649,11 +696,17 @@ service cloud.firestore {
           || (isStudent() && authenticatedStudentId() == studentId
               && get(studentPath(studentId)).data.authUid == request.auth.uid);
         allow create: if studentCanWriteProgress(studentId, lectureId)
-          && validProgressData(studentId, lectureId);
+          && validProgressData(studentId, lectureId)
+          && request.resource.data.watchedPercent * request.resource.data.durationSeconds
+               <= progressSlackSeconds();
         allow update: if studentCanWriteProgress(studentId, lectureId)
           && validProgressData(studentId, lectureId)
           && request.resource.data.watchedPercent >= resource.data.watchedPercent
-          && (resource.data.completed != true || request.resource.data.completed == true);
+          && (resource.data.completed != true || request.resource.data.completed == true)
+          && (
+            request.resource.data.watchedPercent == resource.data.watchedPercent
+            || progressMatchesClock(resource.data, request.resource.data)
+          );
         allow delete: if isAdmin();
       }
 
@@ -762,7 +815,11 @@ service cloud.firestore {
         || studentCanReadLecture();
       allow create: if isAdmin() || teacherCanCreateLecture();
       allow update: if isAdmin() || teacherCanUpdateLecture();
-      allow delete: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
+      // Removing a lecture takes its quizzes, its files and its questions with
+      // it, and nothing in the app ever needed to do that. A teacher can still
+      // fix or replace what is in it; the platform admin is the one who removes
+      // it.
+      allow delete: if isAdmin();
 
       match /files/{fileId} {
         allow read: if canReadLectureFile(lectureId);
@@ -791,8 +848,27 @@ service cloud.firestore {
         || (isTeacher() && resource.data.teacherId == request.auth.uid)
         || studentCanReadLectureData(resource.data);
       allow create: if isAdmin() || teacherCanCreateQuiz();
-      allow update: if isAdmin() || teacherCanUpdateQuiz();
-      allow delete: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
+      allow update: if isAdmin()
+        || teacherCanUpdateQuiz()
+        // The lock is written by the student handing the assessment in, in the
+        // same batch. It may only be set, never cleared, and only alongside a
+        // submission from this same student for this same quiz.
+        || (
+          isStudent()
+          && studentCanReadLectureData(resource.data)
+          // Setting the lock again is allowed and changes nothing: the second
+          // student to hand in the same assessment writes the same true, and
+          // refusing that would refuse their hand-in. Clearing it never is.
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['locked'])
+          && request.resource.data.get('locked', false) == true
+          && getAfter(
+               /databases/$(database)/documents/submissions/$(authenticatedStudentId() + '_' + quizId)
+             ).data.quizId == quizId
+        );
+      // Same as a lecture: a quiz that students answered is not deleted by the
+      // teacher who wrote it. It is locked after the first hand-in, and the
+      // admin removes it.
+      allow delete: if isAdmin();
 
       match /answerKey/{questionId} {
         allow read: if isAdmin() || teacherOwnsQuiz(quizId);
