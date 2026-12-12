@@ -23,15 +23,19 @@ class _DeleteAccountPageState extends ConsumerState<DeleteAccountPage> {
   static const _confirmationWord = 'حذف';
 
   final _controller = TextEditingController();
+  final _passwordController = TextEditingController();
   bool _deleting = false;
 
   @override
   void dispose() {
     _controller.dispose();
+    _passwordController.dispose();
     super.dispose();
   }
 
-  bool get _confirmed => _controller.text.trim() == _confirmationWord;
+  bool get _confirmed =>
+      _controller.text.trim() == _confirmationWord &&
+      _passwordController.text.isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +93,27 @@ class _DeleteAccountPageState extends ConsumerState<DeleteAccountPage> {
               ),
             ),
             const SizedBox(height: 16),
+            const Text(
+              'كلمة المرور',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _passwordController,
+              obscureText: true,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                hintText: 'كلمة المرور التي تدخل بها',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'نطلبها لأن الحذف لازم يتأكد إنك صاحب الحساب. مش بتتخزن ولا بتتبعت '
+              'لحد، ولو غلطت مش بيتحذف أي حاجة.',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 16),
             FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor: theme.colorScheme.error,
@@ -131,7 +156,9 @@ class _DeleteAccountPageState extends ConsumerState<DeleteAccountPage> {
 
     setState(() => _deleting = true);
     try {
-      await ref.read(accountDeletionRepositoryProvider).deleteOwnAccount();
+      await ref
+          .read(accountDeletionRepositoryProvider)
+          .deleteOwnAccount(password: _passwordController.text);
       await ref.read(authControllerProvider.notifier).logout();
       if (!mounted) return;
       context.go('/login');
