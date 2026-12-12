@@ -44,6 +44,12 @@ Widget _app(InMemoryAccountDeletionRepository deletion) {
 void main() {
   testWidgets('the button stays shut until the word is typed', (tester) async {
     final deletion = InMemoryAccountDeletionRepository();
+    // The screen is a list; on a short test viewport the button below the
+    // password field is never built, so give it the room a phone has.
+    tester.view.physicalSize = const Size(1080, 3600);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
     await tester.pumpWidget(_app(deletion));
     await tester.pumpAndSettle();
 
@@ -53,11 +59,16 @@ void main() {
 
     expect(button().onPressed, isNull);
 
-    await tester.enterText(find.byType(TextField), 'احذف');
+    await tester.enterText(find.byType(TextField).first, 'احذف');
     await tester.pump();
     expect(button().onPressed, isNull);
 
-    await tester.enterText(find.byType(TextField), 'حذف');
+    // The word alone is not enough any more: the password proves the account.
+    await tester.enterText(find.byType(TextField).first, 'حذف');
+    await tester.pump();
+    expect(button().onPressed, isNull);
+
+    await tester.enterText(find.byType(TextField).last, 'CODE1234');
     await tester.pump();
     expect(button().onPressed, isNotNull);
   });
@@ -66,10 +77,17 @@ void main() {
     tester,
   ) async {
     final deletion = InMemoryAccountDeletionRepository();
+    // The screen is a list; on a short test viewport the button below the
+    // password field is never built, so give it the room a phone has.
+    tester.view.physicalSize = const Size(1080, 3600);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
     await tester.pumpWidget(_app(deletion));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextField), 'حذف');
+    await tester.enterText(find.byType(TextField).first, 'حذف');
+    await tester.enterText(find.byType(TextField).last, 'CODE1234');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'حذف حسابي نهائيًا'));
     await tester.pumpAndSettle();
@@ -96,10 +114,17 @@ void main() {
   ) async {
     final deletion = InMemoryAccountDeletionRepository()
       ..failWith = StateError('backend down');
+    // The screen is a list; on a short test viewport the button below the
+    // password field is never built, so give it the room a phone has.
+    tester.view.physicalSize = const Size(1080, 3600);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
     await tester.pumpWidget(_app(deletion));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextField), 'حذف');
+    await tester.enterText(find.byType(TextField).first, 'حذف');
+    await tester.enterText(find.byType(TextField).last, 'CODE1234');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'حذف حسابي نهائيًا'));
     await tester.pumpAndSettle();
