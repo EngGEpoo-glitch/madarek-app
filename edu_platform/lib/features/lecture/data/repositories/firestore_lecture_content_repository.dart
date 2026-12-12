@@ -485,12 +485,24 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
           : submissions.doc('${studentId}_${quiz.id}');
       final batch = _firestore.batch();
       batch.set(reference, data);
-      if (!isPractice && !quiz.locked) {
+      final locksWithTheHandIn = !isPractice && !quiz.locked;
+      if (locksWithTheHandIn) {
         batch.update(_firestore.collection('quizzes').doc(quiz.id), {
           'locked': true,
         });
       }
-      await batch.commit();
+      try {
+        await batch.commit();
+      } on FirebaseException catch (error) {
+        // A ruleset that does not know the lock yet refuses the student the
+        // right to write it, and refuses the whole batch with it: the hand-in
+        // would fail on a phone that is newer than the rules. The answers are
+        // the student's work, so the hand-in is retried on its own. Nothing was
+        // written by the failed batch, and the lock is written by whoever hands
+        // in next once the rules know it.
+        if (!locksWithTheHandIn || error.code != 'permission-denied') rethrow;
+        await reference.set(data);
+      }
       return QuizSubmissionResult(
         submissionId: reference.id,
         totalScore: quiz.totalScore,
