@@ -301,6 +301,8 @@ service cloud.firestore {
         && data.lastPositionSeconds >= 0
         && data.durationSeconds is int
         && data.durationSeconds > 0
+        // The lecture's own length is the one the clock is measured against.
+        && data.durationSeconds == lectureDurationSeconds(lectureId, data.durationSeconds)
         && data.lastPositionSeconds <= data.durationSeconds
         && data.completed is bool
         && data.completed == (data.watchedPercent >= 0.8)
@@ -315,9 +317,24 @@ service cloud.firestore {
       return 20;
     }
 
-    function progressMatchesClock(previous, next) {
-      return next.watchedPercent * next.durationSeconds
-               - previous.watchedPercent * next.durationSeconds
+    // The length of a lecture is the lecture's, not the phone's. A client that
+    // sends a one-second duration and then claims to have watched all of it
+    // would otherwise satisfy the clock bound in one second, because the bound
+    // converted a percentage into seconds with the number the client chose.
+    //
+    // When the lecture document carries a duration, that is the one that counts
+    // and the progress document has to agree with it. Lectures that do not carry
+    // one yet fall back to the client's value, which is what the backfill is
+    // for.
+    function lectureDurationSeconds(lectureId, claimedDuration) {
+      let trusted = get(lecturePath(lectureId)).data.get('durationSeconds', 0);
+      return trusted > 0 ? trusted : claimedDuration;
+    }
+
+    function progressMatchesClock(previous, next, lectureId) {
+      let lengthSeconds = lectureDurationSeconds(lectureId, next.durationSeconds);
+      return next.watchedPercent * lengthSeconds
+               - previous.watchedPercent * lengthSeconds
              <= (request.time.toMillis() - previous.updatedAt.toMillis()) / 1000
                 + progressSlackSeconds();
     }
@@ -697,7 +714,8 @@ service cloud.firestore {
               && get(studentPath(studentId)).data.authUid == request.auth.uid);
         allow create: if studentCanWriteProgress(studentId, lectureId)
           && validProgressData(studentId, lectureId)
-          && request.resource.data.watchedPercent * request.resource.data.durationSeconds
+          && request.resource.data.watchedPercent
+               * lectureDurationSeconds(lectureId, request.resource.data.durationSeconds)
                <= progressSlackSeconds();
         allow update: if studentCanWriteProgress(studentId, lectureId)
           && validProgressData(studentId, lectureId)
@@ -705,7 +723,7 @@ service cloud.firestore {
           && (resource.data.completed != true || request.resource.data.completed == true)
           && (
             request.resource.data.watchedPercent == resource.data.watchedPercent
-            || progressMatchesClock(resource.data, request.resource.data)
+            || progressMatchesClock(resource.data, request.resource.data, lectureId)
           );
         allow delete: if isAdmin();
       }

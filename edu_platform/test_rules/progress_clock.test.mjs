@@ -36,6 +36,17 @@ await testEnv.withSecurityRulesDisabled(async (ctx) => {
       title: 'محاضرة', teacherId: TEACHER, grade: 3, sequence: 1, videoUrl: '',
     });
   }
+  // A lecture that carries its own length, which is the state the backfill
+  // leaves it in.
+  await setDoc(doc(db, 'lectures', 'lecture-3'), {
+    title: 'محاضرة', teacherId: TEACHER, grade: 3, sequence: 1, videoUrl: '',
+    durationSeconds: 600,
+  });
+  await setDoc(doc(db, 'students', SID, 'progress', 'lecture-3'), {
+    studentId: SID, lectureId: 'lecture-3', watchedPercent: 0.0,
+    lastPositionSeconds: 0, durationSeconds: 600, completed: false,
+    updatedAt: Timestamp.fromDate(new Date(Date.now() - 10 * 60 * 1000)),
+  });
   // Ten minutes of watching, written by the server because only the server may
   // write a past timestamp.
   await setDoc(doc(db, 'students', SID, 'progress', LECTURE), {
@@ -95,6 +106,36 @@ await check(
       ...progress(0.9),
       lectureId: 'lecture-2',
     }),
+  false,
+);
+
+const trusted = (percent, durationSeconds) => ({
+  studentId: SID,
+  lectureId: 'lecture-3',
+  watchedPercent: percent,
+  lastPositionSeconds: Math.round(durationSeconds * percent),
+  durationSeconds,
+  completed: percent >= 0.8,
+  updatedAt: serverTimestamp(),
+});
+
+await check(
+  'ten minutes of a lecture that carries its own length may be claimed',
+  () => setDoc(doc(db, 'students', SID, 'progress', 'lecture-3'), trusted(0.9, 600), { merge: true }),
+  true,
+);
+
+await check(
+  'attack: call the lecture one second long and finish it at once',
+  () =>
+    setDoc(doc(db, 'students', SID, 'progress', 'lecture-3'), trusted(1.0, 1), { merge: true }),
+  false,
+);
+
+await check(
+  'attack: claim a length the lecture does not have',
+  () =>
+    setDoc(doc(db, 'students', SID, 'progress', 'lecture-3'), trusted(0.95, 599), { merge: true }),
   false,
 );
 
