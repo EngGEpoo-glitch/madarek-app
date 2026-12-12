@@ -17,7 +17,14 @@ import '../../../core/error/failures.dart';
 /// and students stay: they belong to the classroom, and an administrator
 /// cleans up what remains.
 abstract class AccountDeletionRepository {
-  Future<void> deleteOwnAccount();
+  /// Deletes the signed-in account and its data.
+  ///
+  /// [password] is the account's own password, asked for right here: Firebase
+  /// refuses to delete a sign-in from a session that is not recent, and that
+  /// refusal used to arrive after the records were already gone, leaving an
+  /// account that could neither be used nor deleted. Proving the password first
+  /// means the refusal happens before anything is touched.
+  Future<void> deleteOwnAccount({required String password});
 }
 
 class FirestoreAccountDeletionRepository
@@ -32,9 +39,34 @@ class FirestoreAccountDeletionRepository
   final FirebaseFirestore _firestore;
 
   @override
-  Future<void> deleteOwnAccount() async {
+  Future<void> deleteOwnAccount({required String password}) async {
     final user = _auth.currentUser;
     if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
+    if (password.isEmpty) {
+      throw const AppFailure('اكتب كلمة المرور لتأكيد الحذف.');
+    }
+
+    // Prove the session before deleting anything: this is the step that fails
+    // for a stale session, and it must fail while the data is still there.
+    final email = user.email;
+    if (email == null || email.isEmpty) {
+      throw const AppFailure('تعذر التحقق من حساب الدخول.');
+    }
+    try {
+      await user.reauthenticateWithCredential(
+        EmailAuthProvider.credential(email: email, password: password),
+      );
+    } on FirebaseAuthException catch (error) {
+      throw AppFailure(switch (error.code) {
+        'wrong-password' || 'invalid-credential' =>
+          'كلمة المرور غير صحيحة. لم يُحذف أي شيء.',
+        'too-many-requests' =>
+          'محاولات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.',
+        'network-request-failed' =>
+          'تعذر الاتصال. تحقق من الإنترنت وحاول مرة أخرى.',
+        _ => 'تعذر تأكيد الحساب (${error.code}). لم يُحذف أي شيء.',
+      });
+    }
 
     try {
       final profileSnapshot = await _firestore
@@ -61,8 +93,10 @@ class FirestoreAccountDeletionRepository
       await user.delete();
     } on FirebaseAuthException catch (error) {
       if (error.code == 'requires-recent-login') {
+        // Only reachable if the session aged out between the check above and
+        // here, which is seconds. Say it plainly rather than pretending.
         throw const AppFailure(
-          'حذف الحساب يحتاج تسجيل دخول حديث. سجّل الخروج ثم سجّل الدخول مرة أخرى وحاول الحذف.',
+          'انتهت صلاحية الجلسة قبل إتمام الحذف. سجّل الدخول من جديد وحاول مرة أخرى.',
         );
       }
       throw AppFailure(error.message ?? 'تعذر حذف حساب الدخول.');
@@ -75,11 +109,13 @@ class FirestoreAccountDeletionRepository
 /// Used by tests and by the mock flows.
 class InMemoryAccountDeletionRepository implements AccountDeletionRepository {
   int calls = 0;
+  String? lastPassword;
   Object? failWith;
 
   @override
-  Future<void> deleteOwnAccount() async {
+  Future<void> deleteOwnAccount({required String password}) async {
     calls++;
+    lastPassword = password;
     final failure = failWith;
     if (failure != null) {
       if (failure is Exception) throw failure;
