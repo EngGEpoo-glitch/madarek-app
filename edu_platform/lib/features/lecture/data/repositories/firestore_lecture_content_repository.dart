@@ -458,7 +458,8 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       }
       final int? score = isPractice ? earnedPoints : null;
 
-      final reference = await _firestore.collection('submissions').add({
+      final submissions = _firestore.collection('submissions');
+      final data = <String, dynamic>{
         'quizId': quiz.id,
         'lectureId': quiz.lectureId,
         'studentId': studentId,
@@ -467,15 +468,38 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         'totalScore': quiz.totalScore,
         'score': ?score,
         'submittedAt': FieldValue.serverTimestamp(),
-      });
+      };
+
+      // An exam or a homework is handed in once. Its id carries the student and
+      // the quiz, so the rules can refuse a second document and a second
+      // hand-in lands on a document that already exists. A practice quiz is
+      // marked on the device and may be retaken, so it keeps a random id.
+      final DocumentReference<Map<String, dynamic>> reference;
+      if (isPractice) {
+        reference = await submissions.add(data);
+      } else {
+        reference = submissions.doc('${studentId}_${quiz.id}');
+        await reference.set(data);
+      }
       return QuizSubmissionResult(
         submissionId: reference.id,
         totalScore: quiz.totalScore,
         score: score,
       );
     } on FirebaseException catch (error) {
-      throw AppFailure(error.message ?? 'تعذر تسليم الاختبار.');
+      throw AppFailure(_submissionErrorMessage(error));
     }
+  }
+
+  /// A refused hand-in is the one case a student must understand: either the
+  /// time ran out or the assessment was already handed in. The raw message for
+  /// a rules refusal is "Missing or insufficient permissions", which says
+  /// nothing to a student.
+  String _submissionErrorMessage(FirebaseException error) {
+    if (error.code == 'permission-denied') {
+      return 'لم يُقبل التسليم: إما أن وقت الاختبار انتهى أو أنك سلّمته بالفعل.';
+    }
+    return error.message ?? 'تعذر تسليم الاختبار.';
   }
 
   @override
