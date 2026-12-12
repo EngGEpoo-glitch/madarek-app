@@ -134,18 +134,12 @@ service cloud.firestore {
         && get(studentPath(authenticatedStudentId())).data.grade == lecture.grade;
     }
 
+    // A subscription is what opens a lecture, not finishing the one before it.
+    // The chain used to gate every lecture behind 80% of the previous one, which
+    // punished a student who fell behind and made the course a line of dominoes.
+    // The order still shows in the app; it is no longer a lock.
     function studentCanAccessLectureProgress(studentId, lecture) {
-      return studentCanReadLectureData(lecture)
-        && (
-          !lecture.keys().hasAny(['sequence'])
-          || lecture.sequence <= 1
-          || (
-            lecture.previousLectureId is string
-            && exists(progressPath(studentId, lecture.previousLectureId))
-            && get(progressPath(studentId, lecture.previousLectureId)).data.completed == true
-            && get(progressPath(studentId, lecture.previousLectureId)).data.watchedPercent >= 0.8
-          )
-        );
+      return studentCanReadLectureData(lecture);
     }
 
     function studentCanReadLecture() {
