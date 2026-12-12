@@ -481,7 +481,7 @@ service cloud.firestore {
     //  - "exam" and "homework" keep their answer key in the teacher-only
     //    answerKey subcollection, are handed in without a score, and are graded
     //    by the owning teacher.
-    function validSubmission() {
+    function validSubmission(submissionId) {
       let data = request.resource.data;
       let quiz = get(quizPath(data.quizId)).data;
       let student = get(studentPath(data.studentId)).data;
@@ -501,6 +501,22 @@ service cloud.firestore {
         && data.answers is map
         && data.answers.keys().size() <= 200
         && data.submittedAt == request.time
+        // An exam or a homework is handed in once, inside its own time limit.
+        // The id carries the student and the quiz, so a second hand-in lands on
+        // a document that already exists and the block below refuses it, and a
+        // modified client cannot pick a fresh id. The start must be on record:
+        // it is the only clock the server can trust.
+        && (
+          quiz.type == 'quiz'
+          || (
+            submissionId == data.studentId + '_' + data.quizId
+            && exists(examStartPath(data.studentId, data.quizId))
+            && (
+              quiz.timeLimitMinutes == 0
+              || handedInOnTime(data.studentId, data.quizId, quiz)
+            )
+          )
+        )
         && (
           (
             quiz.type == 'quiz'
@@ -740,7 +756,7 @@ service cloud.firestore {
       allow read: if isAdmin()
         || (isTeacher() && resource.data.teacherId == request.auth.uid)
         || (isStudent() && resource.data.studentId == authenticatedStudentId());
-      allow create: if validSubmission();
+      allow create: if validSubmission(submissionId);
       allow update: if isAdmin() || teacherCanGradeSubmission();
       allow delete: if isAdmin();
     }
