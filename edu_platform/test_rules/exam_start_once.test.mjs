@@ -205,6 +205,7 @@ const grantAnotherAttempt = (logId) => async () => {
     batch.set(doc(db, 'students', 'sid-4', 'examResets', logId), {
       quizId: EXAM,
       teacherId: TEACHER,
+      resetBy: TEACHER,
       resetAt: serverTimestamp(),
     });
   }
@@ -264,6 +265,37 @@ await check(
       { startedAt: serverTimestamp(), resetAllowed: false },
       { merge: true },
     ),
+  false,
+);
+
+await check(
+  'attack: a student reopens an expired assessment by himself',
+  () =>
+    setDoc(
+      doc(dbFor('uid-2'), 'students', 'sid-2', 'examStarts', EXAM),
+      { startedAt: serverTimestamp() },
+      { merge: true },
+    ),
+  false,
+);
+
+await check(
+  'attack: the teacher allows a retry of an assessment already handed in',
+  async () => {
+    const db = teacherDb();
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'students', 'sid-6', 'examStarts', EXAM), {
+      resetAllowed: true,
+      resetLogId: 'reset-log-6',
+    });
+    batch.set(doc(db, 'students', 'sid-6', 'examResets', 'reset-log-6'), {
+      quizId: EXAM,
+      teacherId: TEACHER,
+      resetBy: TEACHER,
+      resetAt: serverTimestamp(),
+    });
+    return batch.commit();
+  },
   false,
 );
 
