@@ -309,6 +309,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
               randomizeQuestions: data['randomizeQuestions'] == true,
               totalScore: (data['totalScore'] as num?)?.toInt() ?? 0,
               questions: _parseQuestions(data['questions']),
+              locked: data['locked'] == true,
             );
           })
           .toList(growable: false);
@@ -333,6 +334,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         randomizeQuestions: data['randomizeQuestions'] == true,
         totalScore: (data['totalScore'] as num?)?.toInt() ?? 0,
         questions: _parseQuestions(data['questions']),
+        locked: data['locked'] == true,
       );
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تحميل الاختبار.');
@@ -458,7 +460,19 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       }
       final int? score = isPractice ? earnedPoints : null;
 
-      final reference = await _firestore.collection('submissions').add({
+      // The hand-in and the lock travel together: the rules accept an exam or
+      // homework submission only in the same batch that locks its assessment,
+      // which is what makes the questions final for everyone who answered them.
+      // An exam or homework is handed in once: the rules find the hand-in that
+      // justifies the lock by its id, so the id is the student and the
+      // assessment. A practice quiz can be retaken, so it keeps a free id.
+      final reference = isPractice
+          ? _firestore.collection('submissions').doc()
+          : _firestore
+                .collection('submissions')
+                .doc('${studentId}_${quiz.id}');
+      final batch = _firestore.batch();
+      batch.set(reference, {
         'quizId': quiz.id,
         'lectureId': quiz.lectureId,
         'studentId': studentId,
@@ -468,6 +482,12 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         'score': ?score,
         'submittedAt': FieldValue.serverTimestamp(),
       });
+      if (!isPractice && !quiz.locked) {
+        batch.update(_firestore.collection('quizzes').doc(quiz.id), {
+          'locked': true,
+        });
+      }
+      await batch.commit();
       return QuizSubmissionResult(
         submissionId: reference.id,
         totalScore: quiz.totalScore,
