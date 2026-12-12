@@ -474,15 +474,24 @@ await check(
 );
 await check(
   'student hands in an exam without a score (app flow)',
-  addDoc(collection(student, 'submissions'), {
-    quizId: 'exam-1',
-    lectureId: LECTURE,
-    studentId: SID1,
-    teacherId: TEACHER,
-    answers: { q1: 'أ' },
-    totalScore: 5,
-    submittedAt: serverTimestamp(),
-  }),
+  async () => {
+    // The app opens the assessment first, which records the start, then hands
+    // in under the id that carries the student and the quiz.
+    await setDoc(doc(student, 'students', SID1, 'examStarts', 'exam-1'), {
+      quizId: 'exam-1',
+      teacherId: TEACHER,
+      startedAt: serverTimestamp(),
+    });
+    return setDoc(doc(student, 'submissions', `${SID1}_exam-1`), {
+      quizId: 'exam-1',
+      lectureId: LECTURE,
+      studentId: SID1,
+      teacherId: TEACHER,
+      answers: { q1: 'أ' },
+      totalScore: 5,
+      submittedAt: serverTimestamp(),
+    });
+  },
   true,
 );
 await check(
