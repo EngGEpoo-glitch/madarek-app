@@ -42,11 +42,9 @@ jobs:
         run: cp ../firestore.rules firestore.rules
 
       # Every *.test.mjs in the folder runs, so a new attack test is picked up
-      # by being added and cannot be forgotten in this list.
+      # by being added and cannot be forgotten in this list. The tests connect
+      # to the emulator that `emulators:exec` starts and stops around them.
       - name: Run every rules test on the emulator
         run: |
-          for file in *.test.mjs; do
-            echo "::group::$file"
-            node "$file" || exit 1
-            echo "::endgroup::"
-          done
+          firebase emulators:exec --only firestore --project madarek-rules-test \
+            'for file in *.test.mjs; do echo "::group::$file"; node "$file" || exit 1; echo "::endgroup::"; done'
