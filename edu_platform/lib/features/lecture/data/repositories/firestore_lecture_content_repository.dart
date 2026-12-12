@@ -471,9 +471,11 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       };
 
       // An exam or a homework is handed in once. Its id carries the student and
-      // the quiz, so the rules can refuse a second document and a second
-      // hand-in lands on a document that already exists. A practice quiz is
-      // marked on the device and may be retaken, so it keeps a random id.
+      // the quiz, and the enforcing rules (the second half of this fix, not yet
+      // deployed) refuse any other shape and a second document at that id. Until
+      // they are deployed the id alone enforces nothing: a modified client can
+      // pick its own. A practice quiz is marked on the device and may be
+      // retaken, so it keeps a random id.
       final DocumentReference<Map<String, dynamic>> reference;
       if (isPractice) {
         reference = await submissions.add(data);
@@ -497,7 +499,12 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
   /// nothing to a student.
   String _submissionErrorMessage(FirebaseException error) {
     if (error.code == 'permission-denied') {
-      return 'لم يُقبل التسليم: إما أن وقت الاختبار انتهى أو أنك سلّمته بالفعل.';
+      // The rules refuse a hand-in for several different reasons and the
+      // refusal itself says none of them. The screen knows whether the clock
+      // ran out, so it words the message; here it gets one that promises
+      // nothing it cannot back up.
+      return 'تعذر قبول التسليم. تحقق من اتصالك وحاول مرة أخرى، '
+          'ولو تكرر كلّم مدرسك.';
     }
     return error.message ?? 'تعذر تسليم الاختبار.';
   }
