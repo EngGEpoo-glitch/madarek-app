@@ -11,6 +11,7 @@ import '../../../../core/widgets/loading_view.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 import '../../../../shared/models/xp_award.dart';
 import '../../../celebration/domain/full_marks.dart';
+import '../../../exam/data/exam_start_repository.dart';
 import '../../../exam/presentation/widgets/exam_guard.dart';
 import '../../../celebration/presentation/widgets/full_marks_celebration.dart';
 import '../../../student/presentation/providers/xp_providers.dart';
@@ -29,11 +30,21 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
   final _shortAnswers = <String, TextEditingController>{};
   Timer? _timer;
   int? _remainingSeconds;
+  bool _timerRunning = false;
+  bool _untimed = false;
   bool _submitting = false;
   bool _submitted = false;
-  String? _timerQuizId;
-  String? _questionOrderQuizId;
+  String? _preparedQuizId;
+  LectureQuiz? _quiz;
   List<QuizQuestion>? _orderedQuestions;
+
+  // A timed assessment is only solvable once its start is recorded on the
+  // server: the rules measure the time limit from that moment, so answers
+  // written without one could not be handed in.
+  bool _starting = false;
+  bool _startFailed = false;
+  bool _alreadySubmitted = false;
+  bool _timeUp = false;
 
   @override
   void dispose() {
@@ -62,7 +73,41 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
             onRetry: () => ref.invalidate(quizByIdProvider(widget.quizId)),
           ),
           data: (item) {
-            _startTimer(item);
+            _prepare(item);
+            if (_alreadySubmitted) {
+              return const _ClosedNotice(
+                icon: Icons.task_alt_rounded,
+                title: 'سلّمت هذا الاختبار بالفعل',
+                body:
+                    'وصلت إجاباتك إلى المدرس، والتسليم مرة واحدة. '
+                    'تظهر درجتك بعد التصحيح.',
+              );
+            }
+            if (_timeUp) {
+              return const _ClosedNotice(
+                icon: Icons.timer_off_outlined,
+                title: 'انتهى وقت الاختبار',
+                body:
+                    'الوقت المتاح لهذا الاختبار انتهى قبل أن تسلّم إجاباتك، '
+                    'فلا يمكن الحل الآن.',
+              );
+            }
+            if (_startFailed) {
+              return _ClosedNotice(
+                icon: Icons.wifi_off_rounded,
+                title: 'تعذر بدء الاختبار',
+                body:
+                    'لم نتمكن من تسجيل وقت بداية الاختبار، ومن غير تسجيله '
+                    'لا يمكن تسليم الإجابات. تحقق من اتصالك وحاول مرة أخرى.',
+                action: FilledButton(
+                  onPressed: _retryStart,
+                  child: const Text('حاول مرة أخرى'),
+                ),
+              );
+            }
+            if (_starting || (!_untimed && _remainingSeconds == null)) {
+              return const LoadingView();
+            }
             final questions = _questionsFor(item);
             if (questions.isEmpty) {
               return const Center(
@@ -76,9 +121,9 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
                   title: Text(item.title),
                   subtitle: Text(item.type.label),
                   trailing: Text(
-                    _formatTime(
-                      _remainingSeconds ?? item.timeLimitMinutes * 60,
-                    ),
+                    _remainingSeconds == null
+                        ? 'بدون وقت'
+                        : _formatTime(_remainingSeconds!),
                     style: TextStyle(
                       color: (_remainingSeconds ?? 60) <= 60
                           ? Theme.of(context).colorScheme.error
@@ -104,7 +149,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
                       child: FilledButton(
                         onPressed: _submitting || _submitted
                             ? null
-                            : () => _submit(item),
+                            : _submit,
                         child: Text(
                           _submitting ? 'جارٍ التسليم...' : 'تسليم الإجابات',
                         ),
@@ -169,34 +214,93 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
     ),
   );
 
-  void _startTimer(LectureQuiz quiz) {
-    if (_timerQuizId == quiz.id) return;
-    _timerQuizId = quiz.id;
-    _remainingSeconds = quiz.timeLimitMinutes * 60;
+  /// Everything that must happen once per quiz, done on the first build that
+  /// has the quiz: the question order, the recorded start, the clock.
+  void _prepare(LectureQuiz quiz) {
+    if (_preparedQuizId == quiz.id) return;
+    _preparedQuizId = quiz.id;
+    _quiz = quiz;
+    _orderedQuestions = List.of(quiz.questions);
+    if (quiz.randomizeQuestions) _orderedQuestions!.shuffle(math.Random());
+
+    if (quiz.type == QuizType.quiz) {
+      // A practice quiz is marked on the device and may be retaken, so it needs
+      // no recorded start and the phone's own clock is enough.
+      _startTimer(quiz.timeLimitMinutes * 60);
+      return;
+    }
+    _starting = true;
+    _recordStart(quiz);
+  }
+
+  Future<void> _recordStart(LectureQuiz quiz) async {
+    try {
+      final start = await ref
+          .read(examStartRepositoryProvider)
+          .startOrResume(quizId: quiz.id, teacherId: quiz.teacherId);
+      if (!mounted) return;
+      final remaining = start.remainingSeconds(
+        timeLimitMinutes: quiz.timeLimitMinutes,
+        now: DateTime.now(),
+      );
+      setState(() {
+        _starting = false;
+        _startFailed = false;
+        _alreadySubmitted = start.alreadySubmitted;
+        _timeUp = !start.alreadySubmitted && remaining == 0;
+        _untimed = !start.alreadySubmitted && remaining == null;
+      });
+      if (!start.alreadySubmitted && (remaining ?? 0) > 0) {
+        _startTimer(remaining!);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _starting = false;
+        _startFailed = true;
+      });
+    }
+  }
+
+  void _retryStart() {
+    final quiz = _quiz;
+    if (quiz == null) return;
+    setState(() {
+      _startFailed = false;
+      _starting = true;
+    });
+    _recordStart(quiz);
+  }
+
+  /// Starts the countdown at [seconds]. A non-positive limit means the
+  /// assessment has no clock, which must never turn into an instant hand-in.
+  void _startTimer(int seconds) {
+    if (_timerRunning) return;
+    if (seconds <= 0) {
+      _untimed = true;
+      return;
+    }
+    _timerRunning = true;
+    _remainingSeconds = seconds;
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted || _submitted || _submitting) return;
       final remaining = _remainingSeconds ?? 0;
       if (remaining <= 1) {
         timer.cancel();
         _remainingSeconds = 0;
-        _submit(quiz);
+        _submit();
       } else {
         setState(() => _remainingSeconds = remaining - 1);
       }
     });
   }
 
-  List<QuizQuestion> _questionsFor(LectureQuiz quiz) {
-    if (_questionOrderQuizId != quiz.id) {
-      _questionOrderQuizId = quiz.id;
-      _orderedQuestions = List.of(quiz.questions);
-      if (quiz.randomizeQuestions) _orderedQuestions!.shuffle(math.Random());
-    }
-    return _orderedQuestions ?? quiz.questions;
-  }
+  List<QuizQuestion> _questionsFor(LectureQuiz quiz) =>
+      _orderedQuestions ?? quiz.questions;
 
-  Future<void> _submit(LectureQuiz quiz) async {
-    if (_submitting || _submitted) return;
+  Future<void> _submit() async {
+    final quiz = _quiz;
+    if (quiz == null || _submitting || _submitted) return;
     _timer?.cancel();
     setState(() => _submitting = true);
     try {
@@ -274,5 +378,46 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
     final remainder = seconds % 60;
     return '${minutes.toString().padLeft(2, '0')}:'
         '${remainder.toString().padLeft(2, '0')}';
+  }
+}
+
+/// A screen that says why this assessment cannot be solved, instead of showing
+/// a form whose answers could not be handed in.
+class _ClosedNotice extends StatelessWidget {
+  const _ClosedNotice({
+    required this.icon,
+    required this.title,
+    required this.body,
+    this.action,
+  });
+
+  final IconData icon;
+  final String title;
+  final String body;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 48, color: theme.colorScheme.primary),
+            const SizedBox(height: 14),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+            ),
+            const SizedBox(height: 8),
+            Text(body, textAlign: TextAlign.center),
+            if (action != null) ...[const SizedBox(height: 18), action!],
+          ],
+        ),
+      ),
+    );
   }
 }
