@@ -162,7 +162,7 @@ class FirestoreStudentRepository implements StudentRepository {
       if (createdUser != null && !registrationCommitted) {
         await _deleteUncommittedAuthUser(createdUser);
       }
-      throw AppFailure(error.message ?? 'تعذر إكمال تسجيل الطالب.');
+      throw AppFailure(_registrationErrorMessage(error));
     } on AppFailure {
       if (createdUser != null && !registrationCommitted) {
         await _deleteUncommittedAuthUser(createdUser);
@@ -212,6 +212,18 @@ class FirestoreStudentRepository implements StudentRepository {
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تحميل بيانات الطالب.');
     }
+  }
+
+  /// A refusal from the rules while registering has one likely cause once the
+  /// code is spent inside the registration itself: another registration took
+  /// the code between the check and the write. The raw refusal reads
+  /// "Missing or insufficient permissions", which tells a student nothing.
+  String _registrationErrorMessage(FirebaseException error) {
+    if (error.code == 'permission-denied') {
+      return 'كود التفعيل مستخدم بالفعل أو غير صالح. '
+          'اطلب كودًا جديدًا من مدرسك وحاول مرة أخرى.';
+    }
+    return error.message ?? 'تعذر إكمال تسجيل الطالب.';
   }
 
   Future<void> _deleteUncommittedAuthUser(User user) async {
