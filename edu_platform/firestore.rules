@@ -671,7 +671,107 @@ service cloud.firestore {
           || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
           || (isStudent() && authenticatedStudentId() == studentId);
         allow create: if validExamStart(studentId, quizId);
+        // Clearing a start is the administrator's way out of one recorded by
+        // mistake, or on a phone that died mid-exam. Deleting is not editing:
+        // no recorded time is rewritten, the record goes.
+        allow delete: if isAdmin();
+        // One more attempt is the teacher's decision, not the student's. The
+        // teacher sets resetAllowed, and the student's next start consumes it in
+        // the same write: the flag goes back to false, so one permission buys
+        // exactly one fresh window and never a loop.
+        allow update: if isAdmin()
+          || (
+            isTeacher()
+            && get(studentPath(studentId)).data.teacherId == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['resetAllowed', 'resetLogId'])
+            && request.resource.data.resetAllowed == true
+            // The permission and its record are one write: the log document it
+            // names must be there once the batch lands, stamped with the same
+            // server time and written by the same teacher.
+            && request.resource.data.resetLogId is string
+            && request.resource.data.resetLogId.size() > 0
+            && getAfter(
+                 /databases/$(database)/documents/students/$(studentId)/examResets/$(request.resource.data.resetLogId)
+               ).data.quizId == quizId
+            && getAfter(
+                 /databases/$(database)/documents/students/$(studentId)/examResets/$(request.resource.data.resetLogId)
+               ).data.teacherId == request.auth.uid
+            && getAfter(
+                 /databases/$(database)/documents/students/$(studentId)/examResets/$(request.resource.data.resetLogId)
+               ).data.resetAt == request.time
+          )
+          || (
+            studentCanAwardXp(studentId)
+            && resource.data.resetAllowed == true
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['startedAt', 'resetAllowed'])
+            && request.resource.data.startedAt == request.time
+            && request.resource.data.resetAllowed == false
+          );
+      }
+
+      // Every permission to try again, who gave it and when, so the teacher sees
+      // more than one attempt while grading. Written by the teacher only, and
+      // never rewritten or deleted.
+      match /examResets/{resetId} {
+        allow read: if isAdmin()
+          || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
+          || (isStudent() && authenticatedStudentId() == studentId);
+        allow create: if isAdmin()
+          || (
+            isTeacher()
+            && get(studentPath(studentId)).data.teacherId == request.auth.uid
+          && request.resource.data.keys().hasOnly(['quizId', 'teacherId', 'resetAt'])
+          && request.resource.data.quizId is string
+          && request.resource.data.quizId.size() > 0
+          && resetId.size() > 0
+          && request.resource.data.teacherId
+               == get(studentPath(studentId)).data.teacherId
+          && request.resource.data.resetAt == request.time
+          );
         allow update, delete: if false;
+      }
+
+      // Leaving an exam is written here by the student's device and is
+      // create-only, so the teacher can trust that a recorded exit is real and
+      // that a student cannot clear it afterwards.
+      match /examExits/{exitId} {
+        allow read: if isAdmin()
+          || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
+          || (isStudent() && authenticatedStudentId() == studentId);
+        allow create: if validExamExit(studentId, exitId);
+        allow update, delete: if false;
+      }
+
+      // The moment an assessment was opened. Written once by the student's
+      // device with the server time; never rewritten or deleted.
+      match /examStarts/{quizId} {
+        allow read: if isAdmin()
+          || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
+          || (isStudent() && authenticatedStudentId() == studentId);
+        allow create: if validExamStart(studentId, quizId);
+        // Clearing a start is the administrator's way out of a start that was
+        // recorded by mistake, or on a phone that died mid-exam. Deleting is
+        // not editing: no recorded time is rewritten, the record goes.
+        allow delete: if isAdmin();
+        // A student may open a fresh window only when the old one is over and
+        // nothing was handed in: no submission for this quiz, the old limit
+        // plus its grace has passed, and the only field that changes is the
+        // start, stamped by the server. A restart mid-exam would be free time,
+        // and a restart after a hand-in would break handing in once.
+        allow update: if isAdmin()
+          || (
+            studentCanAwardXp(studentId)
+            && exists(quizPath(quizId))
+            && !exists(submissionPath(studentId + '_' + quizId))
+            && resource.data.startedAt is timestamp
+            && request.time > resource.data.startedAt + duration.value(
+                 get(quizPath(quizId)).data.timeLimitMinutes + handInGraceMinutes(), 'm'
+               )
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['startedAt'])
+            && request.resource.data.startedAt == request.time
+          );
       }
     }
 
