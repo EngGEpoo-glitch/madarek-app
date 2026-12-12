@@ -27,8 +27,41 @@ abstract class AccountDeletionRepository {
   Future<void> deleteOwnAccount({required String password});
 }
 
-class FirestoreAccountDeletionRepository
-    implements AccountDeletionRepository {
+/// The three steps of a deletion, as an interface so the order can be tested
+/// without Firebase. The Firebase repository supplies them; the tests supply
+/// their own and check what ran and what did not.
+abstract class AccountDeletionSteps {
+  /// Throws when the password is wrong, the device is offline, or Firebase is
+  /// throttling. Nothing may have been deleted when this throws.
+  Future<void> reauthenticate(String password);
+
+  /// Deletes the student record and the sign-in profile.
+  Future<void> deleteRecords();
+
+  /// Deletes the sign-in itself. Runs last: the steps before it need it alive.
+  Future<void> deleteSignIn();
+}
+
+/// The order is the safety property: prove the password, delete the records,
+/// then the sign-in. A failure at any step leaves the account usable and the
+/// data where it was, instead of an account with no data that cannot be
+/// deleted again.
+class AccountDeletion {
+  const AccountDeletion(this._steps);
+
+  final AccountDeletionSteps _steps;
+
+  Future<void> run({required String password}) async {
+    if (password.isEmpty) {
+      throw const AppFailure('اكتب كلمة المرور لتأكيد الحذف.');
+    }
+    await _steps.reauthenticate(password);
+    await _steps.deleteRecords();
+    await _steps.deleteSignIn();
+  }
+}
+
+class FirestoreAccountDeletionRepository implements AccountDeletionRepository {
   FirestoreAccountDeletionRepository({
     FirebaseAuth? auth,
     FirebaseFirestore? firestore,
@@ -39,15 +72,26 @@ class FirestoreAccountDeletionRepository
   final FirebaseFirestore _firestore;
 
   @override
-  Future<void> deleteOwnAccount({required String password}) async {
+  Future<void> deleteOwnAccount({required String password}) =>
+      AccountDeletion(_FirebaseDeletionSteps(_auth, _firestore))
+          .run(password: password);
+}
+
+class _FirebaseDeletionSteps implements AccountDeletionSteps {
+  _FirebaseDeletionSteps(this._auth, this._firestore);
+
+  final FirebaseAuth _auth;
+  final FirebaseFirestore _firestore;
+
+  User get _user {
     final user = _auth.currentUser;
     if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
-    if (password.isEmpty) {
-      throw const AppFailure('اكتب كلمة المرور لتأكيد الحذف.');
-    }
+    return user;
+  }
 
-    // Prove the session before deleting anything: this is the step that fails
-    // for a stale session, and it must fail while the data is still there.
+  @override
+  Future<void> reauthenticate(String password) async {
+    final user = _user;
     final email = user.email;
     if (email == null || email.isEmpty) {
       throw const AppFailure('تعذر التحقق من حساب الدخول.');
@@ -67,7 +111,11 @@ class FirestoreAccountDeletionRepository
         _ => 'تعذر تأكيد الحساب (${error.code}). لم يُحذف أي شيء.',
       });
     }
+  }
 
+  @override
+  Future<void> deleteRecords() async {
+    final user = _user;
     try {
       final profileSnapshot = await _firestore
           .collection('users')
@@ -86,22 +134,24 @@ class FirestoreAccountDeletionRepository
       if (profileSnapshot.exists) {
         await _firestore.collection('users').doc(user.uid).delete();
       }
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر حذف بيانات الحساب.');
+    }
+  }
 
-      // The sign-in itself goes last: every step before it needs the account
-      // to still be there, and Firebase may refuse this one with
-      // 'requires-recent-login' if the session is old.
-      await user.delete();
+  @override
+  Future<void> deleteSignIn() async {
+    try {
+      await _user.delete();
     } on FirebaseAuthException catch (error) {
       if (error.code == 'requires-recent-login') {
-        // Only reachable if the session aged out between the check above and
+        // Only reachable if the session aged out between the password check and
         // here, which is seconds. Say it plainly rather than pretending.
         throw const AppFailure(
           'انتهت صلاحية الجلسة قبل إتمام الحذف. سجّل الدخول من جديد وحاول مرة أخرى.',
         );
       }
       throw AppFailure(error.message ?? 'تعذر حذف حساب الدخول.');
-    } on FirebaseException catch (error) {
-      throw AppFailure(error.message ?? 'تعذر حذف بيانات الحساب.');
     }
   }
 }
