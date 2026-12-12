@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/data/user_profile_cache.dart';
+import '../../../core/error/failures.dart';
 
 /// When a timed assessment was opened, and whether it was handed in already.
 ///
@@ -80,16 +81,24 @@ class FirestoreExamStartRepository implements ExamStartRepository {
         'startedAt': FieldValue.serverTimestamp(),
       });
     } on FirebaseException catch (error) {
-      // Another device, or a retry after a slow first write, created the start
-      // first. Its time is the one that counts, so read it instead of failing.
+      // Another device, or a retry after a slow first write, may have created
+      // the start first. Its time is the one that counts, so read it back
+      // instead of failing. If nothing is there, the refusal was for some other
+      // reason and the student has to be told, not handed a running clock.
       if (error.code != 'permission-denied') rethrow;
     }
 
     // Read the time back: the server stamped it, not the phone.
     final written = await startRef.get();
     final writtenAt = written.data()?['startedAt'];
+    if (writtenAt is! Timestamp) {
+      throw const AppFailure(
+        'تعذر بدء الاختبار: لم يُسجَّل وقت البداية، ومن غير تسجيله لا يمكن '
+        'تسليم الإجابات. تحقق من اتصالك وحاول مرة أخرى.',
+      );
+    }
     return ExamStart(
-      startedAt: writtenAt is Timestamp ? writtenAt.toDate() : null,
+      startedAt: writtenAt.toDate(),
       alreadySubmitted: alreadySubmitted,
     );
   }
