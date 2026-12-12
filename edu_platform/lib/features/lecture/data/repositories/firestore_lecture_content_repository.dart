@@ -309,6 +309,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
               randomizeQuestions: data['randomizeQuestions'] == true,
               totalScore: (data['totalScore'] as num?)?.toInt() ?? 0,
               questions: _parseQuestions(data['questions']),
+              locked: data['locked'] == true,
             );
           })
           .toList(growable: false);
@@ -333,6 +334,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         randomizeQuestions: data['randomizeQuestions'] == true,
         totalScore: (data['totalScore'] as num?)?.toInt() ?? 0,
         questions: _parseQuestions(data['questions']),
+        locked: data['locked'] == true,
       );
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تحميل الاختبار.');
@@ -471,18 +473,24 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       };
 
       // An exam or a homework is handed in once. Its id carries the student and
-      // the quiz, and the enforcing rules (the second half of this fix, not yet
-      // deployed) refuse any other shape and a second document at that id. Until
-      // they are deployed the id alone enforces nothing: a modified client can
-      // pick its own. A practice quiz is marked on the device and may be
-      // retaken, so it keeps a random id.
-      final DocumentReference<Map<String, dynamic>> reference;
-      if (isPractice) {
-        reference = await submissions.add(data);
-      } else {
-        reference = submissions.doc('${studentId}_${quiz.id}');
-        await reference.set(data);
+      // the quiz, and the rules refuse any other shape and a second document at
+      // that id. A practice quiz is marked on the device and may be retaken, so
+      // it keeps a random id.
+      //
+      // The hand-in and the lock travel together: the rules accept an exam or
+      // homework submission only in the same batch that locks its assessment,
+      // which is what makes the questions final for everyone who answered them.
+      final reference = isPractice
+          ? submissions.doc()
+          : submissions.doc('${studentId}_${quiz.id}');
+      final batch = _firestore.batch();
+      batch.set(reference, data);
+      if (!isPractice && !quiz.locked) {
+        batch.update(_firestore.collection('quizzes').doc(quiz.id), {
+          'locked': true,
+        });
       }
+      await batch.commit();
       return QuizSubmissionResult(
         submissionId: reference.id,
         totalScore: quiz.totalScore,
