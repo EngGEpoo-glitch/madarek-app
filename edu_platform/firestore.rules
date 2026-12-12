@@ -302,7 +302,7 @@ service cloud.firestore {
         && data.durationSeconds is int
         && data.durationSeconds > 0
         // The lecture's own length is the one the clock is measured against.
-        && data.durationSeconds == lectureDurationSeconds(lectureId, data.durationSeconds)
+        && progressDurationAgrees(lectureId, data.durationSeconds)
         && data.lastPositionSeconds <= data.durationSeconds
         && data.completed is bool
         && data.completed == (data.watchedPercent >= 0.8)
@@ -327,8 +327,27 @@ service cloud.firestore {
     // one yet fall back to the client's value, which is what the backfill is
     // for.
     function lectureDurationSeconds(lectureId, claimedDuration) {
-      let trusted = get(lecturePath(lectureId)).data.get('durationSeconds', 0);
-      return trusted > 0 ? trusted : claimedDuration;
+      let lecture = get(lecturePath(lectureId)).data;
+      let trusted = lecture.get('durationSeconds', 0);
+      // Verified means an administrator recorded the length from the video
+      // itself. Only then is the lecture's number the authority.
+      return (lecture.get('durationVerified', false) == true && trusted > 0)
+        ? trusted
+      // Unverified: the client's number is all there is, so it may not be used
+      // to shrink the lecture. Treating an unverified lecture as at least a
+      // minute long means claiming to have watched the whole thing costs a
+      // minute of real time instead of a second, and a student who watched an
+      // ordinary lecture is never delayed by it.
+        : (claimedDuration > 60 ? claimedDuration : 60);
+    }
+
+    // A progress document may only disagree with the lecture's length when the
+    // lecture's length has not been verified.
+    function progressDurationAgrees(lectureId, claimedDuration) {
+      let lecture = get(lecturePath(lectureId)).data;
+      return lecture.get('durationVerified', false) != true
+        || (lecture.get('durationSeconds', 0) > 0
+            && claimedDuration == lecture.get('durationSeconds', 0));
     }
 
     function progressMatchesClock(previous, next, lectureId) {
@@ -712,11 +731,14 @@ service cloud.firestore {
           || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
           || (isStudent() && authenticatedStudentId() == studentId
               && get(studentPath(studentId)).data.authUid == request.auth.uid);
+        // The first progress document has no history to measure against, so the
+        // clock cannot bound it: the app's only write is the one at eighty per
+        // cent, and refusing a claim there would take the unlock and the XP away
+        // from every student on every lecture. What the rules can do is bound
+        // every write after the first, which is why the app should record
+        // progress as it goes rather than once at the end.
         allow create: if studentCanWriteProgress(studentId, lectureId)
-          && validProgressData(studentId, lectureId)
-          && request.resource.data.watchedPercent
-               * lectureDurationSeconds(lectureId, request.resource.data.durationSeconds)
-               <= progressSlackSeconds();
+          && validProgressData(studentId, lectureId);
         allow update: if studentCanWriteProgress(studentId, lectureId)
           && validProgressData(studentId, lectureId)
           && request.resource.data.watchedPercent >= resource.data.watchedPercent

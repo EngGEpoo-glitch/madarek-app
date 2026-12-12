@@ -47,6 +47,26 @@ await testEnv.withSecurityRulesDisabled(async (ctx) => {
     lastPositionSeconds: 0, durationSeconds: 600, completed: false,
     updatedAt: Timestamp.fromDate(new Date(Date.now() - 10 * 60 * 1000)),
   });
+  // A lecture whose length nobody verified, with a write two seconds old: the
+  // one-second lie is the only thing left to try.
+  await setDoc(doc(db, 'lectures', 'lecture-4'), {
+    title: 'محاضرة', teacherId: TEACHER, grade: 3, sequence: 1, videoUrl: '',
+  });
+  await setDoc(doc(db, 'students', SID, 'progress', 'lecture-4'), {
+    studentId: SID, lectureId: 'lecture-4', watchedPercent: 0.0,
+    lastPositionSeconds: 0, durationSeconds: 600, completed: false,
+    updatedAt: Timestamp.fromDate(new Date(Date.now() - 2 * 1000)),
+  });
+  // A lecture whose length an administrator verified against the video.
+  await setDoc(doc(db, 'lectures', 'lecture-5'), {
+    title: 'محاضرة', teacherId: TEACHER, grade: 3, sequence: 1, videoUrl: '',
+    durationSeconds: 600, durationVerified: true,
+  });
+  await setDoc(doc(db, 'students', SID, 'progress', 'lecture-5'), {
+    studentId: SID, lectureId: 'lecture-5', watchedPercent: 0.0,
+    lastPositionSeconds: 0, durationSeconds: 600, completed: false,
+    updatedAt: Timestamp.fromDate(new Date(Date.now() - 10 * 60 * 1000)),
+  });
   // Ten minutes of watching, written by the server because only the server may
   // write a past timestamp.
   await setDoc(doc(db, 'students', SID, 'progress', LECTURE), {
@@ -99,19 +119,23 @@ await check(
   false,
 );
 
+// The limit of the clock bound, kept as a test so nobody mistakes it for a
+// closed hole: the first progress document has no previous write to measure
+// against, so it may claim anything. The app writes progress once, at eighty
+// per cent, so until it writes as it goes this is what a client can do.
 await check(
-  'attack: a new progress document that starts at 90%',
+  'limit: the first progress document is not clock-bounded',
   () =>
     setDoc(doc(db, 'students', SID, 'progress', 'lecture-2'), {
       ...progress(0.9),
       lectureId: 'lecture-2',
     }),
-  false,
+  true,
 );
 
-const trusted = (percent, durationSeconds) => ({
+const claim = (lectureId, percent, durationSeconds) => ({
   studentId: SID,
-  lectureId: 'lecture-3',
+  lectureId,
   watchedPercent: percent,
   lastPositionSeconds: Math.round(durationSeconds * percent),
   durationSeconds,
@@ -120,22 +144,32 @@ const trusted = (percent, durationSeconds) => ({
 });
 
 await check(
-  'ten minutes of a lecture that carries its own length may be claimed',
-  () => setDoc(doc(db, 'students', SID, 'progress', 'lecture-3'), trusted(0.9, 600), { merge: true }),
+  'ten minutes of a lecture that carries an unverified length may be claimed',
+  () => setDoc(doc(db, 'students', SID, 'progress', 'lecture-3'), claim('lecture-3', 0.9, 600), { merge: true }),
   true,
 );
 
 await check(
-  'attack: call the lecture one second long and finish it at once',
-  () =>
-    setDoc(doc(db, 'students', SID, 'progress', 'lecture-3'), trusted(1.0, 1), { merge: true }),
+  'attack: call an unverified lecture one second long and finish it at once',
+  () => setDoc(doc(db, 'students', SID, 'progress', 'lecture-4'), claim('lecture-4', 1.0, 1), { merge: true }),
   false,
 );
 
 await check(
-  'attack: claim a length the lecture does not have',
-  () =>
-    setDoc(doc(db, 'students', SID, 'progress', 'lecture-3'), trusted(0.95, 599), { merge: true }),
+  'an unverified lecture is not treated as a one-second one',
+  () => setDoc(doc(db, 'students', SID, 'progress', 'lecture-4'), claim('lecture-4', 0.02, 600), { merge: true }),
+  true,
+);
+
+await check(
+  'ten minutes of a verified lecture may be claimed',
+  () => setDoc(doc(db, 'students', SID, 'progress', 'lecture-5'), claim('lecture-5', 0.9, 600), { merge: true }),
+  true,
+);
+
+await check(
+  'attack: claim a length a verified lecture does not have',
+  () => setDoc(doc(db, 'students', SID, 'progress', 'lecture-5'), claim('lecture-5', 0.95, 599), { merge: true }),
   false,
 );
 
