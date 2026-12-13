@@ -17,11 +17,18 @@ import '../providers/honor_roll_providers.dart';
 /// The screen names the month it is showing and says so when fewer than five
 /// students earned anything, instead of filling the list with students who have
 /// no XP and implying they placed.
-class HonorRollPage extends ConsumerWidget {
+class HonorRollPage extends ConsumerStatefulWidget {
   const HonorRollPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HonorRollPage> createState() => _HonorRollPageState();
+}
+
+class _HonorRollPageState extends ConsumerState<HonorRollPage> {
+  int _shown = HonorRoll.pageSize;
+
+  @override
+  Widget build(BuildContext context) {
     final honorRoll = ref.watch(honorRollProvider);
 
     return RoleDashboard(
@@ -60,11 +67,24 @@ class HonorRollPage extends ConsumerWidget {
             if (roll.isEmpty)
               _EmptyHonorRoll(roll: roll)
             else ...[
-              for (var index = 0; index < roll.entries.length; index++)
+              for (var index = 0;
+                  index < roll.entries.length && index < _shown;
+                  index++)
                 _RankedStudent(
                   rank: index + 1,
                   entry: roll.entries[index],
                 ),
+              if (roll.entries.length > _shown) ...[
+                const SizedBox(height: 4),
+                OutlinedButton.icon(
+                  key: const Key('load-more-honor-roll'),
+                  onPressed: () => setState(
+                    () => _shown = _shown + HonorRoll.pageSize,
+                  ),
+                  icon: const Icon(Icons.expand_more_rounded),
+                  label: const Text('عرض بقية الترتيب'),
+                ),
+              ],
               const SizedBox(height: 8),
               _Footnote(roll: roll),
             ],
@@ -224,10 +244,10 @@ String honorRollFootnote(HonorRoll roll) {
   if (shown == 2) {
     return 'طالبان فقط لديهما نقاط في $month، لذلك تظهر لوحة الشرف بطالبين.';
   }
-  if (shown < HonorRoll.maxEntries) {
+  if (shown <= HonorRoll.pageSize) {
     return '$shown طلاب فقط لديهم نقاط في $month، لذلك تظهر لوحة الشرف بهم.';
   }
-  return 'هذه أعلى خمسة من بين ${studentCountLabel(shown)} لديهم نقاط في $month.';
+  return 'ترتيب ${studentCountLabel(shown)} لديهم نقاط في $month، من الأعلى للأقل.';
 }
 
 class _EmptyHonorRoll extends StatelessWidget {
