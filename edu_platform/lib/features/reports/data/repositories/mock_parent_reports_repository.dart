@@ -38,5 +38,23 @@ class MockParentReportsRepository implements ParentReportsRepository {
   ];
 
   @override
-  Future<List<ParentReportStudent>> getTeacherStudents() async => _students;
+  Future<ParentReportStudentPage> getTeacherStudents({
+    int pageSize = ParentReportsRepository.pageSize,
+    String? cursor,
+  }) async {
+    // The mock keeps the same contract as the real one: pages follow the order
+    // the students were given in, and the cursor is the last id handed out.
+    final start = cursor == null
+        ? 0
+        : _students.indexWhere((student) => student.id == cursor) + 1;
+    final from = start < 0 ? _students.length : start;
+    final slice = _students.skip(from).take(pageSize).toList();
+    final hasMore = from + slice.length < _students.length;
+    final sorted = [...slice]..sort((a, b) => a.name.compareTo(b.name));
+    return ParentReportStudentPage(
+      students: sorted,
+      hasMore: hasMore,
+      cursor: slice.isEmpty ? cursor : slice.last.id,
+    );
+  }
 }

@@ -23,7 +23,7 @@ class ParentReportsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final students = ref.watch(teacherStudentsProvider);
+    final students = ref.watch(teacherStudentPagesProvider);
     final submissions =
         ref.watch(gradingQueueProvider).asData?.value ??
         const <GradingSubmission>[];
@@ -36,9 +36,9 @@ class ParentReportsPage extends ConsumerWidget {
           message: error is AppFailure
               ? error.message
               : 'تعذر تحميل الطلاب.',
-          onRetry: () => ref.invalidate(teacherStudentsProvider),
+          onRetry: () => ref.invalidate(teacherStudentPagesProvider),
         ),
-        data: (items) => items.isEmpty
+        data: (state) => state.students.isEmpty
             ? const _EmptyReports()
             : ListView(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
@@ -56,11 +56,34 @@ class ParentReportsPage extends ConsumerWidget {
                     style: TextStyle(color: Colors.grey.shade600),
                   ),
                   const SizedBox(height: 12),
-                  for (final student in items)
+                  for (final student in state.students)
                     _StudentReportCard(
                       student: student,
                       results: _resultsFor(submissions, student.id),
                     ),
+                  if (state.hasMore) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      key: const Key('load-more-students'),
+                      onPressed: state.loadingMore
+                          ? null
+                          : () => ref
+                                .read(teacherStudentPagesProvider.notifier)
+                                .loadMore(),
+                      icon: state.loadingMore
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.expand_more_rounded),
+                      label: Text(
+                        state.loadingMore
+                            ? 'جارٍ تحميل بقية الطلاب...'
+                            : 'عرض المزيد من الطلاب',
+                      ),
+                    ),
+                  ],
                 ],
               ),
       ),
