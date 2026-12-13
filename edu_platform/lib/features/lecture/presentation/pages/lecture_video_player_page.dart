@@ -6,6 +6,8 @@ import 'package:video_player/video_player.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/error/failures.dart';
+import '../../domain/youtube_link.dart';
+import '../widgets/youtube_lecture_player.dart';
 import '../../../../core/providers/lecture_content_provider.dart';
 import '../../../../shared/models/xp_award.dart';
 import '../../../student/presentation/providers/xp_providers.dart';
@@ -56,6 +58,10 @@ class _LectureVideoPlayerPageState
   String? _linkNote;
   bool _savingManualCompletion = false;
 
+  /// The id of a YouTube lecture, which is played in the embedded player
+  /// instead of being handed to the YouTube app.
+  String? _youtubeId;
+
   /// Hosts whose links are pages, never a media file the in-app player can
   /// stream. A teacher pasting a YouTube or Drive link is the common case.
   static bool _isPageLink(String url) {
@@ -81,6 +87,15 @@ class _LectureVideoPlayerPageState
     final uri = Uri.tryParse(widget.arguments.videoUrl);
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
       _error = 'رابط الفيديو غير صالح.';
+      return;
+    }
+
+    // A YouTube lecture plays inside the app. Only links that are a web page
+    // with no video of their own (Drive, Vimeo, Facebook) fall through to the
+    // notice that offers to open them.
+    final youtubeId = youtubeVideoId(widget.arguments.videoUrl);
+    if (youtubeId != null) {
+      _youtubeId = youtubeId;
       return;
     }
 
@@ -129,6 +144,26 @@ class _LectureVideoPlayerPageState
           _linkNote = 'تعذر تشغيل هذا الرابط داخل التطبيق.';
         });
       }
+    }
+  }
+
+  /// The embedded player reports where it is; the same record the file player
+  /// writes is written from here, so a YouTube lecture counts like any other.
+  void _onEmbeddedPosition(int second, int durationSeconds) {
+    if (durationSeconds <= 0) return;
+    final progress = (second / durationSeconds).clamp(0.0, 1.0);
+    if (second != _lastUiSecond && mounted) {
+      _lastUiSecond = second;
+      setState(() => _progress = progress);
+    }
+    if (!_baselineSaved && second >= 1) {
+      _saveBaseline(second, durationSeconds);
+    }
+    if (progress >= 0.8 &&
+        !_progressSaved &&
+        !_progressSaveAttempted &&
+        !_isSavingProgress) {
+      _saveProgress(second, durationSeconds);
     }
   }
 
@@ -258,6 +293,14 @@ class _LectureVideoPlayerPageState
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
+                  if (_youtubeId != null)
+                    YoutubeLecturePlayer(
+                      videoId: _youtubeId!,
+                      onPosition: widget.arguments.trackProgress
+                          ? _onEmbeddedPosition
+                          : null,
+                    )
+                  else
                   AspectRatio(
                     aspectRatio: 16 / 9,
                     child: ColoredBox(

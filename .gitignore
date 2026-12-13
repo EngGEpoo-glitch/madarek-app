@@ -67,3 +67,6 @@ node_modules/
 
 # dataconnect generated files
 .dataconnect
+
+# Golden-test diff output; regenerated on every failure, never source.
+edu_platform/test/failures/

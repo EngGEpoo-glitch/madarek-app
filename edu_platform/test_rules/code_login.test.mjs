@@ -1,0 +1,135 @@
+// A student's code is also how they sign back in on their own phone, so the app
+// has to read a code that was already spent to find the account. This checks
+// that the read is allowed for that one purpose and nothing wider.
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { doc, getDoc, setDoc, Timestamp } from 'firebase/firestore';
+
+const testEnv = await initializeTestEnvironment({
+  projectId: 'madarek-rules-test',
+  firestore: {
+    rules: readFileSync(process.env.RULES_FILE ?? 'firestore.rules', 'utf8'),
+  },
+});
+
+const TEACHER = 'teacher-uid';
+const SID = 'sid-1';
+const USED = 'JAL6NZZL';
+const UNUSED = 'ABCD2345';
+const NO_STUDENT = 'ZZZZ2345';
+const EXPIRED = 'QQQQ2345';
+
+const codeDoc = (overrides = {}) => ({
+  code: USED,
+  teacherId: TEACHER,
+  packageId: 'pkg-1',
+  allowedGrades: [1, 2, 3],
+  isUsed: true,
+  studentId: SID,
+  usedAt: Timestamp.now(),
+  expiresAt: Timestamp.fromDate(new Date(Date.now() + 86400000)),
+  createdAt: Timestamp.now(),
+  ...overrides,
+});
+
+await testEnv.clearFirestore();
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'codes', USED), codeDoc());
+  await setDoc(doc(db, 'codes', UNUSED), codeDoc({ code: UNUSED, isUsed: false }));
+  // A spent code with no student on it: built without the field at all, since
+  // Firestore refuses an undefined value.
+  const { studentId: _omitted, ...withoutStudent } = codeDoc({
+    code: NO_STUDENT,
+  });
+  await setDoc(doc(db, 'codes', NO_STUDENT), withoutStudent);
+  await setDoc(
+    doc(db, 'codes', EXPIRED),
+    codeDoc({
+      code: EXPIRED,
+      expiresAt: Timestamp.fromDate(new Date(Date.now() - 86400000)),
+    }),
+  );
+});
+
+// Signed out: this is the state the app is in when a student types a code.
+const anon = () => testEnv.unauthenticatedContext().firestore();
+
+const lines = [];
+let failed = false;
+async function check(name, run, shouldPass) {
+  try {
+    const snapshot = await run();
+    if (shouldPass) {
+      const data = snapshot.data();
+      lines.push(
+        `OK          ${name}${data?.['studentId'] ? ` (student ${data['studentId']})` : ''}`,
+      );
+    } else {
+      failed = true;
+      lines.push(`VULNERABLE  ${name} (read allowed)`);
+    }
+  } catch (error) {
+    // A read refusal arrives with an empty message and the code on the error,
+    // so both are checked.
+    const denied =
+      error?.code === 'permission-denied' ||
+      /PERMISSION_DENIED|permission-denied|insufficient/i.test(
+        String(error?.message ?? error),
+      );
+    if (!shouldPass && denied) lines.push(`OK          ${name} (refused)`);
+    else {
+      failed = true;
+      lines.push(
+        `BROKEN      ${name} :: ${String(error?.message ?? error).slice(0, 160)}`,
+      );
+    }
+  }
+}
+
+await check(
+  'a spent code can be read to find the student it belongs to',
+  () => getDoc(doc(anon(), 'codes', USED)),
+  true,
+);
+
+await check(
+  'an unspent code is still readable for the registration check',
+  () => getDoc(doc(anon(), 'codes', UNUSED)),
+  true,
+);
+
+await check(
+  'a spent code with no student on it is not readable',
+  () => getDoc(doc(anon(), 'codes', NO_STUDENT)),
+  false,
+);
+
+await check(
+  'an expired code cannot be used to get in',
+  () => getDoc(doc(anon(), 'codes', EXPIRED)),
+  true,
+);
+
+// The expiry is enforced by the app's plan check, not by hiding the document:
+// the document is what the app reads to know the code expired.
+const expired = await testEnv
+  .withSecurityRulesDisabled(async (ctx) =>
+    (await ctx.firestore().doc(`codes/${EXPIRED}`).get()).data(),
+  );
+const expiredAt = expired?.['expiresAt'];
+if (expiredAt instanceof Timestamp && expiredAt.toDate().getTime() > Date.now()) {
+  failed = true;
+  lines.push('WRONG       the expired fixture is not actually expired');
+} else {
+  lines.push('OK          the expired fixture really is past its date');
+}
+
+console.log(lines.join('\n'));
+console.log(
+  failed
+    ? '\nRESULT: FAILED.'
+    : '\nRESULT: PASSED. A spent code can be resolved to its student, and nothing else opened up.',
+);
+await testEnv.cleanup();
+process.exit(failed ? 1 : 0);

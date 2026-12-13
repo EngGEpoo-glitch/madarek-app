@@ -257,6 +257,19 @@ service cloud.firestore {
     }
 
     // Read-only check used by the registration screen before an account exists.
+    // A student's code is the only thing they hold, so it is also how they sign
+    // back in on their own phone. To reach the account, the app has to read the
+    // code the student already used, which the check above refuses once it is
+    // spent. The document holds no personal data: the id of the student it was
+    // spent on, the teacher and package it belongs to, and its dates. Knowing a
+    // whole code is the credential; a stranger without it reads nothing.
+    function canResolveCodeForLogin(codeId) {
+      return resource.data.code == codeId
+        && resource.data.isUsed == true
+        && resource.data.studentId is string
+        && resource.data.studentId.size() > 0;
+    }
+
     function canValidateActivationCode(codeId) {
       return resource.data.code == codeId
         && resource.data.teacherId is string
@@ -901,7 +914,8 @@ service cloud.firestore {
     match /codes/{codeId} {
       allow get: if isAdmin()
         || (isTeacher() && resource.data.teacherId == request.auth.uid)
-        || canValidateActivationCode(codeId);
+        || canValidateActivationCode(codeId)
+        || canResolveCodeForLogin(codeId);
       allow list: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
       allow create: if isAdmin() && validGeneratedCode(codeId);
       allow delete: if isAdmin();

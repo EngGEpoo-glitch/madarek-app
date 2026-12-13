@@ -96,6 +96,115 @@ class FirebaseAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<AppResult<AppUser>> loginWithCode(String code) async {
+    final normalizedCode = code.trim().toUpperCase();
+    if (normalizedCode.isEmpty) {
+      return const AppError(AppFailure('اكتب كودك الأول.'));
+    }
+
+    // The code is the credential, so the account is found from it. The rules
+    // allow reading a code that was already spent for exactly this.
+    DocumentSnapshot<Map<String, dynamic>> snapshot;
+    try {
+      snapshot = await _firestore.collection('codes').doc(normalizedCode).get();
+    } on FirebaseException {
+      return const AppError(
+        AppFailure('تعذر التحقق من الكود. اتأكد من الإنترنت وحاول تاني.'),
+      );
+    }
+
+    final data = snapshot.data();
+    if (data == null) {
+      return const AppError(
+        AppFailure('الكود ده مش موجود. راجع الكود، ولو مش متأكد كلم مدرسك.'),
+      );
+    }
+    final studentId = data['studentId'];
+    if (data['isUsed'] != true || studentId is! String || studentId.isEmpty) {
+      return const AppError(
+        AppFailure(
+          'الكود ده لسه ما اتربطش بحساب. اعمل حساب جديد بالكود من شاشة «إنشاء حساب طالب».',
+        ),
+      );
+    }
+
+    User? user;
+    try {
+      final credential = await _auth.signInWithEmailAndPassword(
+        email: studentAuthEmail(studentId),
+        password: normalizedCode,
+      );
+      user = credential.user;
+    } on FirebaseAuthException {
+      return const AppError(
+        AppFailure('الكود ده مش متطابق مع الحساب. كلم مدرسك يتأكد منه.'),
+      );
+    }
+    if (user == null) {
+      return const AppError(AppFailure('تعذر التحقق من الحساب.'));
+    }
+
+    try {
+      final profile = await _readProfile(user);
+      if (profile.role != UserRole.student) {
+        await _auth.signOut();
+        return const AppError(
+          AppFailure('نوع الحساب لا يتوافق مع بيانات تسجيل الدخول.'),
+        );
+      }
+
+      // One phone per code, and the plan has to still be running.
+      final outcome = await DeviceBindingService(firestore: _firestore).enforce(
+        studentId: studentId,
+        deviceId: await currentDeviceId(),
+      );
+      if (outcome == DeviceBindingOutcome.refused) {
+        await _auth.signOut();
+        return const AppError(AppFailure(deviceRefusedMessage));
+      }
+
+      final planError = await _planRefusal(studentId);
+      if (planError != null) {
+        await _auth.signOut();
+        return AppError(AppFailure(planError));
+      }
+
+      return AppSuccess(profile);
+    } on FirebaseException catch (exception) {
+      await _auth.signOut();
+      return AppError(
+        AppFailure(exception.message ?? 'تعذر الاتصال بخدمات برهان.'),
+      );
+    } on AppException catch (exception) {
+      await _auth.signOut();
+      return AppError(AppFailure(exception.message));
+    }
+  }
+
+  /// The message to show when the plan or the code no longer lets the student
+  /// in, or null when it does.
+  Future<String?> _planRefusal(String studentId) async {
+    final snapshot = await _firestore.collection('students').doc(studentId).get();
+    final data = snapshot.data();
+    if (data == null) return 'تعذر العثور على حساب الطالب.';
+
+    final now = DateTime.now();
+    final endsAt = data['subscriptionEndsAt'];
+    if (endsAt is Timestamp && !endsAt.toDate().isAfter(now)) {
+      return 'اشتراكك خلص. كلم مدرسك يجددلك، وبعدها ادخل بكود التجديد.';
+    }
+    final activationCode = data['activationCode'];
+    if (activationCode is String && activationCode.isNotEmpty) {
+      final code = await _firestore.collection('codes').doc(activationCode).get();
+      final expiresAt = code.data()?['expiresAt'];
+      if (expiresAt is Timestamp && !expiresAt.toDate().isAfter(now)) {
+        return 'مدة الكود خلصت. كلم مدرسك يجددلك، وبعدها ادخل بكود التجديد.';
+      }
+    }
+    return null;
+  }
+
+  @override
   Future<void> sendPasswordResetEmail(String email) async {
     final normalizedEmail = email.trim();
     if (!normalizedEmail.contains('@') || normalizedEmail.length < 5) {

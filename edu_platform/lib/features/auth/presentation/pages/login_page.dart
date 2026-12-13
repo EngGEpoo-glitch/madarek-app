@@ -116,14 +116,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                               keyboardType: TextInputType.emailAddress,
                               textInputAction: TextInputAction.next,
                               decoration: const InputDecoration(
-                                labelText: 'البريد الإلكتروني أو رقم الطالب',
+                                labelText: 'البريد الإلكتروني أو كود الطالب',
                                 prefixIcon: Icon(Icons.person_outline_rounded),
                               ),
                             ),
                             const SizedBox(height: 12),
                             AppPasswordField(
                               controller: _passwordController,
-                              labelText: 'كلمة المرور',
+                              labelText: 'كلمة المرور (اختياري للطالب)',
                               prefixIcon: Icons.lock_outline_rounded,
                               textInputAction: TextInputAction.done,
                               onSubmitted: (_) => _login(),
@@ -146,7 +146,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                               ),
                             ),
                             Text(
-                              'المدرس والإدارة يدخلان بالبريد الإلكتروني، والطالب برقم الحساب.',
+                              'المدرس والإدارة يدخلان بالبريد الإلكتروني، والطالب بكوده.',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: BorhanColors.of(context).muted,
@@ -190,17 +190,24 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
   Future<void> _login() async {
     final identifier = _identifierController.text.trim();
-    final password = _passwordController.text;
-    if (identifier.isEmpty || password.isEmpty) {
+    final password = _passwordController.text.trim();
+    // A student holds a code and nothing else: no email, no student number to
+    // remember. Typing the code alone in the first field signs them in, and the
+    // password box stays for staff.
+    final codeOnly = !identifier.contains('@') && password.isEmpty;
+    if (identifier.isEmpty || (!codeOnly && password.isEmpty)) {
       _showMessage('أدخل بيانات الدخول للمتابعة.');
       return;
     }
 
     setState(() => _isSubmitting = true);
     try {
-      await ref
-          .read(authControllerProvider.notifier)
-          .login(identifier, password);
+      final controller = ref.read(authControllerProvider.notifier);
+      if (codeOnly) {
+        await controller.loginWithCode(identifier);
+      } else {
+        await controller.login(identifier, password);
+      }
       final user = ref.read(authControllerProvider);
       if (mounted && user != null) context.go(user.role.route);
     } on AppFailure catch (failure) {

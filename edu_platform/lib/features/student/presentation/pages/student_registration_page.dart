@@ -227,7 +227,7 @@ class _StudentRegistrationPageState
 
     setState(() => _isRegistering = true);
     try {
-      final studentId = await ref
+      await ref
           .read(studentRepositoryProvider)
           .register(
             code: _codeController.text,
@@ -241,7 +241,11 @@ class _StudentRegistrationPageState
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          SnackBar(content: Text('تم إنشاء حسابك. رقم الطالب: $studentId')),
+          SnackBar(
+            content: Text(
+              'تم إنشاء حسابك. احفظ كودك: هو اللي هتدخل بيه تاني من الموبايل ده.',
+            ),
+          ),
         );
       context.go('/student');
     } on AppFailure catch (failure) {
