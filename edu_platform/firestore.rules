@@ -736,16 +736,22 @@ service cloud.firestore {
           || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
           || (isStudent() && authenticatedStudentId() == studentId
               && get(studentPath(studentId)).data.authUid == request.auth.uid);
-        // The first progress document has no history to measure against, so the
-        // clock cannot bound it: the app's only write is the one at eighty per
-        // cent, and refusing a claim there would take the unlock and the XP away
-        // from every student on every lecture. What the rules can do is bound
-        // every write after the first, which is why the app should record
-        // progress as it goes rather than once at the end.
+        // The app writes a "just started" document when playback begins, so
+        // every claim past the finish line is an update and the clock bounds
+        // it. A document created at or past the finish line is refused below.
+        // A fresh document has no earlier write to measure the clock against,
+        // so the only honest shape for it is "just started": at least a minute
+        // of lecture, and not yet finished. Anything at or past the finish line
+        // has to be an update, which the clock bounds.
         allow create: if studentCanWriteProgress(studentId, lectureId)
-          && validProgressData(studentId, lectureId);
+          && validProgressData(studentId, lectureId)
+          && request.resource.data.durationSeconds >= 60
+          && request.resource.data.watchedPercent < 0.8;
         allow update: if studentCanWriteProgress(studentId, lectureId)
           && validProgressData(studentId, lectureId)
+          // Shrinking the length would shrink the clock with it, so the length
+          // a document was created with is the length it keeps.
+          && request.resource.data.durationSeconds == resource.data.durationSeconds
           && request.resource.data.watchedPercent >= resource.data.watchedPercent
           && (resource.data.completed != true || request.resource.data.completed == true)
           && (

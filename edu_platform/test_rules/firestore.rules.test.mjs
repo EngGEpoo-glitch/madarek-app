@@ -1012,17 +1012,10 @@ await check(
   }),
   false,
 );
+// A practice quiz pays nothing: it can be retaken, so points from it would
+// raise the standings with no work behind them.
 await check(
-  'student awards XP for its own handed-in quiz',
-  award(student, SID1, 'quiz_sub-1', {
-    source: 'quiz',
-    sourceId: 'sub-1',
-    points: 15,
-  }),
-  true,
-);
-await check(
-  'student awards the same submission twice',
+  'student awards XP for a practice attempt',
   award(student, SID1, 'quiz_sub-1', {
     source: 'quiz',
     sourceId: 'sub-1',
@@ -1031,11 +1024,20 @@ await check(
   false,
 );
 await check(
+  'student awards a practice attempt worth nothing',
+  award(student, SID1, 'quiz_sub-1', {
+    source: 'quiz',
+    sourceId: 'sub-1',
+    points: 0,
+  }),
+  false,
+);
+await check(
   'student awards XP for another student submission',
   award(student, SID1, 'quiz_sub-2', {
     source: 'quiz',
     sourceId: 'sub-2',
-    points: 15,
+    points: 20,
   }),
   false,
 );

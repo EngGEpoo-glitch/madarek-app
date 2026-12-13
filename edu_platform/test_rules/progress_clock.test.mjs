@@ -119,18 +119,42 @@ await check(
   false,
 );
 
-// The limit of the clock bound, kept as a test so nobody mistakes it for a
-// closed hole: the first progress document has no previous write to measure
-// against, so it may claim anything. The app writes progress once, at eighty
-// per cent, so until it writes as it goes this is what a client can do.
+// The first progress document has no previous write to measure against, so it
+// may not arrive finished: a fresh document is "just started", and every claim
+// past the finish line has to be an update, which the clock bounds.
 await check(
-  'limit: the first progress document is not clock-bounded',
+  'attack: a first progress document that arrives finished',
   () =>
     setDoc(doc(db, 'students', SID, 'progress', 'lecture-2'), {
       ...progress(0.9),
       lectureId: 'lecture-2',
     }),
+  false,
+);
+
+await check(
+  'a first progress document that says the student just started',
+  () =>
+    setDoc(doc(db, 'students', SID, 'progress', 'lecture-2'), {
+      ...progress(0.05),
+      lectureId: 'lecture-2',
+    }),
   true,
+);
+
+await check(
+  'attack: a lecture shorter than a minute, half watched',
+  () =>
+    setDoc(doc(db, 'students', SID, 'progress', 'lecture-3'), {
+      studentId: SID,
+      lectureId: 'lecture-3',
+      watchedPercent: 0.5,
+      lastPositionSeconds: 30,
+      durationSeconds: 59,
+      completed: false,
+      updatedAt: serverTimestamp(),
+    }),
+  false,
 );
 
 const claim = (lectureId, percent, durationSeconds) => ({
