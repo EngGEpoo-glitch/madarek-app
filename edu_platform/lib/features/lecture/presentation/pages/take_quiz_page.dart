@@ -11,6 +11,7 @@ import '../../../../core/widgets/loading_view.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 import '../../../../shared/models/xp_award.dart';
 import '../../../celebration/domain/full_marks.dart';
+import '../../../exam/data/answer_draft_store.dart';
 import '../../../exam/data/exam_start_repository.dart';
 import '../../../exam/presentation/widgets/exam_guard.dart';
 import '../../../celebration/presentation/widgets/full_marks_celebration.dart';
@@ -30,8 +31,10 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
 
   /// The id of this attempt. It is generated once, when the screen opens, and
   /// sent with every hand-in of this attempt: a retry after a lost reply
-  /// rewrites the same document instead of handing the work in twice.
-  late final String _attemptId = DateTime.now().microsecondsSinceEpoch.toString();
+  /// rewrites the same document instead of handing the work in twice. A draft
+  /// found on the phone brings its own id back, so an attempt that survived the
+  /// app closing is still one attempt.
+  String _attemptId = DateTime.now().microsecondsSinceEpoch.toString();
   final _shortAnswers = <String, TextEditingController>{};
   Timer? _timer;
   int? _remainingSeconds;
@@ -187,6 +190,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
               onChanged: (value) {
                 if (!_submitted && value != null) {
                   setState(() => _answers[question.id] = value);
+                  _saveDraft();
                 }
               },
               child: Column(
@@ -208,7 +212,10 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
                 TextEditingController.new,
               ),
               enabled: !_submitted,
-              onChanged: (value) => _answers[question.id] = value,
+              onChanged: (value) {
+                _answers[question.id] = value;
+                _saveDraft();
+              },
               decoration: const InputDecoration(
                 labelText: 'اكتب إجابتك',
                 border: OutlineInputBorder(),
@@ -227,6 +234,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
     _quiz = quiz;
     _orderedQuestions = List.of(quiz.questions);
     if (quiz.randomizeQuestions) _orderedQuestions!.shuffle(math.Random());
+    unawaited(_restoreDraft(quiz));
 
     if (quiz.type == QuizType.quiz) {
       // A practice quiz is marked on the device and may be retaken, so it needs
@@ -236,6 +244,45 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
     }
     _starting = true;
     _recordStart(quiz);
+  }
+
+  /// Brings back what the student had written before the screen was closed.
+  ///
+  /// The answers and the attempt id are read together: the attempt continues, so
+  /// the hand-in that follows is the same submission. A draft that cannot be
+  /// read is treated as no draft at all.
+  Future<void> _restoreDraft(LectureQuiz quiz) async {
+    final draft = await ref.read(answerDraftStoreProvider).read(quiz.id);
+    if (draft == null || !mounted || _submitted) return;
+    setState(() {
+      _attemptId = draft.attemptId;
+      _answers.addAll(draft.answers);
+      for (final entry in draft.answers.entries) {
+        if (entry.value.isEmpty) continue;
+        _shortAnswers
+            .putIfAbsent(entry.key, TextEditingController.new)
+            .text = entry.value;
+      }
+    });
+  }
+
+  /// Writes the answers down as they are typed. Failing to save is not worth
+  /// interrupting the student for: the screen still holds them.
+  void _saveDraft() {
+    final quiz = _quiz;
+    if (quiz == null || _submitted) return;
+    final draft = QuizAnswerDraft(
+      quizId: quiz.id,
+      attemptId: _attemptId,
+      answers: Map.of(_answers),
+      savedAt: DateTime.now(),
+    );
+    unawaited(
+      ref
+          .read(answerDraftStoreProvider)
+          .save(draft)
+          .catchError((Object _) {}),
+    );
   }
 
   Future<void> _recordStart(LectureQuiz quiz) async {
@@ -325,6 +372,14 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
             answers: Map.of(_answers),
             attemptId: _attemptId,
           );
+      // The server has the hand-in: the answers on the phone are no longer the
+      // only copy of the student's work.
+      unawaited(
+        ref
+            .read(answerDraftStoreProvider)
+            .clear(quiz.id)
+            .catchError((Object _) {}),
+      );
       final awardedPoints = await _awardQuizXp(quiz, result.submissionId);
       if (!mounted) return;
       setState(() => _submitted = true);
