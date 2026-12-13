@@ -134,6 +134,20 @@ class FirestoreStudentRepository implements StudentRepository {
             !expiresAt.toDate().isAfter(DateTime.now())) {
           throw const AppFailure('انتهت صلاحية كود التفعيل.');
         }
+        // The plan runs for as long as the package the code belongs to.
+        final packageSnapshot = await transaction.get(
+          registrationFirestore
+              .collection('packages')
+              .doc(codeData['packageId'] as String? ?? ''),
+        );
+        final durationDays =
+            (packageSnapshot.data()?['durationDays'] as num?)?.toInt() ?? 0;
+        if (durationDays < 1) {
+          throw const AppFailure('الباقة المرتبطة بالكود غير صالحة.');
+        }
+        final subscriptionEndsAt = DateTime.now().add(
+          Duration(days: durationDays),
+        );
 
         transaction
           ..set(studentRef, {
@@ -144,6 +158,7 @@ class FirestoreStudentRepository implements StudentRepository {
             'grade': grade,
             'parentPhone': normalizedPhone,
             'recoveryEmail': normalizedEmail,
+            'subscriptionEndsAt': Timestamp.fromDate(subscriptionEndsAt),
             'status': 'active',
             'activationCode': normalizedCode,
             'createdAt': FieldValue.serverTimestamp(),

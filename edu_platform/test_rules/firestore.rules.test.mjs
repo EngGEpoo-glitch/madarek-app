@@ -451,6 +451,53 @@ await check(
   true,
 );
 await check('student reads the quiz document', getDoc(doc(student, 'quizzes', QUIZ)), true);
+
+// The plan: a student document without an end date is paid (the tests above
+// prove it), and one that has ended keeps what it already opened.
+const student2 = fresh(STUDENT2_UID);
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'students', SID2), {
+    studentId: SID2,
+    authUid: STUDENT2_UID,
+    name: 'طالب ٢',
+    teacherId: TEACHER,
+    grade: 3,
+    parentPhone: '0100000001',
+    status: 'active',
+    activationCode: CODE,
+    createdAt: Timestamp.now(),
+    totalScore: 0,
+    subscriptionEndsAt: Timestamp.fromDate(new Date(Date.now() - 24 * 3600 * 1000)),
+  });
+});
+await check(
+  'ended plan: reading a lecture never opened',
+  getDoc(doc(student2, 'lectures', LECTURE)),
+  false,
+);
+await check(
+  'ended plan: reading the questions of a quiz',
+  getDoc(doc(student2, 'quizzes', QUIZ)),
+  false,
+);
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'students', SID2, 'progress', LECTURE), {
+    studentId: SID2,
+    lectureId: LECTURE,
+    watchedPercent: 0.1,
+    lastPositionSeconds: 60,
+    durationSeconds: 600,
+    completed: false,
+    updatedAt: Timestamp.fromDate(new Date(Date.now() - 3600 * 1000)),
+  });
+});
+await check(
+  'ended plan: a lecture already opened stays readable',
+  getDoc(doc(student2, 'lectures', LECTURE)),
+  true,
+);
 await check('student reads the answer key', getDoc(doc(student, 'quizzes', QUIZ, 'answerKey', 'q1')), false);
 await check(
   'student lists the answer key',

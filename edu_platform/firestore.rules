@@ -148,6 +148,30 @@ service cloud.firestore {
         && get(studentPath(authenticatedStudentId())).data.grade == lecture.grade;
     }
 
+    // ------------------------------------------------------------------
+    // The student's plan
+    // ------------------------------------------------------------------
+    // A plan is the date the account was paid through. A student document
+    // without the field predates plans and is treated as paid: the app never
+    // locks an account it cannot show a date for.
+    function subscriptionActive(studentId) {
+      let student = get(studentPath(studentId)).data;
+      return !student.keys().hasAny(['subscriptionEndsAt'])
+        || student.subscriptionEndsAt > request.time;
+    }
+
+    // A lecture the student already opened stays readable after the plan ends:
+    // they paid for what they watched, and the app never takes that away.
+    function studentOpenedLecture(studentId, lectureId) {
+      return exists(progressPath(studentId, lectureId));
+    }
+
+    function studentCanReachLecture(studentId, lectureId, lecture) {
+      return studentCanReadLectureData(lecture)
+        && (subscriptionActive(studentId)
+            || studentOpenedLecture(studentId, lectureId));
+    }
+
     function studentCanAccessLectureProgress(studentId, lecture) {
       return studentCanReadLectureData(lecture)
         && (
@@ -163,14 +187,18 @@ service cloud.firestore {
     }
 
     function studentCanReadLecture() {
-      return studentCanReadLectureData(resource.data);
+      return studentCanReachLecture(
+        authenticatedStudentId(), resource.id, resource.data
+      );
     }
 
     function canReadLectureFile(lectureId) {
       let lecture = get(lecturePath(lectureId)).data;
       return isAdmin()
         || (isTeacher() && lecture.teacherId == request.auth.uid)
-        || studentCanReadLectureData(lecture);
+        || studentCanReachLecture(
+             authenticatedStudentId(), lectureId, lecture
+           );
     }
 
     // ------------------------------------------------------------------
@@ -255,8 +283,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'studentId', 'authUid', 'name', 'teacherId', 'grade',
-          'parentPhone', 'recoveryEmail', 'status', 'activationCode',
-          'createdAt', 'totalScore'
+          'parentPhone', 'recoveryEmail', 'subscriptionEndsAt', 'status',
+          'activationCode', 'createdAt', 'totalScore'
         ])
         // The address a lost activation code is traced through. Optional so a
         // registration from the previous version still completes, and shaped
@@ -292,6 +320,22 @@ service cloud.firestore {
         && code.expiresAt is timestamp
         && code.expiresAt > request.time
         && data.grade in code.allowedGrades
+        // The plan ends when the package says it does: not in the past, and not
+        // longer than the package the code was sold with (a day of slack for a
+        // phone clock that is slightly off).
+        && (
+          !('subscriptionEndsAt' in data.keys())
+          || (
+            data.subscriptionEndsAt is timestamp
+            && data.subscriptionEndsAt > request.time
+            && data.subscriptionEndsAt
+                <= request.time + duration.value(
+                     (get(packagePath(code.packageId)).data.durationDays * 86400)
+                     + 86400,
+                     's'
+                   )
+          )
+        )
         // The code must be spent in this same write, on this same student.
         // Without this, a modified client could create the student and leave
         // the code unused, then register again with it as often as it liked.
@@ -465,6 +509,8 @@ service cloud.firestore {
     function validExamStart(studentId, quizId) {
       let data = request.resource.data;
       return studentCanAwardXp(studentId)
+        // A plan that has ended starts no new assessment.
+        && subscriptionActive(studentId)
         && data.keys().hasAll(['quizId', 'teacherId', 'startedAt'])
         && data.keys().hasOnly(['quizId', 'teacherId', 'startedAt'])
         && data.quizId == quizId
@@ -910,7 +956,8 @@ service cloud.firestore {
       // that teacher in the quiz's grade. It never contains the answer key.
       allow get, list: if isAdmin()
         || (isTeacher() && resource.data.teacherId == request.auth.uid)
-        || studentCanReadLectureData(resource.data);
+        || (studentCanReadLectureData(resource.data)
+            && subscriptionActive(authenticatedStudentId()));
       allow create: if isAdmin() || teacherCanCreateQuiz();
       allow update: if isAdmin()
         || teacherCanUpdateQuiz()
