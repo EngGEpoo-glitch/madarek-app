@@ -15,7 +15,6 @@ class MockStudentRepository implements StudentRepository {
   }) async => 'student-001';
 
   @override
-  @override
   Future<DateTime> renewPlan({required String code}) async =>
       DateTime.now().add(const Duration(days: 30));
 

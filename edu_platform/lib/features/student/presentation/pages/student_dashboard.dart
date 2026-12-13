@@ -14,6 +14,7 @@ import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/lecture.dart';
 import '../../../../shared/models/lecture_progress.dart';
 import '../providers/student_providers.dart';
+import '../widgets/plan_banner.dart';
 import '../widgets/xp_summary_card.dart';
 
 class StudentDashboard extends ConsumerWidget {
@@ -29,6 +30,8 @@ class StudentDashboard extends ConsumerWidget {
       role: UserRole.student,
       child: Column(
         children: [
+          if (student.asData?.value.planEnded ?? false)
+            PlanBanner(endsAt: student.asData?.value.subscriptionEndsAt),
           student.when(
             data: (profile) => Card(
               margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
