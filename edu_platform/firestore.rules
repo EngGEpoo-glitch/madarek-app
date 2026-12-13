@@ -375,8 +375,11 @@ service cloud.firestore {
     // award is worth exactly the number for its source (the same numbers as
     // XpValues in the app), the award id comes from the lecture or submission,
     // and an award can never be updated or deleted.
+    // A practice quiz pays nothing: it can be retaken as often as the student
+    // likes, so points from it would raise the standings with no work behind
+    // them. The number matches XpValues.practiceQuiz in the app.
     function xpForQuizType(quizType) {
-      return quizType == 'quiz' ? 15 : (quizType == 'homework' ? 20 : 30);
+      return quizType == 'quiz' ? 0 : (quizType == 'homework' ? 20 : 30);
     }
 
     function validXpAwardFields(studentId) {
@@ -419,7 +422,9 @@ service cloud.firestore {
         && exists(quizPath(get(submissionPath(data.sourceId)).data.quizId))
         && data.points == xpForQuizType(
             get(quizPath(get(submissionPath(data.sourceId)).data.quizId)).data.type
-          );
+          )
+        // Nothing to pay means no award: a practice attempt is training.
+        && data.points > 0;
     }
 
     // An exam exit is appended by the student's own device while an exam is

@@ -19,7 +19,7 @@ import 'package:madarek/shared/models/xp_award.dart';
 void main() {
   test('XP values match the table the rules enforce', () {
     expect(XpValues.lectureCompleted, 10);
-    expect(XpValues.forQuizType(QuizType.quiz), 15);
+    expect(XpValues.forQuizType(QuizType.quiz), 0);
     expect(XpValues.forQuizType(QuizType.homework), 20);
     expect(XpValues.forQuizType(QuizType.exam), 30);
     expect(XpValues.xpPerLevel, 100);
@@ -127,6 +127,22 @@ void main() {
     expect(first?.points, XpValues.exam);
     expect(second, isNull);
     expect((await repository.getStudentXp()).total, XpValues.exam);
+  });
+
+  test('A practice attempt earns no XP and writes no award', () async {
+    final repository = MockXpRepository();
+    final before = await repository.getStudentXp();
+
+    final award = await repository.awardForQuiz(
+      quizId: 'quiz-1',
+      quizType: QuizType.quiz,
+      submissionId: 'submission-practice-1',
+    );
+
+    expect(award, isNull);
+    final after = await repository.getStudentXp();
+    expect(after.total, before.total);
+    expect(after.quizAwards, before.quizAwards);
   });
 
   testWidgets('The student dashboard shows the XP total and level', (

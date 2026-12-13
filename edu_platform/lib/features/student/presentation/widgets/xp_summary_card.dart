@@ -115,9 +115,9 @@ class _XpBody extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           'محاضرة مكتملة +${XpValues.lectureCompleted} • '
-          'كويز +${XpValues.practiceQuiz} • '
           'واجب +${XpValues.homework} • '
-          'امتحان +${XpValues.exam}',
+          'امتحان +${XpValues.exam} • '
+          'الكويز التدريبي بلا نقاط',
           style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
         ),
       ],
