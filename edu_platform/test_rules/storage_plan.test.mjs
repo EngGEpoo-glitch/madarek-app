@@ -1,0 +1,125 @@
+// A lecture file follows the same plan rule as the lecture document: an ended
+// plan keeps what the student already opened and reaches nothing new.
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { doc, setDoc, Timestamp } from 'firebase/firestore';
+
+const testEnv = await initializeTestEnvironment({
+  projectId: 'madarek-rules-test',
+  firestore: {
+    rules: readFileSync('firestore.rules', 'utf8'),
+    host: '127.0.0.1',
+    port: 8099,
+  },
+  storage: {
+    rules: readFileSync('storage.rules', 'utf8'),
+    host: '127.0.0.1',
+    port: 9199,
+  },
+});
+
+const TEACHER = 'teacher-uid';
+const STUDENT_UID = 'student-uid';
+const SID = 'sid-1';
+const NEW_LECTURE = 'lecture-new';
+const OPENED_LECTURE = 'lecture-opened';
+const day = 24 * 60 * 60 * 1000;
+
+async function seed(endedPlan) {
+  await testEnv.clearFirestore();
+  await testEnv.clearStorage();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', STUDENT_UID), {
+      role: 'student',
+      name: 'طالب',
+      studentId: SID,
+    });
+    await setDoc(doc(db, 'students', SID), {
+      studentId: SID,
+      authUid: STUDENT_UID,
+      name: 'طالب',
+      teacherId: TEACHER,
+      grade: 3,
+      parentPhone: '0100000000',
+      status: 'active',
+      activationCode: 'CODE1234',
+      createdAt: Timestamp.now(),
+      totalScore: 0,
+      ...(endedPlan
+        ? { subscriptionEndsAt: Timestamp.fromDate(new Date(Date.now() - day)) }
+        : {}),
+    });
+    for (const id of [NEW_LECTURE, OPENED_LECTURE]) {
+      await setDoc(doc(db, 'lectures', id), {
+        title: 'محاضرة',
+        teacherId: TEACHER,
+        grade: 3,
+        sequence: 1,
+        videoUrl: '',
+        createdAt: Timestamp.now(),
+      });
+    }
+    await setDoc(doc(db, 'students', SID, 'progress', OPENED_LECTURE), {
+      studentId: SID,
+      lectureId: OPENED_LECTURE,
+      watchedPercent: 0.1,
+      lastPositionSeconds: 60,
+      durationSeconds: 600,
+      completed: false,
+      updatedAt: Timestamp.fromDate(new Date(Date.now() - 5 * day)),
+    });
+  });
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    for (const id of [NEW_LECTURE, OPENED_LECTURE]) {
+      await ctx.storage().ref(`lectures/${id}/notes.pdf`).putString('x');
+    }
+  });
+}
+
+const lines = [];
+let failed = false;
+async function read(name, lectureId, shouldPass) {
+  const storage = testEnv.authenticatedContext(STUDENT_UID).storage();
+  try {
+    await storage.ref(`lectures/${lectureId}/notes.pdf`).getBlob();
+    if (shouldPass) lines.push(`OK          ${name}`);
+    else {
+      failed = true;
+      lines.push(`VULNERABLE  ${name} (downloaded)`);
+    }
+  } catch (error) {
+    const denied = /PERMISSION_DENIED|permission-denied|unauthorized|403/i.test(
+      String(error?.message ?? error),
+    );
+    if (!shouldPass && denied) lines.push(`OK          ${name} (refused)`);
+    else {
+      failed = true;
+      lines.push(
+        `BROKEN      ${name} :: ${String(error?.message ?? error).slice(0, 160)}`,
+      );
+    }
+  }
+}
+
+await seed(true);
+await read('ended plan: the file of a lecture never opened', NEW_LECTURE, false);
+await read(
+  'ended plan: the file of a lecture already opened',
+  OPENED_LECTURE,
+  true,
+);
+
+await seed(false);
+await read(
+  'an active plan: the file of a lecture never opened',
+  NEW_LECTURE,
+  true,
+);
+
+console.log(lines.join('\n'));
+console.log(
+  failed ? '\nRESULT: FAILED.' : '\nRESULT: PASSED. Files follow the plan.',
+);
+await testEnv.cleanup();
+process.exit(failed ? 1 : 0);

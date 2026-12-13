@@ -420,7 +420,15 @@ service cloud.firestore {
       return isStudent()
         && authenticatedStudentId() == studentId
         && get(studentPath(studentId)).data.authUid == request.auth.uid
-        && studentCanAccessLectureProgress(studentId, lecture);
+        && studentCanAccessLectureProgress(studentId, lecture)
+        // An ended plan may continue a lecture the student already opened, and
+        // nothing else: progress is what the lecture XP award is built on, so a
+        // lecture they never opened must not become an award after the plan ran
+        // out.
+        && (
+          subscriptionActive(studentId)
+          || studentOpenedLecture(studentId, lectureId)
+        );
     }
 
     // Renewal: an unused code from the administrator extends a student's plan.
@@ -728,6 +736,10 @@ service cloud.firestore {
         && student.grade == quiz.grade
         && data.totalScore == quiz.totalScore
         && data.answers is map
+        // At least one answer: the hand-in writes the quiz lock in the same
+        // batch, so an empty submission would lock the assessment for the whole
+        // class without anybody having answered a question.
+        && data.answers.keys().size() >= 1
         && data.answers.keys().size() <= 200
         && data.submittedAt == request.time
         // An exam or a homework is handed in once, inside its own time limit.
