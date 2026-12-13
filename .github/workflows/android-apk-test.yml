@@ -1,10 +1,17 @@
 name: Android arm64 test APK
 
-# Throwaway workflow for one manual test build: a single arm64 APK so the file
-# is small enough to hand over. It never runs on push, never analyzes, never
-# tests, and never publishes a release. android-apk.yml is untouched.
+# Throwaway workflow for one test build: a single arm64 APK so the file is
+# small enough to hand over. It never analyzes, never tests, and never
+# publishes a release. android-apk.yml is untouched.
+#
+# workflow_dispatch alone cannot start a workflow that exists only on a
+# non-default branch (GitHub answers 404 / "Workflow not found" until the file
+# is on main), and pushing to main is out of scope here. So it also runs on a
+# push to this one branch, which is what actually starts the build.
 on:
   workflow_dispatch:
+  push:
+    branches: [fix/app-before-rules]
 
 jobs:
   android-arm64:
@@ -29,8 +36,31 @@ jobs:
       - name: Install packages
         run: flutter pub get
 
+      # Same signing key as the normal release build, so this APK installs over
+      # an already installed copy instead of demanding an uninstall first.
+      - name: Use the upload keystore when it is configured
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "No ANDROID_KEYSTORE_BASE64 secret is set; the APK will be debug signed."
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          {
+            echo "storeFile=upload-keystore.jks"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > android/key.properties
+
       - name: Build arm64 release APK
-        run: flutter build apk --release --target-platform android-arm64 --split-per-abi --build-number=${{ github.run_number }}
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: flutter build apk --release --target-platform android-arm64 --split-per-abi --build-number=${{ github.run_number }} --dart-define=GEMINI_API_KEY=$GEMINI_API_KEY
 
       - name: Upload the APK
         uses: actions/upload-artifact@v7
