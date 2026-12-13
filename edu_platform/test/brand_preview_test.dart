@@ -1,0 +1,107 @@
+// Previews of the existing screens in the approved identity, light and dark.
+//
+// These are renders produced by the widget test runner with mock repositories:
+// no Firebase, no network, no production project. They are not photographs of a
+// phone, and nothing here proves how a real device draws the screens.
+//
+// Run light:  flutter test test/brand_preview_test.dart --update-goldens
+// Run dark:   flutter test test/brand_preview_test.dart --update-goldens \
+//               --dart-define=BORHAN_DARK=true
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:madarek/app.dart';
+import 'package:madarek/core/providers/lecture_content_provider.dart';
+import 'package:madarek/core/providers/repository_providers.dart';
+import 'package:madarek/features/auth/data/repositories/mock_auth_repository.dart';
+import 'package:madarek/features/lecture/data/repositories/mock_lecture_content_repository.dart';
+import 'package:madarek/features/lecture/data/repositories/mock_lecture_repository.dart';
+import 'package:madarek/features/student/data/repositories/mock_student_repository.dart';
+import 'package:madarek/features/student/presentation/providers/student_providers.dart';
+
+const _dark = bool.fromEnvironment('BORHAN_DARK');
+const _suffix = _dark ? 'dark' : 'light';
+
+Future<void> _loadCairo() async {
+  final loader = FontLoader('Cairo');
+  for (final weight in [
+    'Cairo-Regular',
+    'Cairo-SemiBold',
+    'Cairo-Bold',
+    'Cairo-ExtraBold',
+    'Cairo-Black',
+  ]) {
+    loader.addFont(rootBundle.load('assets/fonts/$weight.ttf'));
+  }
+  await loader.load();
+
+  // The icon glyphs come from the engine's own font files, which a widget test
+  // does not bundle. Without them every icon draws as an empty square, which
+  // would misrepresent the screens in a preview.
+  final icons = File(
+    '${Platform.environment['FLUTTER_ROOT'] ?? '/tmp/flutter'}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+  );
+  if (icons.existsSync()) {
+    final iconLoader = FontLoader('MaterialIcons')
+      ..addFont(Future.value(icons.readAsBytesSync().buffer.asByteData()));
+    await iconLoader.load();
+  }
+}
+
+Widget _app() => ProviderScope(
+  overrides: [
+    authRepositoryProvider.overrideWithValue(MockAuthRepository()),
+    lectureRepositoryProvider.overrideWithValue(MockLectureRepository()),
+    lectureContentRepositoryProvider.overrideWithValue(
+      MockLectureContentRepository(),
+    ),
+    studentRepositoryProvider.overrideWithValue(MockStudentRepository()),
+  ],
+  child: const MadarekApp(),
+);
+
+Future<void> _shot(WidgetTester tester, String name) async {
+  await expectLater(
+    find.byType(MaterialApp),
+    matchesGoldenFile('goldens/${name}_$_suffix.png'),
+  );
+}
+
+void main() {
+  testWidgets('previews of the screens in the current identity', (tester) async {
+    await _loadCairo();
+    tester.view.physicalSize = const Size(1080, 2160);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_app());
+    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pumpAndSettle();
+    await _shot(tester, '01_login');
+
+    await tester.tap(find.text('إنشاء حساب طالب جديد'));
+    await tester.pumpAndSettle();
+    await _shot(tester, '02_registration');
+
+    await tester.tap(find.text('لدي حساب بالفعل — تسجيل الدخول'));
+    await tester.pumpAndSettle();
+
+    for (final (name, identifier) in [
+      ('03_student', 'student-001'),
+      ('04_teacher', 'teacher-001'),
+      ('05_admin', 'admin-001'),
+    ]) {
+      await tester.enterText(find.byType(TextField).first, identifier);
+      await tester.enterText(find.byType(TextField).last, 'test-password');
+      await tester.tap(find.text('دخول'));
+      await tester.pumpAndSettle();
+      await _shot(tester, name);
+      await tester.tap(find.byTooltip('تسجيل الخروج'));
+      await tester.pumpAndSettle();
+    }
+  });
+}

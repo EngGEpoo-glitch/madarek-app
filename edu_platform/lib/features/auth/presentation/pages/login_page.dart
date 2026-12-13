@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/borhan_theme.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../shared/models/app_user.dart';
 
@@ -33,9 +34,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: DecoratedBox(
-        decoration: const BoxDecoration(
+        // The page follows the theme: the light wash and the dark navy are the
+        // same gradient with the identity's own tokens.
+        decoration: BoxDecoration(
           gradient: LinearGradient(
-            colors: [Color(0xFFF8F9FC), AppTheme.primaryTint],
+            colors: [
+              BorhanColors.of(context).page,
+              BorhanColors.of(context).pageBottom,
+            ],
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
           ),
@@ -49,25 +55,27 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Container(
-                      width: 68,
-                      height: 68,
+                    Align(
+                      child: Container(
+                        width: 68,
+                        height: 68,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: AppTheme.primary,
                         borderRadius: BorderRadius.circular(22),
                         boxShadow: const [
                           BoxShadow(
-                            color: Color(0x335B4FE9),
+                            color: AppTheme.primaryShadow,
                             blurRadius: 22,
                             offset: Offset(0, 9),
                           ),
                         ],
                       ),
-                      child: const Icon(
-                        Icons.auto_stories_rounded,
-                        color: Colors.white,
-                        size: 34,
+                        child: const Icon(
+                          Icons.auto_stories_rounded,
+                          color: Colors.white,
+                          size: 34,
+                        ),
                       ),
                     ),
                     const UpdateBanner(),
@@ -80,7 +88,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     const SizedBox(height: 5),
                     Text(
                       'امتحانات ودرجات ومتابعة من مدرستك',
-                      style: TextStyle(color: Colors.grey.shade700),
+                      style: TextStyle(color: BorhanColors.of(context).muted),
                     ),
                     const SizedBox(height: 26),
                     Card(

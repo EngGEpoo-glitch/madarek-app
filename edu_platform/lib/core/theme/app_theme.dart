@@ -19,6 +19,9 @@ abstract final class AppTheme {
   /// A pale wash of the brand blue, for the tint behind an icon or a chip.
   static const Color primaryTint = Color(0xFFE8EEF8);
 
+  /// The soft shadow under the brand mark on the login screen.
+  static const Color primaryShadow = Color(0x33123A75);
+
   static ThemeData get light => BorhanTheme.light;
   static ThemeData get dark => BorhanTheme.dark;
 }
