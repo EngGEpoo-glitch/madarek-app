@@ -57,10 +57,11 @@ jobs:
             echo "keyPassword=$KEY_PASSWORD"
           } > android/key.properties
 
+      # No model key is passed any more: the app does not call Gemini, and a
+      # dart-define puts its value inside the signed APK where anyone holding
+      # the file can read it.
       - name: Build arm64 release APK
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: flutter build apk --release --target-platform android-arm64 --split-per-abi --build-number=${{ github.run_number }} --dart-define=GEMINI_API_KEY=$GEMINI_API_KEY
+        run: flutter build apk --release --target-platform android-arm64 --split-per-abi --build-number=${{ github.run_number }}
 
       - name: Upload the APK
         uses: actions/upload-artifact@v7

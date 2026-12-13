@@ -279,19 +279,25 @@ service cloud.firestore {
       return signedIn()
         && data.keys().hasAll([
           'studentId', 'authUid', 'name', 'teacherId', 'grade',
-          'parentPhone', 'status', 'deviceId', 'activationCode', 'createdAt',
-          'totalScore'
+          'parentPhone', 'status', 'activationCode', 'createdAt', 'totalScore'
         ])
         && data.keys().hasOnly([
           'studentId', 'authUid', 'name', 'teacherId', 'grade',
           'parentPhone', 'recoveryEmail', 'subscriptionEndsAt', 'status',
           'deviceId', 'activationCode', 'createdAt', 'totalScore'
         ])
-        // The phone the code is tied to: the student keeps no password, so the
-        // code is only worth something on the phone that registered it.
-        && data.deviceId is string
-        && data.deviceId.size() >= 12
-        && data.deviceId.size() <= 64
+        // The phone the code is tied to. Optional, like recoveryEmail, so a
+        // build that predates the binding still registers; such an account is
+        // bound on its first sign-in instead. When it is present it has to be
+        // shaped like an install id.
+        && (
+          !('deviceId' in data.keys())
+          || (
+            data.deviceId is string
+            && data.deviceId.size() >= 12
+            && data.deviceId.size() <= 64
+          )
+        )
         // The address a lost activation code is traced through. Optional so a
         // registration from the previous version still completes, and shaped
         // like an address when it is there.

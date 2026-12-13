@@ -149,31 +149,35 @@ await check('after a reset the student binds a new phone', () => bind(PHONE_B), 
 await check('after that, a third phone is refused', () => bind(PHONE_C), false);
 
 // 6. registration without a device id is refused, so no code can start unbound
-await testEnv.clearFirestore();
-await testEnv.withSecurityRulesDisabled(async (ctx) => {
-  const db = ctx.firestore();
-  await setDoc(doc(db, 'users', STUDENT_UID), {
-    role: 'student',
-    name: 'طالب',
-    studentId: SID,
+// One fresh, unspent code and the records registration reads.
+async function seedRegistration() {
+  await testEnv.clearFirestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', STUDENT_UID), {
+      role: 'student',
+      name: 'طالب',
+      studentId: SID,
+    });
+    await setDoc(doc(db, 'teachers', TEACHER), { name: 'مدرس', allowedGrades: [3] });
+    await setDoc(doc(db, 'packages', 'pkg-1'), {
+      name: 'باقة',
+      codeCount: 50,
+      durationDays: 30,
+      price: 100,
+    });
+    await setDoc(doc(db, 'codes', 'CODE1234'), {
+      code: 'CODE1234',
+      teacherId: TEACHER,
+      packageId: 'pkg-1',
+      allowedGrades: [3],
+      isUsed: false,
+      expiresAt: Timestamp.fromDate(new Date(Date.now() + 86400000)),
+      createdAt: Timestamp.now(),
+    });
   });
-  await setDoc(doc(db, 'teachers', TEACHER), { name: 'مدرس', allowedGrades: [3] });
-  await setDoc(doc(db, 'packages', 'pkg-1'), {
-    name: 'باقة',
-    codeCount: 50,
-    durationDays: 30,
-    price: 100,
-  });
-  await setDoc(doc(db, 'codes', 'CODE1234'), {
-    code: 'CODE1234',
-    teacherId: TEACHER,
-    packageId: 'pkg-1',
-    allowedGrades: [3],
-    isUsed: false,
-    expiresAt: Timestamp.fromDate(new Date(Date.now() + 86400000)),
-    createdAt: Timestamp.now(),
-  });
-});
+}
+
 const register = (extra = {}) => {
   const db = asStudent();
   return (async () => {
@@ -198,33 +202,21 @@ const register = (extra = {}) => {
     });
   })();
 };
+await seedRegistration();
 await check('registering with a device id', () => register({ deviceId: PHONE_A }), true);
-await testEnv.clearFirestore();
-await testEnv.withSecurityRulesDisabled(async (ctx) => {
-  const db = ctx.firestore();
-  await setDoc(doc(db, 'users', STUDENT_UID), {
-    role: 'student',
-    name: 'طالب',
-    studentId: SID,
-  });
-  await setDoc(doc(db, 'teachers', TEACHER), { name: 'مدرس', allowedGrades: [3] });
-  await setDoc(doc(db, 'packages', 'pkg-1'), {
-    name: 'باقة',
-    codeCount: 50,
-    durationDays: 30,
-    price: 100,
-  });
-  await setDoc(doc(db, 'codes', 'CODE1234'), {
-    code: 'CODE1234',
-    teacherId: TEACHER,
-    packageId: 'pkg-1',
-    allowedGrades: [3],
-    isUsed: false,
-    expiresAt: Timestamp.fromDate(new Date(Date.now() + 86400000)),
-    createdAt: Timestamp.now(),
-  });
-});
-await check('registering with no device id', () => register(), false);
+
+// A build that predates the binding sends no device id. It has to keep
+// registering, or the app already on people's phones stops creating accounts;
+// that account is bound on its first sign-in instead.
+await seedRegistration();
+await check('registering from the older build, with no device id', () => register(), true);
+
+await seedRegistration();
+await check(
+  'registering with a device id that is too short',
+  () => register({ deviceId: 'short' }),
+  false,
+);
 
 console.log(lines.join('\n'));
 console.log(
