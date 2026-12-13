@@ -123,7 +123,10 @@ class MockGradingRepository implements GradingRepository {
   ];
 
   @override
-  Future<List<GradingSubmission>> getSubmissionsToGrade() async {
+  Future<GradingQueuePage> getSubmissionsToGrade({
+    int pageSize = GradingRepository.pageSize,
+    String? cursor,
+  }) async {
     final submissions = _submissions.values.toList();
     submissions.sort((left, right) {
       if (left.isGraded != right.isGraded) return left.isGraded ? 1 : -1;
@@ -134,8 +137,24 @@ class MockGradingRepository implements GradingRepository {
       if (rightDate == null) return -1;
       return rightDate.compareTo(leftDate);
     });
-    return submissions;
+    final start = cursor == null
+        ? 0
+        : submissions.indexWhere((submission) => submission.id == cursor) + 1;
+    final from = start < 0 ? submissions.length : start;
+    final slice = submissions.skip(from).take(pageSize).toList();
+    return GradingQueuePage(
+      submissions: slice,
+      hasMore: from + slice.length < submissions.length,
+      cursor: slice.isEmpty ? cursor : slice.last.id,
+    );
   }
+
+  @override
+  Future<List<GradingSubmission>> getStudentSubmissions(
+    String studentId,
+  ) async => _submissions.values
+      .where((submission) => submission.studentId == studentId)
+      .toList(growable: false);
 
   @override
   Future<GradingSubmission> getSubmission(String submissionId) async {

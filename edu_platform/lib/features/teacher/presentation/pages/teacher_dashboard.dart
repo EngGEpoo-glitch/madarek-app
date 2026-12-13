@@ -22,7 +22,7 @@ class TeacherDashboard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final lectures = ref.watch(lecturesProvider);
     final pending =
-        ref.watch(gradingQueueProvider).asData?.value ??
+        ref.watch(gradingQueueProvider).asData?.value.submissions ??
         const <GradingSubmission>[];
     final pendingCount = pending
         .where((submission) => !submission.isGraded)

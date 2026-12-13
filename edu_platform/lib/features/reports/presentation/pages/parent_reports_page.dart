@@ -7,7 +7,6 @@ import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
 import '../../../../core/widgets/role_dashboard.dart';
 import '../../../../shared/models/app_user.dart';
-import '../../../../shared/models/grading_submission.dart';
 import '../../../../shared/models/parent_report.dart';
 import '../../../grading/presentation/providers/grading_providers.dart';
 import '../providers/parent_reports_providers.dart';
@@ -24,9 +23,6 @@ class ParentReportsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final students = ref.watch(teacherStudentPagesProvider);
-    final submissions =
-        ref.watch(gradingQueueProvider).asData?.value ??
-        const <GradingSubmission>[];
 
     return RoleDashboard(
       role: UserRole.teacher,
@@ -57,10 +53,7 @@ class ParentReportsPage extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
                   for (final student in state.students)
-                    _StudentReportCard(
-                      student: student,
-                      results: _resultsFor(submissions, student.id),
-                    ),
+                    _StudentReportCard(student: student),
                   if (state.hasMore) ...[
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
@@ -90,35 +83,12 @@ class ParentReportsPage extends ConsumerWidget {
     );
   }
 
-  /// The student's assessments, newest first, so the report reads like a
-  /// timeline of what the teacher has graded.
-  List<GradingSubmission> _resultsFor(
-    List<GradingSubmission> submissions,
-    String studentId,
-  ) {
-    final results = submissions
-        .where(
-          (submission) =>
-              submission.studentId == studentId && !submission.isPractice,
-        )
-        .toList();
-    results.sort((left, right) {
-      final leftDate = left.submittedAt;
-      final rightDate = right.submittedAt;
-      if (leftDate == null && rightDate == null) return 0;
-      if (leftDate == null) return 1;
-      if (rightDate == null) return -1;
-      return rightDate.compareTo(leftDate);
-    });
-    return results;
-  }
 }
 
 class _StudentReportCard extends ConsumerStatefulWidget {
-  const _StudentReportCard({required this.student, required this.results});
+  const _StudentReportCard({required this.student});
 
   final ParentReportStudent student;
-  final List<GradingSubmission> results;
 
   @override
   ConsumerState<_StudentReportCard> createState() => _StudentReportCardState();
@@ -130,10 +100,16 @@ class _StudentReportCardState extends ConsumerState<_StudentReportCard> {
   Future<void> _send() async {
     final number = widget.student.whatsappNumber;
     if (number == null || _opening) return;
+    // One student's results, read when the report is sent, instead of the
+    // teacher's whole grading queue.
+    final results = await ref
+        .read(gradingRepositoryProvider)
+        .getStudentSubmissions(widget.student.id);
+    if (!mounted) return;
     final report = ParentReport(
       studentName: widget.student.name,
       grade: widget.student.grade,
-      results: widget.results,
+      results: results,
       // The teacher signs the report themselves, so the parent knows who wrote.
       teacherName: ref.read(authControllerProvider)?.name,
     );

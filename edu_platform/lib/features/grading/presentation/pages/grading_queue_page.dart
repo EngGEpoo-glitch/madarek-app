@@ -34,7 +34,8 @@ class GradingQueuePage extends ConsumerWidget {
               : 'تعذر تحميل التسليمات.',
           onRetry: () => ref.invalidate(gradingQueueProvider),
         ),
-        data: (items) {
+        data: (state) {
+          final items = state.submissions;
           if (items.isEmpty) return const _EmptyGradingQueue();
           final pending = items.where((item) => !item.isGraded).toList();
           final graded = items.where((item) => item.isGraded).toList();
@@ -48,6 +49,17 @@ class GradingQueuePage extends ConsumerWidget {
                   fontWeight: FontWeight.w800,
                 ),
               ),
+              // The numbers count what is loaded. While older hand-ins are
+              // still unread the screen says so instead of implying the queue
+              // is empty.
+              if (state.hasMore)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    'فيه تسليمات أقدم لسه ما اتحمّلتش.',
+                    style: TextStyle(color: BorhanColors.of(context).muted),
+                  ),
+                ),
               const SizedBox(height: 8),
               if (pending.isEmpty)
                 Padding(
@@ -71,6 +83,29 @@ class GradingQueuePage extends ConsumerWidget {
                 const SizedBox(height: 8),
                 for (final submission in graded)
                   _SubmissionTile(submission: submission),
+              ],
+              if (state.hasMore) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const Key('load-more-submissions'),
+                  onPressed: state.loadingMore
+                      ? null
+                      : () => ref
+                            .read(gradingQueueProvider.notifier)
+                            .loadMore(),
+                  icon: state.loadingMore
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.expand_more_rounded),
+                  label: Text(
+                    state.loadingMore
+                        ? 'جارٍ تحميل بقية التسليمات...'
+                        : 'عرض المزيد من التسليمات',
+                  ),
+                ),
               ],
             ],
           );
