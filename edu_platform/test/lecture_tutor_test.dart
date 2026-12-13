@@ -2,12 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:madarek/core/error/failures.dart';
-import 'package:madarek/core/providers/lecture_content_provider.dart';
 import 'package:madarek/core/theme/app_theme.dart';
 import 'package:madarek/features/chat/domain/lecture_context.dart';
 import 'package:madarek/features/chat/presentation/pages/lecture_tutor_page.dart';
-import 'package:madarek/features/lecture/data/repositories/mock_lecture_content_repository.dart';
 import 'package:madarek/shared/models/lecture.dart';
 import 'package:madarek/shared/models/lecture_quiz.dart';
 
@@ -48,24 +45,7 @@ const _quiz = LectureQuiz(
   ],
 );
 
-class _TutorRepo extends MockLectureContentRepository {
-  _TutorRepo({this.failQuizzes = false});
-
-  final bool failQuizzes;
-  List<LectureQuiz> get quizzes => const [_quiz];
-
-  @override
-  Future<Lecture> getLecture(String lectureId) async => _lecture;
-
-  @override
-  Future<List<LectureQuiz>> getQuizzes(String lectureId) async {
-    if (failQuizzes) throw const AppFailure('تعذر تحميل الأسئلة.');
-    return quizzes;
-  }
-}
-
-Widget _page(_TutorRepo repo) => ProviderScope(
-  overrides: [lectureContentRepositoryProvider.overrideWithValue(repo)],
+Widget _page() => ProviderScope(
   child: MaterialApp(
     theme: AppTheme.light,
     builder: (context, child) => Directionality(
@@ -154,24 +134,17 @@ void main() {
   });
 
   group('the tutor screen', () {
-    testWidgets('opens on the lecture it was started from', (tester) async {
-      await tester.pumpWidget(_page(_TutorRepo()));
-      await tester.pumpAndSettle();
-
-      expect(find.text('اسأل عن: البناء الضوئي'), findsOneWidget);
-      expect(find.byType(TextField), findsOneWidget);
-    });
-
-    testWidgets('still opens when the questions cannot be read', (
+    testWidgets('says it is unavailable instead of opening a chat', (
       tester,
     ) async {
-      await tester.pumpWidget(_page(_TutorRepo(failQuizzes: true)));
+      await tester.pumpWidget(_page());
       await tester.pumpAndSettle();
 
-      // The tutor is there, knowing the lecture, without claiming it has no
-      // questions.
-      expect(find.text('اسأل عن: البناء الضوئي'), findsOneWidget);
-      expect(find.byType(TextField), findsOneWidget);
+      // The screen is still there, so the button that opens it leads
+      // somewhere that explains itself, but it does not pretend to answer.
+      expect(find.text('غير متاح'), findsOneWidget);
+      expect(find.text('اسأل المدرس الذكي'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
     });
   });
 }

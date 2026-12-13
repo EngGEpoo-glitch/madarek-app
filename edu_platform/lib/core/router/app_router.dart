@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/chat/presentation/pages/chat_bot_page.dart';
+import '../widgets/unavailable_feature_page.dart';
 import '../../features/account/presentation/pages/delete_account_page.dart';
 import '../../features/chat/presentation/pages/lecture_tutor_page.dart';
 import '../../features/admin/presentation/pages/admin_dashboard.dart';
@@ -80,9 +81,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/chat/ai-tutor',
-        builder: (context, state) => const ChatBotPage(
-          chatTitle: 'اسأل المدرس الذكي',
-          systemPrompt: 'أنت مدرس خبير. أجب على أسئلة الطالب بناءً على محتوى الفيديو التعليمي.',
+        builder: (context, state) => const UnavailableFeaturePage(
+          title: 'اسأل المدرس الذكي',
+          note: 'المساعد الذكي مش متاح حاليًا. اسأل المدرس نفسه أو الدعم الفني.',
         ),
       ),
       GoRoute(
