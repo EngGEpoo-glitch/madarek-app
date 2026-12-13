@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -154,11 +156,11 @@ class _StudentLectureList extends StatelessWidget {
                 : null,
             leading: CircleAvatar(
               backgroundColor: isUnlocked
-                  ? const Color(0xFFEDEBFF)
+                  ? AppTheme.primaryTint
                   : Colors.grey.shade200,
               child: Icon(
                 isUnlocked ? Icons.play_arrow_rounded : Icons.lock_rounded,
-                color: isUnlocked ? const Color(0xFF5B4FE9) : Colors.grey,
+                color: isUnlocked ? AppTheme.primary : Colors.grey,
               ),
             ),
             title: Text(

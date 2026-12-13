@@ -21,7 +21,8 @@ class RoleDashboard extends ConsumerWidget {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('مدارك', style: TextStyle(fontWeight: FontWeight.w900)),
+            // The wordmark belongs on the splash screen, not in the header.
+            // The header names the screen and, under it, the role and the user.
             if (user != null)
               Text(
                 '${role.label} • ${user.name}',

@@ -250,7 +250,7 @@ class _ReportDialogState extends State<_ReportDialog> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'سيصل البلاغ لفريق مدارك مع آخر رسائل هذه المحادثة.',
+          'سيصل البلاغ لفريق برهان مع آخر رسائل هذه المحادثة.',
           style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
         ),
         const SizedBox(height: 10),

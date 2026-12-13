@@ -168,7 +168,7 @@ class _RankedStudent extends StatelessWidget {
             if (rank == 1)
               const Icon(
                 Icons.emoji_events_rounded,
-                color: Color(0xFFFFB547),
+                color: AppTheme.accent,
                 size: 22,
               ),
           ],
@@ -178,10 +178,10 @@ class _RankedStudent extends StatelessWidget {
   }
 
   static Color _rankColor(int rank) => switch (rank) {
-    1 => const Color(0xFFFFB547),
+    1 => AppTheme.accent,
     2 => const Color(0xFFB9C0CE),
     3 => const Color(0xFFD08A57),
-    _ => const Color(0xFFEDEBFF),
+    _ => AppTheme.primaryTint,
   };
 }
 

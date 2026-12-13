@@ -44,7 +44,7 @@ class UpdateBanner extends ConsumerWidget {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                'يوجد إصدار أحدث من مدارك (${latest.version}). حدّث التطبيق للحصول على آخر التحسينات.',
+                'يوجد إصدار أحدث من برهان (${latest.version}). حدّث التطبيق للحصول على آخر التحسينات.',
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
             ),

@@ -311,8 +311,8 @@ class _ConfettiPiece {
   static List<_ConfettiPiece> scatter() {
     final random = math.Random(7);
     const colors = [
-      Color(0xFF5B4FE9),
-      Color(0xFFFFB547),
+      AppTheme.primary,
+      AppTheme.accent,
       Color(0xFF3FC1A0),
       Color(0xFFE8637A),
       Color(0xFF7E8BFF),

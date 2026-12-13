@@ -237,7 +237,7 @@ void main() {
     await tester.tap(find.text('إبلاغ الفريق'));
     await tester.pumpAndSettle();
 
-    expect(find.text('سيصل البلاغ لفريق مدارك مع آخر رسائل هذه المحادثة.'), findsOneWidget);
+    expect(find.text('سيصل البلاغ لفريق برهان مع آخر رسائل هذه المحادثة.'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).last, 'الامتحان لا يفتح عندي');
     await tester.pumpAndSettle();

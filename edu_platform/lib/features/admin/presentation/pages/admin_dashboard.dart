@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -47,7 +49,7 @@ class AdminDashboard extends ConsumerWidget {
                           title: 'إجمالي المدرسين',
                           value: '${value.totalTeachers}',
                           icon: Icons.school_rounded,
-                          tint: const Color(0xFF5B4FE9),
+                          tint: AppTheme.primary,
                         ),
                         const SizedBox(width: 10),
                         AdminStatCard(

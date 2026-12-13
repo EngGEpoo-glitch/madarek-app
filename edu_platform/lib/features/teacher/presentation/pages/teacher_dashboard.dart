@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -130,8 +132,8 @@ class _TeacherLectureCard extends StatelessWidget {
       child: ListTile(
         onTap: () => context.push('/lectures/${lecture.id}'),
         leading: const CircleAvatar(
-          backgroundColor: Color(0xFFEDEBFF),
-          child: Icon(Icons.play_lesson_rounded, color: Color(0xFF5B4FE9)),
+          backgroundColor: AppTheme.primaryTint,
+          child: Icon(Icons.play_lesson_rounded, color: AppTheme.primary),
         ),
         title: Text(
           lecture.title,

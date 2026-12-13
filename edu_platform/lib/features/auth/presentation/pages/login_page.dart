@@ -35,7 +35,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       body: DecoratedBox(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
-            colors: [Color(0xFFF8F9FC), Color(0xFFEDEBFF)],
+            colors: [Color(0xFFF8F9FC), AppTheme.primaryTint],
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
           ),
@@ -73,13 +73,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     const UpdateBanner(),
                     const SizedBox(height: 20),
                     Text(
-                      'مرحبًا بك في مدارك',
+                      'مرحبًا بك في برهان',
                       style: Theme.of(context).textTheme.headlineSmall
                           ?.copyWith(fontWeight: FontWeight.w900),
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      'مداركك تبدأ من هنا',
+                      'امتحانات ودرجات ومتابعة من مدرستك',
                       style: TextStyle(color: Colors.grey.shade700),
                     ),
                     const SizedBox(height: 26),
@@ -158,7 +158,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     ),
                     const SizedBox(height: 18),
                     Text(
-                      'اتصال آمن بحسابك على مدارك',
+                      'اتصال آمن بحسابك على برهان',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: Colors.grey.shade600,

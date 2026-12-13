@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -115,7 +117,7 @@ class _ReportTileState extends ConsumerState<_ReportTile> {
 
   Color get _tint => switch (report.status) {
     SupportStatus.newReport => const Color(0xFFE49828),
-    SupportStatus.open => const Color(0xFF5B4FE9),
+    SupportStatus.open => AppTheme.primary,
     SupportStatus.closed => const Color(0xFF18A874),
   };
 

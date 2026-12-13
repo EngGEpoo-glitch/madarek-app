@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -46,13 +48,13 @@ class TeacherManagementPage extends ConsumerWidget {
                     vertical: 6,
                   ),
                   leading: CircleAvatar(
-                    backgroundColor: const Color(0xFFEDEBFF),
+                    backgroundColor: AppTheme.primaryTint,
                     child: Text(
                       teacher.name.isEmpty
                           ? 'م'
                           : teacher.name.characters.first,
                       style: const TextStyle(
-                        color: Color(0xFF5B4FE9),
+                        color: AppTheme.primary,
                         fontWeight: FontWeight.bold,
                       ),
                     ),

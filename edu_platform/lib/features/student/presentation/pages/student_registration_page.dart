@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -52,11 +54,11 @@ class _StudentRegistrationPageState
                       const Icon(
                         Icons.school_rounded,
                         size: 46,
-                        color: Color(0xFF5B4FE9),
+                        color: AppTheme.primary,
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'ابدأ رحلتك في مدارك',
+                        'ابدأ رحلتك في برهان',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.titleLarge
                             ?.copyWith(fontWeight: FontWeight.w900),

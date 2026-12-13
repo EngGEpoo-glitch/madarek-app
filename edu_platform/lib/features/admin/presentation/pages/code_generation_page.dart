@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -96,7 +98,7 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
               ),
               Text(
                 '${_generatedCodes.length} كود',
-                style: const TextStyle(color: Color(0xFF5B4FE9)),
+                style: const TextStyle(color: AppTheme.primary),
               ),
             ],
           ),

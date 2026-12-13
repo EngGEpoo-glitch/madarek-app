@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failures.dart';
@@ -20,8 +22,8 @@ class XpSummaryCard extends ConsumerWidget {
           loading: () => const Row(
             children: [
               CircleAvatar(
-                backgroundColor: Color(0xFFEDEBFF),
-                child: Icon(Icons.stars_rounded, color: Color(0xFF5B4FE9)),
+                backgroundColor: AppTheme.primaryTint,
+                child: Icon(Icons.stars_rounded, color: AppTheme.primary),
               ),
               SizedBox(width: 12),
               Expanded(child: Text('جارٍ تحميل نقاط الخبرة...')),
@@ -30,8 +32,8 @@ class XpSummaryCard extends ConsumerWidget {
           error: (error, stackTrace) => Row(
             children: [
               const CircleAvatar(
-                backgroundColor: Color(0xFFEDEBFF),
-                child: Icon(Icons.stars_rounded, color: Color(0xFF5B4FE9)),
+                backgroundColor: AppTheme.primaryTint,
+                child: Icon(Icons.stars_rounded, color: AppTheme.primary),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -64,8 +66,8 @@ class _XpBody extends StatelessWidget {
         Row(
           children: [
             const CircleAvatar(
-              backgroundColor: Color(0xFFEDEBFF),
-              child: Icon(Icons.stars_rounded, color: Color(0xFF5B4FE9)),
+              backgroundColor: AppTheme.primaryTint,
+              child: Icon(Icons.stars_rounded, color: AppTheme.primary),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -90,9 +92,9 @@ class _XpBody extends StatelessWidget {
               label: Text('المستوى ${summary.level}'),
               labelStyle: const TextStyle(
                 fontWeight: FontWeight.w700,
-                color: Color(0xFF5B4FE9),
+                color: AppTheme.primary,
               ),
-              backgroundColor: const Color(0xFFEDEBFF),
+              backgroundColor: AppTheme.primaryTint,
               side: BorderSide.none,
             ),
           ],
