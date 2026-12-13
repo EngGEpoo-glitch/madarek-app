@@ -153,7 +153,7 @@ class _VideoTabState extends ConsumerState<_VideoTab> {
   Widget build(BuildContext context) {
     final videoUrl = widget.lecture.videoUrl?.trim() ?? '';
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(20),
       children: [
         if (widget.isTeacher) ...[
           TextField(
@@ -190,7 +190,7 @@ class _VideoTabState extends ConsumerState<_VideoTab> {
         else
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(18),
+              padding: const EdgeInsets.all(20),
               child: Column(
                 children: [
                   const Icon(

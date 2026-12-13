@@ -8,6 +8,7 @@ import '../../../../core/error/failures.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
+import '../../../../core/widgets/app_password_field.dart';
 import '../../domain/models/teacher_profile.dart';
 import '../providers/admin_providers.dart';
 
@@ -24,7 +25,7 @@ class TeacherManagementPage extends ConsumerWidget {
         onRetry: () => ref.invalidate(teacherPagesProvider),
       ),
       data: (state) => ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         children: [
           AppButton.primary(
             label: 'إضافة مدرس',
@@ -194,14 +195,11 @@ class _TeacherFormDialogState extends ConsumerState<_TeacherFormDialog> {
               ),
               if (widget.teacher == null) ...[
                 const SizedBox(height: 10),
-                TextField(
+                AppPasswordField(
                   controller: _passwordController,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'كلمة المرور الأولية',
-                    helperText:
-                        'أدخل 6 أحرف على الأقل، ثم شاركها مع المدرس بأمان.',
-                  ),
+                  labelText: 'كلمة المرور الأولية',
+                  helperText:
+                      'أدخل 6 أحرف على الأقل، ثم شاركها مع المدرس بأمان.',
                 ),
               ],
               const SizedBox(height: 16),

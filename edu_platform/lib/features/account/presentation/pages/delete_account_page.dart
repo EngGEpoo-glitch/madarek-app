@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/config/app_links.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/widgets/app_password_field.dart';
 import '../providers/account_providers.dart';
 
 /// The screen Play requires: delete the account from inside the app.
@@ -95,15 +96,12 @@ class _DeleteAccountPageState extends ConsumerState<DeleteAccountPage> {
             // The password is what proves the person tapping delete owns the
             // account. It is checked before anything is removed, so a refusal
             // costs nothing.
-            TextField(
-              key: const Key('delete-password'),
+            AppPasswordField(
+              fieldKey: const Key('delete-password'),
               controller: _passwordController,
-              obscureText: true,
+              labelText: 'كلمة المرور',
               textDirection: TextDirection.ltr,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'كلمة المرور',
-              ),
             ),
             const SizedBox(height: 16),
             FilledButton(

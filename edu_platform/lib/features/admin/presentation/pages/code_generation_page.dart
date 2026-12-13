@@ -29,11 +29,11 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
     final packages = ref.watch(packagesProvider);
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(20),
       children: [
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -105,7 +105,7 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
           const SizedBox(height: 10),
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(16),
               child: SelectableText(
                 _generatedCodes.join('\n'),
                 textAlign: TextAlign.center,

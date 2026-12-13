@@ -142,7 +142,7 @@ class _RankedStudent extends StatelessWidget {
       key: Key('honor-rank-${entry.studentId}'),
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         child: Row(
           children: [
             Container(

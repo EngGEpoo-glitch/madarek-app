@@ -270,7 +270,7 @@ class _LectureVideoPlayerPageState
                           : _error != null
                           ? Center(
                               child: Padding(
-                                padding: const EdgeInsets.all(18),
+                                padding: const EdgeInsets.all(20),
                                 child: Text(
                                   _error!,
                                   textAlign: TextAlign.center,

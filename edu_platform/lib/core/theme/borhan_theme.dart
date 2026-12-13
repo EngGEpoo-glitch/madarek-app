@@ -22,6 +22,8 @@ class BorhanTokens {
     required this.card,
     required this.cardHigh,
     required this.inset,
+    required this.control,
+    required this.controlBorder,
     required this.ink,
     required this.muted,
     required this.faint,
@@ -51,6 +53,13 @@ class BorhanTokens {
 
   /// سطح الغائر: خانات الإدخال والشرائح.
   final Color inset;
+
+  /// سطح الأزرار الثانوية والأشياء اللي بتتقري كزر مش كخانة إدخال.
+  /// في الوضع الداكن لازم يبان فوق الكارت، فمش هو نفس `inset`.
+  final Color control;
+
+  /// حدود السطح الثانوي.
+  final Color controlBorder;
 
   /// لون النص الأساسي.
   final Color ink;
@@ -86,6 +95,8 @@ const BorhanTokens _lightTokens = BorhanTokens(
   card: Color(0xFFFFFFFF),
   cardHigh: Color(0xFFFFFFFF),
   inset: Color(0xFFF1EFE8),
+  control: Color(0xFFF1EFE8),
+  controlBorder: Color(0x1714121A),
   ink: Color(0xFF16151B),
   muted: Color(0xFF6D6B77),
   faint: Color(0xFF9B99A4),
@@ -108,6 +119,10 @@ const BorhanTokens _darkTokens = BorhanTokens(
   card: Color(0xFF191921),
   cardHigh: Color(0xFF212129),
   inset: Color(0xFF101015),
+  // Visible on the dark card (#191921) and page (#15151B): the old grey was
+  // the same tone as the background, which is why secondary buttons vanished.
+  control: Color(0xFF2A2A34),
+  controlBorder: Color(0x33FFFFFF),
   ink: Color(0xFFF5F3F0),
   muted: Color(0xFF9E9CA9),
   faint: Color(0xFF74727F),
@@ -338,8 +353,8 @@ abstract final class BorhanTheme {
         style: FilledButton.styleFrom(
           backgroundColor: t.gold,
           foregroundColor: t.goldInk,
-          disabledBackgroundColor: t.inset,
-          disabledForegroundColor: t.faint,
+          disabledBackgroundColor: t.control,
+          disabledForegroundColor: t.muted,
           // 48 tall as specified, but not infinite wide: Size.fromHeight sets
           // an infinite minimum width, and a button inside a Row then has no
           // width to lay out and the screen fails.
@@ -354,8 +369,11 @@ abstract final class BorhanTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: t.ink,
-          backgroundColor: t.inset,
-          side: BorderSide(color: t.hairline),
+          // A secondary button has to read as a button in both modes. The
+          // field surface (inset) is deliberately invisible in dark, so the
+          // button takes the control surface and a visible edge instead.
+          backgroundColor: t.control,
+          side: BorderSide(color: t.controlBorder),
           // 48 tall as specified, but not infinite wide: Size.fromHeight sets
           // an infinite minimum width, and a button inside a Row then has no
           // width to lay out and the screen fails.

@@ -131,7 +131,7 @@ class _SubmissionTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         onTap: () => context.push('/teacher/grading/${submission.id}'),
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(16),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

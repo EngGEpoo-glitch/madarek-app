@@ -9,6 +9,7 @@ import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/borhan_theme.dart';
 import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/app_password_field.dart';
 import '../../../../shared/models/app_user.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
@@ -49,7 +50,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         child: SafeArea(
           child: Center(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(22),
+              padding: const EdgeInsets.all(20),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 440),
                 child: Column(
@@ -120,15 +121,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                               ),
                             ),
                             const SizedBox(height: 12),
-                            TextField(
+                            AppPasswordField(
                               controller: _passwordController,
-                              obscureText: true,
+                              labelText: 'كلمة المرور',
+                              prefixIcon: Icons.lock_outline_rounded,
                               textInputAction: TextInputAction.done,
                               onSubmitted: (_) => _login(),
-                              decoration: const InputDecoration(
-                                labelText: 'كلمة المرور',
-                                prefixIcon: Icon(Icons.lock_outline_rounded),
-                              ),
                             ),
                             const SizedBox(height: 16),
                             AppButton.primary(

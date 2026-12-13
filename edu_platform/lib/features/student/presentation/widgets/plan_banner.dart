@@ -67,7 +67,7 @@ class _PlanBannerState extends ConsumerState<PlanBanner> {
       // pale blue under near-white text in dark mode.
       color: colors.blueSoft,
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

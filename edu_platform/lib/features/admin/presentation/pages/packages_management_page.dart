@@ -24,7 +24,7 @@ class PackagesManagementPage extends ConsumerWidget {
         onRetry: () => ref.invalidate(packagesProvider),
       ),
       data: (items) => ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         children: [
           AppButton.primary(
             label: 'إنشاء باقة جديدة',

@@ -176,7 +176,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
   Widget _questionCard(QuizQuestion question, int index) => Card(
     margin: const EdgeInsets.symmetric(vertical: 8),
     child: Padding(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
