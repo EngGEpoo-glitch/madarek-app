@@ -89,7 +89,6 @@ class _DeleteAccountPageState extends ConsumerState<DeleteAccountPage> {
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 hintText: _confirmationWord,
-                border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 14),
@@ -104,7 +103,6 @@ class _DeleteAccountPageState extends ConsumerState<DeleteAccountPage> {
               onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(
                 labelText: 'كلمة المرور',
-                border: OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 16),

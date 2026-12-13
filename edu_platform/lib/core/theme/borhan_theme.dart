@@ -294,30 +294,44 @@ abstract final class BorhanTheme {
           side: BorderSide(color: t.hairline),
         ),
       ),
+      // One field style for the whole app. The floating label needs a gap in
+      // the border wide enough to hold it and a label style small enough to sit
+      // in that gap: without both, a filled field draws its label across the top
+      // line and the text becomes unreadable.
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: t.inset,
+        isDense: false,
         contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
         hintStyle: BorhanType.bodySmall.copyWith(color: t.faint),
         labelStyle: BorhanType.bodySmall.copyWith(color: t.muted),
+        floatingLabelStyle: BorhanType.caption.copyWith(
+          color: t.muted,
+          height: 1,
+        ),
+        floatingLabelBehavior: FloatingLabelBehavior.auto,
         prefixIconColor: t.muted,
         suffixIconColor: t.muted,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(BorhanRadius.field),
           borderSide: BorderSide(color: t.hairline),
+          gapPadding: 6,
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(BorhanRadius.field),
           borderSide: BorderSide(color: t.hairline),
+          gapPadding: 6,
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(BorhanRadius.field),
           borderSide: BorderSide(color: t.blue, width: 1.5),
+          gapPadding: 6,
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(BorhanRadius.field),
           borderSide: BorderSide(color: t.danger),
+          gapPadding: 6,
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(

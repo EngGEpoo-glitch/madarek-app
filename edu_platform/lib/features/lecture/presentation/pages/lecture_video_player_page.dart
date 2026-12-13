@@ -385,7 +385,6 @@ class _LectureVideoPlayerPageState
             maxLength: 1000,
             decoration: const InputDecoration(
               hintText: 'اكتب سؤالك عن المحاضرة...',
-              border: OutlineInputBorder(),
             ),
           ),
           actions: [

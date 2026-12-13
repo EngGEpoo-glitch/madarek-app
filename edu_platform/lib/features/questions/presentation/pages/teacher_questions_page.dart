@@ -286,7 +286,6 @@ class _AnswerDialogState extends State<_AnswerDialog> {
               maxLength: 2000,
               decoration: const InputDecoration(
                 hintText: 'اكتب ردك للطالب...',
-                border: OutlineInputBorder(),
               ),
             ),
           ],

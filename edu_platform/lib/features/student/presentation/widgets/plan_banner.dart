@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failures.dart';
-import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/borhan_theme.dart';
 import '../providers/student_providers.dart';
 
 /// Says the plan has ended and takes the code that renews it.
@@ -60,9 +60,12 @@ class _PlanBannerState extends ConsumerState<PlanBanner> {
   @override
   Widget build(BuildContext context) {
     final endsAt = widget.endsAt;
+    final colors = BorhanColors.of(context);
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      color: AppTheme.primaryTint,
+      // A tinted panel that flips with the theme: the light-mode constant went
+      // pale blue under near-white text in dark mode.
+      color: colors.blueSoft,
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -70,22 +73,26 @@ class _PlanBannerState extends ConsumerState<PlanBanner> {
           children: [
             Row(
               children: [
-                const Icon(Icons.event_busy_rounded, color: AppTheme.primary),
+                Icon(Icons.event_busy_rounded, color: colors.blue),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     endsAt == null
                         ? 'الباقة انتهت.'
                         : 'الباقة انتهت في ${_date(endsAt)}.',
-                    style: const TextStyle(fontWeight: FontWeight.w800),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: colors.ink,
+                    ),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 6),
-            const Text(
+            Text(
               'المحاضرات اللي فتحتها قبل كده لسه متاحة. اللي بعد كده محتاج تجديد: '
               'خد كود من المدرس أو الأدمن واكتبه هنا.',
+              style: TextStyle(color: colors.muted),
             ),
             const SizedBox(height: 10),
             TextField(

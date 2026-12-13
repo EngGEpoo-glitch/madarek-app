@@ -140,7 +140,6 @@ class _SupportContactPageState extends ConsumerState<SupportContactPage> {
               maxLines: 4,
               decoration: const InputDecoration(
                 labelText: 'وصف المشكلة',
-                border: OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 8),

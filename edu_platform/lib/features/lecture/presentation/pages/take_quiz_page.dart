@@ -218,7 +218,6 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
               },
               decoration: const InputDecoration(
                 labelText: 'اكتب إجابتك',
-                border: OutlineInputBorder(),
               ),
             ),
         ],

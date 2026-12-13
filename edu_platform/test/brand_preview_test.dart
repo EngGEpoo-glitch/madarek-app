@@ -27,8 +27,10 @@ import 'package:madarek/features/exam/data/exam_start_repository.dart';
 import 'package:madarek/features/exam/data/secure_screen.dart';
 import 'package:madarek/features/grading/data/repositories/mock_grading_repository.dart';
 import 'package:madarek/features/grading/presentation/providers/grading_providers.dart';
+import 'package:madarek/features/grading/presentation/pages/grade_submission_page.dart';
 import 'package:madarek/features/grading/presentation/pages/grading_queue_page.dart';
 import 'package:madarek/features/legal/presentation/pages/privacy_policy_page.dart';
+import 'package:madarek/features/student/presentation/widgets/plan_banner.dart';
 import 'package:madarek/features/lecture/presentation/pages/lecture_details_page.dart';
 import 'package:madarek/features/lecture/presentation/pages/take_quiz_page.dart';
 import 'package:madarek/shared/models/app_user.dart';
@@ -139,9 +141,26 @@ void main() {
       ('06_lecture', const LectureDetailsPage(lectureId: 'lecture-1'), student),
       ('07_exam', const TakeQuizPage(quizId: 'quiz-1'), student),
       ('08_grading', const GradingQueuePage(), teacher),
+      (
+        '12_field',
+        const Scaffold(body: _FieldPreview()),
+        student,
+      ),
+      (
+        '11_grade_submission',
+        const GradeSubmissionPage(submissionId: 'grading-sub-1'),
+        teacher,
+      ),
       // The policy has to show the owner's address in the body, so it is
       // previewed like the rest of the screens.
       ('09_privacy', const PrivacyPolicyPage(), student),
+      // The plan-ended panel is a state, not a screen: it is previewed on its
+      // own so its contrast is checked in both modes.
+      (
+        '10_plan_ended',
+        Scaffold(body: PlanBanner(endsAt: DateTime(2026, 12, 1))),
+        student,
+      ),
     ]) {
       await tester.pumpWidget(_scoped(home: home, user: user));
       await tester.pump();
@@ -152,6 +171,31 @@ void main() {
       await tester.pump();
     }
   });
+}
+
+/// A filled field with its label floated, which is the state the label gap has
+/// to survive.
+class _FieldPreview extends StatelessWidget {
+  const _FieldPreview();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(24),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextFormField(
+          initialValue: 'CODE1234',
+          decoration: const InputDecoration(labelText: 'كود التفعيل'),
+        ),
+        const SizedBox(height: 16),
+        TextFormField(
+          initialValue: 'أحمد محمد',
+          decoration: const InputDecoration(labelText: 'اسم الطالب'),
+        ),
+      ],
+    ),
+  );
 }
 
 Widget _scoped({required Widget home, AppUser? user}) => ProviderScope(

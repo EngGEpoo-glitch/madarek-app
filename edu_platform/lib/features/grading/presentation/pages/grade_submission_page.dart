@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/borhan_theme.dart';
 
-import '../../../../core/theme/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -325,7 +324,10 @@ class _QuestionCard extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: AppTheme.primaryTint,
+                // The answer sits on the theme's tint and uses the theme's ink:
+                // the light-mode constant turned the box pale blue with
+                // near-white text in dark mode.
+                color: BorhanColors.of(context).blueSoft,
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Column(
