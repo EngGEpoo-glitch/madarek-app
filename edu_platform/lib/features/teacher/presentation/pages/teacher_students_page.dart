@@ -54,7 +54,7 @@ class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
                   const SizedBox(height: 4),
                   Text(
                     'كل كود مربوط بموبايل واحد. لو الطالب غيّر موبايله، صفّر الجهاز من هنا ويدخل من الجديد.',
-                    style: TextStyle(color: Colors.grey.shade600),
+                    style: TextStyle(color: BorhanColors.of(context).muted),
                   ),
                   const SizedBox(height: 12),
                   for (final student in state.students)
@@ -154,7 +154,7 @@ class _StudentDeviceCard extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         'الصف ${student.grade}',
-                        style: TextStyle(color: Colors.grey.shade600),
+                        style: TextStyle(color: BorhanColors.of(context).muted),
                       ),
                     ],
                   ),

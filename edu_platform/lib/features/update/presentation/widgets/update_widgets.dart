@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../data/update_source.dart';
 import '../providers/update_providers.dart';
@@ -18,7 +19,7 @@ class VersionLabel extends ConsumerWidget {
     return Text(
       'الإصدار ${installed.label}',
       textAlign: TextAlign.center,
-      style: style ?? TextStyle(color: Colors.grey.shade600, fontSize: 12),
+      style: style ?? TextStyle(color: BorhanColors.of(context).muted, fontSize: 12),
     );
   }
 }

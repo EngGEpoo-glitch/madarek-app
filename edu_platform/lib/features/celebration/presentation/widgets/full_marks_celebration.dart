@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/models/xp_award.dart';
@@ -192,7 +193,7 @@ class _CelebrationCard extends StatelessWidget {
           Text(
             'أجبت على كل الأسئلة إجابة كاملة.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14, color: Colors.grey.shade700),
+            style: TextStyle(fontSize: 14, color: BorhanColors.of(context).muted),
           ),
           const SizedBox(height: 16),
           Container(
@@ -216,7 +217,7 @@ class _CelebrationCard extends StatelessWidget {
             Text(
               'وربحت ${xpPointsLabel(award.points!)}',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+              style: TextStyle(fontSize: 13, color: BorhanColors.of(context).muted),
             ),
           ],
           const SizedBox(height: 20),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/widgets/error_view.dart';
@@ -43,7 +44,7 @@ class MyReportsPage extends ConsumerWidget {
                   const SizedBox(height: 4),
                   Text(
                     'كل مشكلة أرسلتها للفريق وحالتها الآن.',
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                    style: TextStyle(fontSize: 12, color: BorhanColors.of(context).muted),
                   ),
                   const SizedBox(height: 14),
                   for (final report in items) _MyReportCard(report: report),
@@ -109,7 +110,7 @@ class _MyReportCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               formatDateTimeAr(report.createdAt),
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+              style: TextStyle(fontSize: 11, color: BorhanColors.of(context).muted),
             ),
           ],
         ),
@@ -142,7 +143,7 @@ class _EmptyReports extends StatelessWidget {
           Text(
             'إن واجهت مشكلة، أبلغ الفريق من محادثة الدعم الفني وستجدها هنا.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey.shade600),
+            style: TextStyle(color: BorhanColors.of(context).muted),
           ),
         ],
       ),

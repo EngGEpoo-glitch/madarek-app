@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/lecture_content_provider.dart';
@@ -137,7 +138,7 @@ class _ResultTile extends StatelessWidget {
             if (!result.isGraded)
               Text(
                 'من ${result.totalScore}',
-                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                style: TextStyle(fontSize: 11, color: BorhanColors.of(context).muted),
               ),
           ],
         ),

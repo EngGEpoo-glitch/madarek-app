@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc, Timestamp } from 'firebase/firestore';
+import { getMetadata, ref as storageRef, uploadString } from 'firebase/storage';
 
 const testEnv = await initializeTestEnvironment({
   projectId: 'madarek-rules-test',
@@ -72,7 +73,10 @@ async function seed(endedPlan) {
   });
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     for (const id of [NEW_LECTURE, OPENED_LECTURE]) {
-      await ctx.storage().ref(`lectures/${id}/notes.pdf`).putString('x');
+      await uploadString(
+        storageRef(ctx.storage(), `lectures/${id}/notes.pdf`),
+        'x',
+      );
     }
   });
 }
@@ -82,7 +86,10 @@ let failed = false;
 async function read(name, lectureId, shouldPass) {
   const storage = testEnv.authenticatedContext(STUDENT_UID).storage();
   try {
-    await storage.ref(`lectures/${lectureId}/notes.pdf`).getBlob();
+    // Reading the object's metadata is a read of the object in the rules, and
+    // it is the same permission a download needs. getBlob itself only works in
+    // a browser, which this harness is not.
+    await getMetadata(storageRef(storage, `lectures/${lectureId}/notes.pdf`));
     if (shouldPass) lines.push(`OK          ${name}`);
     else {
       failed = true;

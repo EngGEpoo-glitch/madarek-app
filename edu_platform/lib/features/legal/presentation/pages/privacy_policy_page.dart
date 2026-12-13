@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 /// The contact address the policy points at: where a parent or a student asks
 /// about their data, or asks for the account to be deleted.
@@ -90,7 +91,7 @@ class PrivacyPolicyPage extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             'آخر تحديث: 13 ديسمبر 2026',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            style: TextStyle(fontSize: 12, color: BorhanColors.of(context).muted),
           ),
           const SizedBox(height: 16),
           for (final section in _sections) ...[

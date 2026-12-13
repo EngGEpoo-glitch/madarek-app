@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/widgets/app_button.dart';
@@ -44,7 +45,7 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
                 const SizedBox(height: 5),
                 Text(
                   'سيتم إنشاء 50 كودًا فريدًا، طول كل كود 8 أحرف، وربطها بالمدرس والباقة.',
-                  style: TextStyle(color: Colors.grey.shade600),
+                  style: TextStyle(color: BorhanColors.of(context).muted),
                 ),
                 const SizedBox(height: 18),
                 teachers.when(

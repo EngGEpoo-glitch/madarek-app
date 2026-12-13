@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/widgets/app_message.dart';
@@ -130,7 +131,7 @@ class _SupportContactPageState extends ConsumerState<SupportContactPage> {
             const SizedBox(height: 6),
             Text(
               'اكتب المشكلة هنا وابعت بلاغ، والفريق بيشوفه من لوحة الدعم.',
-              style: TextStyle(color: Colors.grey.shade600),
+              style: TextStyle(color: BorhanColors.of(context).muted),
             ),
             const SizedBox(height: 10),
             TextField(

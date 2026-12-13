@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/auth_provider.dart';
@@ -49,7 +50,7 @@ class ParentReportsPage extends ConsumerWidget {
                   const SizedBox(height: 4),
                   Text(
                     'اضغط واتساب لإرسال تقرير درجات الطالب إلى ولي الأمر.',
-                    style: TextStyle(color: Colors.grey.shade600),
+                    style: TextStyle(color: BorhanColors.of(context).muted),
                   ),
                   const SizedBox(height: 12),
                   for (final student in state.students)
@@ -160,7 +161,7 @@ class _StudentReportCardState extends ConsumerState<_StudentReportCard> {
                         'الصف ${widget.student.grade}',
                         style: TextStyle(
                           fontSize: 12,
-                          color: Colors.grey.shade600,
+                          color: BorhanColors.of(context).muted,
                         ),
                       ),
                     ],
@@ -240,7 +241,7 @@ class _EmptyReports extends StatelessWidget {
           Text(
             'سيظهر هنا طلابك لإرسال تقارير درجاتهم إلى أولياء الأمور.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey.shade600),
+            style: TextStyle(color: BorhanColors.of(context).muted),
           ),
         ],
       ),

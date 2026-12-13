@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../shared/models/xp_award.dart';
@@ -110,7 +111,7 @@ class _XpBody extends StatelessWidget {
         const SizedBox(height: 6),
         Text(
           'باقي ${summary.xpToNextLevel} نقطة للمستوى ${summary.level + 1}',
-          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          style: TextStyle(fontSize: 12, color: BorhanColors.of(context).muted),
         ),
         const SizedBox(height: 4),
         Text(
@@ -118,7 +119,7 @@ class _XpBody extends StatelessWidget {
           'واجب +${XpValues.homework} • '
           'امتحان +${XpValues.exam} • '
           'الكويز التدريبي بلا نقاط',
-          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          style: TextStyle(fontSize: 12, color: BorhanColors.of(context).muted),
         ),
       ],
     );

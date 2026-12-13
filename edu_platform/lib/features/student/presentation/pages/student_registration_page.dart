@@ -4,6 +4,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/widgets/app_button.dart';
@@ -69,7 +70,7 @@ class _StudentRegistrationPageState
                       Text(
                         'استخدم كود التفعيل الذي أعطاه لك مدرسك.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.grey.shade700),
+                        style: TextStyle(color: BorhanColors.of(context).muted),
                       ),
                       const SizedBox(height: 22),
                       TextField(

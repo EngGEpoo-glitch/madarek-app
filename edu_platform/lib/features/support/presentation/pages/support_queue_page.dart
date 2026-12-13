@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/widgets/error_view.dart';
@@ -66,7 +67,7 @@ class _QueueList extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           'كل بلاغ وصل من محادثة الدعم، مع ما كتبه صاحبه.',
-          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          style: TextStyle(fontSize: 12, color: BorhanColors.of(context).muted),
         ),
         const SizedBox(height: 14),
         if (fresh.isNotEmpty) ...[
@@ -149,7 +150,7 @@ class _ReportTileState extends ConsumerState<_ReportTile> {
               report.summary,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: Colors.grey.shade700),
+              style: TextStyle(color: BorhanColors.of(context).muted),
             ),
             const SizedBox(height: 6),
             Wrap(
@@ -160,11 +161,11 @@ class _ReportTileState extends ConsumerState<_ReportTile> {
                 _StatusChip(status: report.status, tint: _tint),
                 Text(
                   _raisedByLine(report),
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                  style: TextStyle(fontSize: 11, color: BorhanColors.of(context).muted),
                 ),
                 Text(
                   formatDateTimeAr(report.createdAt),
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                  style: TextStyle(fontSize: 11, color: BorhanColors.of(context).muted),
                 ),
               ],
             ),
@@ -181,7 +182,7 @@ class _ReportTileState extends ConsumerState<_ReportTile> {
                     'لم تُحفظ رسائل مع هذا البلاغ.',
                     style: TextStyle(
                       fontSize: 12,
-                      color: Colors.grey.shade600,
+                      color: BorhanColors.of(context).muted,
                     ),
                   ),
                 for (final message in report.transcript)
@@ -306,7 +307,7 @@ class _TranscriptBubble extends StatelessWidget {
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w700,
-                color: Colors.grey.shade700,
+                color: BorhanColors.of(context).muted,
               ),
             ),
             const SizedBox(height: 2),
@@ -342,7 +343,7 @@ class _EmptyQueue extends StatelessWidget {
           Text(
             'سيظهر هنا أي طالب يبلّغ عن مشكلة من محادثة الدعم الفني.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey.shade600),
+            style: TextStyle(color: BorhanColors.of(context).muted),
           ),
         ],
       ),

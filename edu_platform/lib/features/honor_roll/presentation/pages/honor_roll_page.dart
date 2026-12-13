@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -61,7 +62,7 @@ class _HonorRollPageState extends ConsumerState<HonorRollPage> {
             const SizedBox(height: 4),
             Text(
               'أعلى الطلاب في نقاط الخبرة خلال هذا الشهر.',
-              style: TextStyle(color: Colors.grey.shade600),
+              style: TextStyle(color: BorhanColors.of(context).muted),
             ),
             const SizedBox(height: 12),
             if (roll.isEmpty)
@@ -179,7 +180,7 @@ class _RankedStudent extends StatelessWidget {
                     xpPointsLabel(entry.points),
                     style: TextStyle(
                       fontSize: 12,
-                      color: Colors.grey.shade600,
+                      color: BorhanColors.of(context).muted,
                     ),
                   ),
                 ],
@@ -220,13 +221,13 @@ class _Footnote extends StatelessWidget {
         Icon(
           Icons.info_outline_rounded,
           size: 16,
-          color: Colors.grey.shade500,
+          color: BorhanColors.of(context).muted,
         ),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
             honorRollFootnote(roll),
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            style: TextStyle(fontSize: 12, color: BorhanColors.of(context).muted),
           ),
         ),
       ],
@@ -284,7 +285,7 @@ class _EmptyHonorRoll extends StatelessWidget {
                   ? 'ستظهر لوحة الشرف بمجرد أن يحصل طلابك على نقاط من المحاضرات والاختبارات.'
                   : 'سيظهر هنا ترتيب طلابك بنقاط الخبرة كل شهر.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey.shade600),
+              style: TextStyle(color: BorhanColors.of(context).muted),
             ),
           ],
         ),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/repository_providers.dart';
@@ -60,7 +61,7 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
                           'أدخل البريد الإلكتروني المسجّل لحسابك، وسنرسل لك '
                           'رابطًا لتعيين كلمة مرور جديدة.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.grey.shade700),
+                          style: TextStyle(color: BorhanColors.of(context).muted),
                         ),
                         const SizedBox(height: 18),
                         TextField(
@@ -83,7 +84,7 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
                         Text(
                           'أرسلنا رابط إعادة تعيين كلمة المرور إلى:',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.grey.shade800),
+                          style: TextStyle(color: BorhanColors.of(context).muted),
                         ),
                         const SizedBox(height: 6),
                         Directionality(
@@ -99,7 +100,7 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
                           'افتح الرسالة واضغط الرابط لتعيين كلمة مرور جديدة. '
                           'لو لم تجدها، تحقق من مجلد البريد غير المرغوب فيه.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.grey.shade800),
+                          style: TextStyle(color: BorhanColors.of(context).muted),
                         ),
                         const SizedBox(height: 18),
                         AppButton.secondary(
@@ -115,7 +116,7 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
                         'إدارة المنصة.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: Colors.grey.shade600,
+                          color: BorhanColors.of(context).muted,
                           fontSize: 12,
                         ),
                       ),

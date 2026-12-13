@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 class AdminStatCard extends StatelessWidget {
   const AdminStatCard({
@@ -34,7 +35,7 @@ class AdminStatCard extends StatelessWidget {
               ),
               Text(
                 title,
-                style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
+                style: TextStyle(color: BorhanColors.of(context).muted, fontSize: 11),
               ),
             ],
           ),
