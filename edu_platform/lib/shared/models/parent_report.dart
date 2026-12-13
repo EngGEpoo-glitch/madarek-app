@@ -52,6 +52,9 @@ class ParentReport {
   static const maxListedResults = 10;
 
   String get text {
+    // Practice is training the student can retake as often as they like, so it
+    // never reaches a parent as a result and never enters the total.
+    final results = this.results.where((result) => !result.isPractice).toList();
     final lines = <String>[
       'السلام عليكم،',
       'تقرير درجات الطالب: $studentName',

@@ -56,6 +56,11 @@ class FirestoreGradingRepository implements GradingRepository {
         final quizId = data['quizId'];
         if (quizId is! String || quizId.isEmpty) continue;
         final quiz = quizzes[quizId];
+        // Practice is marked on the device and may be retaken: it is training,
+        // not work waiting for the teacher. A submission whose quiz can no
+        // longer be read keeps its place in the queue rather than being guessed
+        // at.
+        if (quiz != null && quiz.type == QuizType.quiz) continue;
         final studentId = data['studentId'] as String? ?? '';
         final submittedAt = data['submittedAt'];
         final gradedAt = data['gradedAt'];

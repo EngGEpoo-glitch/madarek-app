@@ -74,7 +74,10 @@ class ParentReportsPage extends ConsumerWidget {
     String studentId,
   ) {
     final results = submissions
-        .where((submission) => submission.studentId == studentId)
+        .where(
+          (submission) =>
+              submission.studentId == studentId && !submission.isPractice,
+        )
         .toList();
     results.sort((left, right) {
       final leftDate = left.submittedAt;

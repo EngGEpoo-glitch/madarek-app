@@ -206,6 +206,37 @@ void main() {
     });
   });
 
+  group('practice is training, not a result', () {
+    test('a practice quiz is recognised as practice, an exam is not', () {
+      expect(_result(type: QuizType.quiz).isPractice, isTrue);
+      expect(_result(type: QuizType.exam).isPractice, isFalse);
+      expect(_result(type: QuizType.homework).isPractice, isFalse);
+    });
+
+    test('a practice attempt never reaches the parent or the total', () {
+      final report = ParentReport(
+        studentName: 'سارة أحمد',
+        grade: 3,
+        results: [
+          _result(title: 'امتحان الوحدة الأولى', score: 6, totalScore: 10),
+          _result(
+            title: 'كويز تدريبي',
+            type: QuizType.quiz,
+            score: 3,
+            totalScore: 3,
+          ),
+        ],
+      );
+
+      expect(report.text, contains('امتحان الوحدة الأولى'));
+      expect(report.text, isNot(contains('كويز تدريبي')));
+      // 6 of 10, not 9 of 13.
+      expect(report.text, contains('المجموع في الاختبارات المصححة: 6 من 10'));
+      // And it is not counted as work still waiting to be graded either.
+      expect(report.text, isNot(contains('قيد التصحيح')));
+    });
+  });
+
   group('the reports page', () {
     testWidgets('sends a student report and explains unusable numbers', (
       WidgetTester tester,
@@ -286,6 +317,40 @@ void main() {
       expect(launched, hasLength(1));
       final text = launched.single.queryParameters['text']!;
       expect(text, endsWith('شكرًا لتعاونكم.\nد. محمد أحمد'));
+    });
+
+    testWidgets('a practice attempt is left out of the report it sends', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      final launched = <Uri>[];
+      await tester.pumpWidget(
+        _page(
+          grading: MockGradingRepository(
+            submissions: [
+              _result(title: 'امتحان الوحدة الأولى', score: 6, totalScore: 10),
+              _result(
+                title: 'كويز تدريبي',
+                type: QuizType.quiz,
+                score: 3,
+                totalScore: 3,
+              ),
+            ],
+          ),
+          launched: launched,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('whatsapp-student-001')));
+      await tester.pumpAndSettle();
+
+      final text = launched.single.queryParameters['text']!;
+      expect(text, contains('امتحان الوحدة الأولى'));
+      expect(text, isNot(contains('كويز تدريبي')));
     });
 
     testWidgets('a student without a number never opens a link', (
