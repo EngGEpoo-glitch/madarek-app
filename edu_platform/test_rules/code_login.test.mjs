@@ -17,6 +17,7 @@ const SID = 'sid-1';
 const USED = 'JAL6NZZL';
 const UNUSED = 'ABCD2345';
 const NO_STUDENT = 'ZZZZ2345';
+const RENEWAL = 'RNWL2345';
 const EXPIRED = 'QQQQ2345';
 
 const codeDoc = (overrides = {}) => ({
@@ -43,6 +44,12 @@ await testEnv.withSecurityRulesDisabled(async (ctx) => {
     code: NO_STUDENT,
   });
   await setDoc(doc(db, 'codes', NO_STUDENT), withoutStudent);
+  // A renewal code the student already redeemed: it names the same student, so
+  // it has to be resolvable too, or a renewed student cannot sign in with it.
+  await setDoc(
+    doc(db, 'codes', RENEWAL),
+    codeDoc({ code: RENEWAL, isUsed: true, studentId: SID }),
+  );
   await setDoc(
     doc(db, 'codes', EXPIRED),
     codeDoc({
@@ -90,6 +97,12 @@ async function check(name, run, shouldPass) {
 await check(
   'a spent code can be read to find the student it belongs to',
   () => getDoc(doc(anon(), 'codes', USED)),
+  true,
+);
+
+await check(
+  'a redeemed renewal code resolves to the same student',
+  () => getDoc(doc(anon(), 'codes', RENEWAL)),
   true,
 );
 
