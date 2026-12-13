@@ -1,0 +1,40 @@
+name: Android arm64 test APK
+
+# Throwaway workflow for one manual test build: a single arm64 APK so the file
+# is small enough to hand over. It never runs on push, never analyzes, never
+# tests, and never publishes a release. android-apk.yml is untouched.
+on:
+  workflow_dispatch:
+
+jobs:
+  android-arm64:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: edu_platform
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.2'
+          cache: true
+
+      - name: Install packages
+        run: flutter pub get
+
+      - name: Build arm64 release APK
+        run: flutter build apk --release --target-platform android-arm64 --split-per-abi --build-number=${{ github.run_number }}
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: madarek-apk-arm64
+          if-no-files-found: error
+          path: edu_platform/build/app/outputs/flutter-apk/*.apk
