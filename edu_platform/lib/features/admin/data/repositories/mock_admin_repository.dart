@@ -13,7 +13,7 @@ class MockAdminRepository implements AdminRepository {
   final List<TeacherProfile> _teachers;
 
   static const _demoTeachers = [
-    const TeacherProfile(
+    TeacherProfile(
       id: 'teacher-001',
       name: 'د. محمد أحمد',
       email: 'mohamed@example.com',
@@ -22,7 +22,7 @@ class MockAdminRepository implements AdminRepository {
       isActive: true,
       studentCount: 128,
     ),
-    const TeacherProfile(
+    TeacherProfile(
       id: 'teacher-002',
       name: 'أ. منى إبراهيم',
       email: 'mona@example.com',

@@ -423,6 +423,70 @@ service cloud.firestore {
         && studentCanAccessLectureProgress(studentId, lecture);
     }
 
+    // Renewal: an unused code from the administrator extends a student's plan.
+    // The app spends the code and moves the date in one transaction, and the
+    // rules tie the two together: the date may not move without a code that is
+    // being spent on this same student, and the code may not be spent without
+    // the date moving with it.
+    function renewalLengthDays(codeId) {
+      return get(packagePath(get(codePath(codeId)).data.packageId)).data.durationDays;
+    }
+
+    function canSpendRenewalCode(codeId) {
+      let studentId = request.resource.data.studentId;
+      let student = getAfter(studentPath(studentId)).data;
+      return signedIn()
+        && resource.data.code == codeId
+        && resource.data.isUsed == false
+        && resource.data.expiresAt is timestamp
+        && resource.data.expiresAt > request.time
+        && request.resource.data.isUsed == true
+        && request.resource.data.usedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['isUsed', 'studentId', 'usedAt'])
+        && student.authUid == request.auth.uid
+        && student.lastRenewalCode == codeId;
+    }
+
+    function validRenewal(studentId) {
+      let current = resource.data;
+      let next = request.resource.data;
+      let codeId = next.get('lastRenewalCode', '');
+      let code = get(codePath(codeId)).data;
+      let codeAfter = getAfter(codePath(codeId)).data;
+      return isStudent()
+        && authenticatedStudentId() == studentId
+        && current.authUid == request.auth.uid
+        && next.diff(current).affectedKeys()
+             .hasOnly(['subscriptionEndsAt', 'lastRenewalCode'])
+        && next.diff(current).affectedKeys()
+             .hasAll(['subscriptionEndsAt', 'lastRenewalCode'])
+        && codeId is string
+        && code.isUsed == false
+        && code.expiresAt > request.time
+        && codeAfter.isUsed == true
+        && codeAfter.studentId == studentId
+        && next.subscriptionEndsAt is timestamp
+        && next.subscriptionEndsAt > request.time
+        && (
+          next.subscriptionEndsAt
+            <= request.time + duration.value(
+                 renewalLengthDays(codeId) * 86400 + 86400, 's'
+               )
+          || (
+            current.keys().hasAny(['subscriptionEndsAt'])
+            && next.subscriptionEndsAt
+                <= current.subscriptionEndsAt + duration.value(
+                     renewalLengthDays(codeId) * 86400 + 86400, 's'
+                   )
+          )
+        )
+        && (
+          !current.keys().hasAny(['subscriptionEndsAt'])
+          || next.subscriptionEndsAt >= current.subscriptionEndsAt
+        );
+    }
+
     // ------------------------------------------------------------------
     // XP awards
     // ------------------------------------------------------------------
@@ -776,7 +840,8 @@ service cloud.firestore {
       allow list: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
       allow create: if isAdmin() && validGeneratedCode(codeId);
       allow delete: if isAdmin();
-      allow update: if isAdmin() || canRedeemCode(codeId);
+      allow update: if isAdmin() || canRedeemCode(codeId)
+        || canSpendRenewalCode(codeId);
     }
 
     match /students/{studentId} {
@@ -784,8 +849,10 @@ service cloud.firestore {
         || (isTeacher() && resource.data.teacherId == request.auth.uid)
         || (isStudent() && resource.data.authUid == request.auth.uid);
       allow create: if validStudentRegistration(studentId);
-      // Students can no longer rewrite their own record (teacher, grade, score).
-      allow update: if isAdmin();
+      // Students can no longer rewrite their own record (teacher, grade,
+      // score). The one exception is renewing the plan with a code from the
+      // administrator, which may only move the end date.
+      allow update: if isAdmin() || validRenewal(studentId);
       allow delete: if isAdmin()
         || (isTeacher() && resource.data.teacherId == request.auth.uid)
         || (isStudent() && resource.data.authUid == request.auth.uid);

@@ -16,4 +16,9 @@ abstract interface class StudentRepository {
   });
 
   Future<StudentProfile> getCurrentStudent();
+
+  /// Spends an unused code from the administrator on this student's plan and
+  /// returns the date the plan now runs to. The code is the payment: one code
+  /// buys one package length.
+  Future<DateTime> renewPlan({required String code});
 }

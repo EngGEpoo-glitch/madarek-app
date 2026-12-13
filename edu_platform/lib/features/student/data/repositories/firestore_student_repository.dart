@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 
+import '../../../../core/data/user_profile_cache.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../shared/models/student_account.dart';
 import '../../domain/models/student_profile.dart';
@@ -241,9 +242,80 @@ class FirestoreStudentRepository implements StudentRepository {
         teacherId: data['teacherId'] as String? ?? '',
         grade: (data['grade'] as num?)?.toInt() ?? 0,
         parentPhone: data['parentPhone'] as String? ?? '',
+        subscriptionEndsAt: (data['subscriptionEndsAt'] as Timestamp?)
+            ?.toDate(),
       );
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تحميل بيانات الطالب.');
+    }
+  }
+
+  @override
+  Future<DateTime> renewPlan({required String code}) async {
+    final user = _auth.currentUser;
+    if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
+    final normalizedCode = code.trim().toUpperCase();
+    if (normalizedCode.length < 6) {
+      throw const AppFailure('كود التجديد غير صحيح.');
+    }
+    try {
+      final userData = await userProfileCache.profileFor(_firestore, user.uid);
+      final studentId = userData['studentId'];
+      if (userData['role'] != 'student' ||
+          studentId is! String ||
+          studentId.isEmpty) {
+        throw const AppFailure('تجديد الباقة متاح لحساب الطالب فقط.');
+      }
+      final studentRef = _firestore.collection('students').doc(studentId);
+      final codeRef = _firestore.collection('codes').doc(normalizedCode);
+
+      return await _firestore.runTransaction<Timestamp>((transaction) async {
+        final codeSnapshot = await transaction.get(codeRef);
+        final codeData = codeSnapshot.data();
+        if (codeData == null) {
+          throw const AppFailure('كود التجديد غير صحيح.');
+        }
+        if (codeData['isUsed'] != false) {
+          throw const AppFailure('الكود ده مستخدم بالفعل.');
+        }
+        final codeExpiry = codeData['expiresAt'];
+        if (codeExpiry is! Timestamp ||
+            !codeExpiry.toDate().isAfter(DateTime.now())) {
+          throw const AppFailure('انتهت صلاحية الكود.');
+        }
+        final packageSnapshot = await transaction.get(
+          _firestore
+              .collection('packages')
+              .doc(codeData['packageId'] as String? ?? ''),
+        );
+        final durationDays =
+            (packageSnapshot.data()?['durationDays'] as num?)?.toInt() ?? 0;
+        if (durationDays < 1) {
+          throw const AppFailure('الباقة المرتبطة بالكود غير صالحة.');
+        }
+        final studentSnapshot = await transaction.get(studentRef);
+        final currentExpiry = studentSnapshot.data()?['subscriptionEndsAt'];
+        final now = DateTime.now();
+        final from = currentExpiry is Timestamp &&
+                currentExpiry.toDate().isAfter(now)
+            ? currentExpiry.toDate()
+            : now;
+        final nextExpiry = from.add(Duration(days: durationDays));
+
+        transaction
+          ..update(studentRef, {
+            'subscriptionEndsAt': Timestamp.fromDate(nextExpiry),
+            'lastRenewalCode': normalizedCode,
+          })
+          ..update(codeRef, {
+            'isUsed': true,
+            'studentId': studentId,
+            'usedAt': FieldValue.serverTimestamp(),
+          });
+        return Timestamp.fromDate(nextExpiry);
+      }).then((value) => value.toDate());
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر تجديد الباقة.');
     }
   }
 
