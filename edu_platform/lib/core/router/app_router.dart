@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../features/chat/presentation/pages/chat_bot_page.dart';
+import '../../features/support/presentation/pages/support_contact_page.dart';
 import '../widgets/unavailable_feature_page.dart';
 import '../../features/account/presentation/pages/delete_account_page.dart';
 import '../../features/chat/presentation/pages/lecture_tutor_page.dart';
@@ -88,11 +88,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/chat/technical-support',
-        builder: (context, state) => const ChatBotPage(
-          chatTitle: 'الدعم الفني',
-          systemPrompt: 'أنت مساعد دعم فني. ساعد الطالب في حل أي مشكلة تقنية.',
-          enableEscalation: true,
-        ),
+        builder: (context, state) => const SupportContactPage(),
       ),
       GoRoute(
         path: '/lectures/:lectureId/video',
