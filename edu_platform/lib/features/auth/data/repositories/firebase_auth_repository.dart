@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../../../core/device/device_binding.dart';
 import '../../../../core/error/exceptions.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../shared/models/app_user.dart';
@@ -59,6 +60,20 @@ class FirebaseAuthRepository implements AuthRepository {
         );
       }
 
+      // A student's code is the only credential they hold, so the account is
+      // tied to one phone: the first phone binds it and any other is refused
+      // with the way out (the teacher clears it).
+      if (profile.role == UserRole.student) {
+        final studentId = await _studentIdFor(user.uid);
+        final outcome = await DeviceBindingService(
+          firestore: _firestore,
+        ).enforce(studentId: studentId, deviceId: await currentDeviceId());
+        if (outcome == DeviceBindingOutcome.refused) {
+          await _auth.signOut();
+          return const AppError(AppFailure(deviceRefusedMessage));
+        }
+      }
+
       return AppSuccess(profile);
     } on FirebaseException catch (exception) {
       await _auth.signOut();
@@ -69,6 +84,15 @@ class FirebaseAuthRepository implements AuthRepository {
       await _auth.signOut();
       return AppError(AppFailure(exception.message));
     }
+  }
+
+  Future<String> _studentIdFor(String uid) async {
+    final snapshot = await _firestore.collection('users').doc(uid).get();
+    final studentId = snapshot.data()?['studentId'];
+    if (studentId is! String || studentId.isEmpty) {
+      throw const AppFailure('تعذر العثور على حساب الطالب.');
+    }
+    return studentId;
   }
 
   @override

@@ -67,6 +67,7 @@ class FirestoreParentReportsRepository implements ParentReportsRepository {
                 : 'طالب',
             grade: (data['grade'] as num?)?.toInt() ?? 0,
             parentPhone: (data['parentPhone'] as String?)?.trim() ?? '',
+            deviceId: (data['deviceId'] as String?)?.trim() ?? '',
           ),
         );
       }

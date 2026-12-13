@@ -305,6 +305,9 @@ const regTx = async (overrides = {}, code = CODE) => {
       grade: 3,
       parentPhone: '0100000002',
       status: 'active',
+      // The phone the code is tied to. The app always sends it; the rules
+      // refuse a registration that would start unbound.
+      deviceId: 'a'.repeat(32),
       activationCode: code,
       createdAt: serverTimestamp(),
       totalScore: 0,

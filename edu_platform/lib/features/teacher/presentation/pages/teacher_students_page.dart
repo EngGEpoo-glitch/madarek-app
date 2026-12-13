@@ -1,0 +1,216 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/error/failures.dart';
+import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/theme/borhan_theme.dart';
+import '../../../../core/providers/repository_providers.dart';
+import '../../../../core/widgets/app_message.dart';
+import '../../../../core/widgets/error_view.dart';
+import '../../../../core/widgets/loading_view.dart';
+import '../../../../core/widgets/role_dashboard.dart';
+import '../../../../shared/models/app_user.dart';
+import '../../../../shared/models/parent_report.dart';
+import '../../../reports/presentation/providers/parent_reports_providers.dart';
+
+/// The teacher's students and the phone each code is tied to.
+///
+/// A student keeps no password: their code is the credential, so the app ties
+/// it to the first phone that uses it. This screen is the teacher's way out
+/// when a student changes or loses a phone. Clearing the binding lets the
+/// student bind one new phone on their next sign-in, and nothing else about the
+/// student changes.
+class TeacherStudentsPage extends ConsumerStatefulWidget {
+  const TeacherStudentsPage({super.key});
+
+  @override
+  ConsumerState<TeacherStudentsPage> createState() => _TeacherStudentsPageState();
+}
+
+class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
+  String? _busyStudentId;
+
+  @override
+  Widget build(BuildContext context) {
+    final students = ref.watch(teacherStudentPagesProvider);
+
+    return RoleDashboard(
+      role: UserRole.teacher,
+      child: students.when(
+        loading: () => const LoadingView(),
+        error: (error, stackTrace) => ErrorView(
+          message: error is AppFailure ? error.message : 'تعذر تحميل الطلاب.',
+          onRetry: () => ref.invalidate(teacherStudentPagesProvider),
+        ),
+        data: (state) => state.students.isEmpty
+            ? const _EmptyStudents()
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                children: [
+                  const Text(
+                    'طلابي وأجهزتهم',
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'كل كود مربوط بموبايل واحد. لو الطالب غيّر موبايله، صفّر الجهاز من هنا ويدخل من الجديد.',
+                    style: TextStyle(color: Colors.grey.shade600),
+                  ),
+                  const SizedBox(height: 12),
+                  for (final student in state.students)
+                    _StudentDeviceCard(
+                      student: student,
+                      busy: _busyStudentId == student.id,
+                      onReset: () => _reset(student),
+                    ),
+                  if (state.hasMore) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      key: const Key('load-more-device-students'),
+                      onPressed: state.loadingMore
+                          ? null
+                          : () =>
+                                ref.read(teacherStudentPagesProvider.notifier).loadMore(),
+                      icon: const Icon(Icons.expand_more_rounded),
+                      label: Text(
+                        state.loadingMore
+                            ? 'جارٍ تحميل بقية الطلاب...'
+                            : 'عرض المزيد من الطلاب',
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+      ),
+    );
+  }
+
+  Future<void> _reset(ParentReportStudent student) async {
+    final teacher = ref.read(authControllerProvider);
+    if (teacher == null) {
+      showAppMessage(context, 'سجّل الدخول من جديد.');
+      return;
+    }
+    setState(() => _busyStudentId = student.id);
+    try {
+      await ref
+          .read(deviceBindingServiceProvider)
+          .reset(studentId: student.id, teacherUid: teacher.id);
+      if (!mounted) return;
+      showAppMessage(
+        context,
+        'تم تصفير جهاز ${student.name}. يدخل من موبايله الجديد مرة واحدة.',
+      );
+      ref.invalidate(teacherStudentPagesProvider);
+    } on AppFailure catch (failure) {
+      if (mounted) showAppMessage(context, failure.message);
+    } finally {
+      if (mounted) setState(() => _busyStudentId = null);
+    }
+  }
+}
+
+class _StudentDeviceCard extends StatelessWidget {
+  const _StudentDeviceCard({
+    required this.student,
+    required this.busy,
+    required this.onReset,
+  });
+
+  final ParentReportStudent student;
+  final bool busy;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    final bound = student.deviceBound;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: BorhanColors.of(context).blueSoft,
+                  child: Icon(
+                    bound
+                        ? Icons.phone_android_rounded
+                        : Icons.phone_iphone_rounded,
+                    color: BorhanColors.of(context).blue,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        student.name,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'الصف ${student.grade}',
+                        style: TextStyle(color: Colors.grey.shade600),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              bound
+                  ? 'الكود متسجل على موبايل الطالب.'
+                  : 'الكود لسه متسجلش على أي موبايل.',
+              style: TextStyle(
+                color: BorhanColors.of(context).muted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            if (bound) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                key: Key('reset-device-${student.id}'),
+                onPressed: busy ? null : onReset,
+                icon: busy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.restart_alt_rounded),
+                label: Text(busy ? 'جارٍ التصفير...' : 'تصفير الجهاز'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyStudents extends StatelessWidget {
+  const _EmptyStudents();
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.groups_outlined, size: 46, color: BorhanColors.of(context).faint),
+          const SizedBox(height: 10),
+          const Text(
+            'مفيش طلاب على حسابك لسه.',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
+    ),
+  );
+}

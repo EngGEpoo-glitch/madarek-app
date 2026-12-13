@@ -84,6 +84,7 @@ const studentFields = (sid, uid, code) => ({
   grade: 3,
   parentPhone: '0100000002',
   status: 'active',
+  deviceId: 'a'.repeat(32),
   activationCode: code,
   createdAt: serverTimestamp(),
   totalScore: 0,

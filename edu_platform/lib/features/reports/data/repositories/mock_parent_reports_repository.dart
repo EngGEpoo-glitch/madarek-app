@@ -16,12 +16,14 @@ class MockParentReportsRepository implements ParentReportsRepository {
       name: 'سارة أحمد',
       grade: 3,
       parentPhone: '01001234567',
+      deviceId: 'mock-device-a',
     ),
     ParentReportStudent(
       id: 'student-002',
       name: 'محمد علي',
       grade: 3,
       parentPhone: '+20 100 765 4321',
+      deviceId: 'mock-device-b',
     ),
     ParentReportStudent(
       id: 'student-003',

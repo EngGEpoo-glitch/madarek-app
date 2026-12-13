@@ -68,6 +68,14 @@ class TeacherDashboard extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: AppButton.secondary(
+              label: 'طلابي وأجهزتهم',
+              icon: Icons.phonelink_lock_rounded,
+              onPressed: () => context.push('/teacher/students'),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: AppButton.secondary(
               label: 'لوحة الشرف',
               icon: Icons.emoji_events_outlined,
               onPressed: () => context.push('/teacher/honor-roll'),

@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 
 import '../../../../core/data/user_profile_cache.dart';
+import '../../../../core/device/device_identity.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../shared/models/student_account.dart';
 import '../../domain/models/student_profile.dart';
@@ -88,6 +89,12 @@ class FirestoreStudentRepository implements StudentRepository {
       throw const AppFailure('أكمل بيانات التسجيل بصورة صحيحة.');
     }
 
+    // The phone that registers the code is the phone the code belongs to.
+    final deviceId = await DeviceIdentity.current();
+    if (deviceId.length < 12) {
+      throw const AppFailure('تعذر التعرف على الجهاز. أعد فتح التطبيق.');
+    }
+
     FirebaseApp? secondaryApp;
     User? createdUser;
     var registrationCommitted = false;
@@ -161,6 +168,7 @@ class FirestoreStudentRepository implements StudentRepository {
             'recoveryEmail': normalizedEmail,
             'subscriptionEndsAt': Timestamp.fromDate(subscriptionEndsAt),
             'status': 'active',
+            'deviceId': deviceId,
             'activationCode': normalizedCode,
             'createdAt': FieldValue.serverTimestamp(),
             'totalScore': 0,

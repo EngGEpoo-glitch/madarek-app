@@ -279,13 +279,19 @@ service cloud.firestore {
       return signedIn()
         && data.keys().hasAll([
           'studentId', 'authUid', 'name', 'teacherId', 'grade',
-          'parentPhone', 'status', 'activationCode', 'createdAt', 'totalScore'
+          'parentPhone', 'status', 'deviceId', 'activationCode', 'createdAt',
+          'totalScore'
         ])
         && data.keys().hasOnly([
           'studentId', 'authUid', 'name', 'teacherId', 'grade',
           'parentPhone', 'recoveryEmail', 'subscriptionEndsAt', 'status',
-          'activationCode', 'createdAt', 'totalScore'
+          'deviceId', 'activationCode', 'createdAt', 'totalScore'
         ])
+        // The phone the code is tied to: the student keeps no password, so the
+        // code is only worth something on the phone that registered it.
+        && data.deviceId is string
+        && data.deviceId.size() >= 12
+        && data.deviceId.size() <= 64
         // The address a lost activation code is traced through. Optional so a
         // registration from the previous version still completes, and shaped
         // like an address when it is there.
@@ -454,6 +460,47 @@ service cloud.firestore {
              .hasOnly(['isUsed', 'studentId', 'usedAt'])
         && student.authUid == request.auth.uid
         && student.lastRenewalCode == codeId;
+    }
+
+    // The student's phone records itself the first time the code is used on
+    // it. Only the binding fields may change, only while the record has no
+    // binding, and only by the student who owns the record.
+    function validDeviceBinding(studentId) {
+      let current = resource.data;
+      let next = request.resource.data;
+      return isStudent()
+        && authenticatedStudentId() == studentId
+        && current.authUid == request.auth.uid
+        && (
+          !current.keys().hasAny(['deviceId'])
+          || current.deviceId == ''
+        )
+        && next.diff(current).affectedKeys()
+             .hasOnly(['deviceId', 'deviceBoundAt'])
+        && next.diff(current).affectedKeys().hasAll(['deviceId', 'deviceBoundAt'])
+        && next.deviceId is string
+        && next.deviceId.size() >= 12
+        && next.deviceId.size() <= 64
+        && next.deviceBoundAt == request.time;
+    }
+
+    // The teacher's way out: a lost or replaced phone. The reset only clears
+    // the binding, and the student's next sign-in binds one new phone.
+    function validDeviceReset(studentId) {
+      let current = resource.data;
+      let next = request.resource.data;
+      return isTeacher()
+        && current.teacherId == request.auth.uid
+        && current.keys().hasAny(['deviceId'])
+        && current.deviceId is string
+        && current.deviceId != ''
+        && next.diff(current).affectedKeys()
+             .hasOnly(['deviceId', 'deviceResetAt', 'deviceResetBy'])
+        && next.diff(current).affectedKeys()
+             .hasAll(['deviceId', 'deviceResetAt', 'deviceResetBy'])
+        && next.deviceId == ''
+        && next.deviceResetAt == request.time
+        && next.deviceResetBy == request.auth.uid;
     }
 
     function validRenewal(studentId) {
@@ -864,7 +911,8 @@ service cloud.firestore {
       // Students can no longer rewrite their own record (teacher, grade,
       // score). The one exception is renewing the plan with a code from the
       // administrator, which may only move the end date.
-      allow update: if isAdmin() || validRenewal(studentId);
+      allow update: if isAdmin() || validRenewal(studentId)
+        || validDeviceBinding(studentId) || validDeviceReset(studentId);
       allow delete: if isAdmin()
         || (isTeacher() && resource.data.teacherId == request.auth.uid)
         || (isStudent() && resource.data.authUid == request.auth.uid);

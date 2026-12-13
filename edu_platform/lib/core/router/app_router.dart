@@ -26,6 +26,7 @@ import '../../features/student/presentation/pages/student_registration_page.dart
 import '../../features/support/presentation/pages/my_reports_page.dart';
 import '../../features/support/presentation/pages/support_queue_page.dart';
 import '../../features/teacher/presentation/pages/teacher_dashboard.dart';
+import '../../features/teacher/presentation/pages/teacher_students_page.dart';
 import '../../features/teacher/presentation/pages/lecture_editor_page.dart';
 import '../providers/auth_provider.dart';
 import 'route_guard.dart';
@@ -142,6 +143,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/teacher/questions',
         builder: (context, state) => const TeacherQuestionsPage(),
+      ),
+      GoRoute(
+        path: '/teacher/students',
+        builder: (context, state) => const TeacherStudentsPage(),
       ),
       GoRoute(
         path: '/teacher/reports',

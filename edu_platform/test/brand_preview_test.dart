@@ -29,6 +29,9 @@ import 'package:madarek/features/grading/data/repositories/mock_grading_reposito
 import 'package:madarek/features/grading/presentation/providers/grading_providers.dart';
 import 'package:madarek/features/grading/presentation/pages/grade_submission_page.dart';
 import 'package:madarek/features/grading/presentation/pages/grading_queue_page.dart';
+import 'package:madarek/features/reports/data/repositories/mock_parent_reports_repository.dart';
+import 'package:madarek/features/reports/presentation/providers/parent_reports_providers.dart';
+import 'package:madarek/features/teacher/presentation/pages/teacher_students_page.dart';
 import 'package:madarek/features/legal/presentation/pages/privacy_policy_page.dart';
 import 'package:madarek/features/student/presentation/widgets/plan_banner.dart';
 import 'package:madarek/features/lecture/presentation/pages/lecture_details_page.dart';
@@ -161,6 +164,9 @@ void main() {
         Scaffold(body: PlanBanner(endsAt: DateTime(2026, 12, 1))),
         student,
       ),
+      // The teacher's way out when a student changes phone: the binding state
+      // and the reset button have to be visible in both modes.
+      ('13_device_students', const TeacherStudentsPage(), teacher),
     ]) {
       await tester.pumpWidget(_scoped(home: home, user: user));
       await tester.pump();
@@ -207,6 +213,9 @@ Widget _scoped({required Widget home, AppUser? user}) => ProviderScope(
     ),
     studentRepositoryProvider.overrideWithValue(MockStudentRepository()),
     gradingRepositoryProvider.overrideWithValue(MockGradingRepository()),
+    parentReportsRepositoryProvider.overrideWithValue(
+      MockParentReportsRepository(),
+    ),
     examStartRepositoryProvider.overrideWithValue(
       InMemoryExamStartRepository(startedAt: DateTime.now()),
     ),
