@@ -1,10 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-/// The contact address the policy points at.
-///
-/// TODO(owner): replace this with the real address before release. It is left
-/// visible as a bracketed placeholder on purpose, so it cannot ship unnoticed.
-const privacyContactEmail = '[البريد الإلكتروني للتواصل]';
+/// The contact address the policy points at: where a parent or a student asks
+/// about their data, or asks for the account to be deleted.
+const privacyContactEmail = '852yousef123987@gmail.com';
 
 /// The privacy policy, inside the app.
 ///
@@ -16,7 +14,7 @@ class PrivacyPolicyPage extends StatelessWidget {
   static const _sections = <(String, String)>[
     (
       'عن التطبيق',
-      'مدارك تطبيق تعليمي للمدارس والسناتر. المدرس يرفع المحاضرات والاختبارات، '
+      'برهان تطبيق تعليمي للمدارس والسناتر. المدرس يرفع المحاضرات والاختبارات، '
           'والطالب يشاهد المحاضرات ويؤدي الاختبارات ويشوف درجاته ونقاطه، '
           'وولي الأمر يتابع من خلال المدرس.',
     ),

@@ -1,11 +1,11 @@
 {
-    "name": "edu_platform",
-    "short_name": "edu_platform",
+    "name": "برهان",
+    "short_name": "برهان",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "برهان: تطبيق تعليمي للمدارس والسناتر.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
