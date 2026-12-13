@@ -252,7 +252,11 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
   /// the hand-in that follows is the same submission. A draft that cannot be
   /// read is treated as no draft at all.
   Future<void> _restoreDraft(LectureQuiz quiz) async {
-    final draft = await ref.read(answerDraftStoreProvider).read(quiz.id);
+    final owner = ref.read(draftOwnerProvider);
+    if (owner.isEmpty) return;
+    final draft = await ref
+        .read(answerDraftStoreProvider)
+        .read(owner: owner, quizId: quiz.id);
     if (draft == null || !mounted || _submitted) return;
     setState(() {
       _attemptId = draft.attemptId;
@@ -270,7 +274,8 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
   /// interrupting the student for: the screen still holds them.
   void _saveDraft() {
     final quiz = _quiz;
-    if (quiz == null || _submitted) return;
+    final owner = ref.read(draftOwnerProvider);
+    if (quiz == null || _submitted || owner.isEmpty) return;
     final draft = QuizAnswerDraft(
       quizId: quiz.id,
       attemptId: _attemptId,
@@ -280,7 +285,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
     unawaited(
       ref
           .read(answerDraftStoreProvider)
-          .save(draft)
+          .save(owner: owner, draft: draft)
           .catchError((Object _) {}),
     );
   }
@@ -374,10 +379,11 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
           );
       // The server has the hand-in: the answers on the phone are no longer the
       // only copy of the student's work.
+      final draftOwner = ref.read(draftOwnerProvider);
       unawaited(
         ref
             .read(answerDraftStoreProvider)
-            .clear(quiz.id)
+            .clear(owner: draftOwner, quizId: quiz.id)
             .catchError((Object _) {}),
       );
       final awardedPoints = await _awardQuizXp(quiz, result.submissionId);

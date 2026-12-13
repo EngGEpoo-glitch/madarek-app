@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Exam answers written down while a student is solving are that student's
+     work in progress. They belong on the phone that typed them and nowhere
+     else, so they are kept out of cloud backups. -->
+<full-backup-content>
+    <exclude domain="file" path="exam_drafts" />
+</full-backup-content>

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:madarek/core/error/failures.dart';
 import 'package:madarek/core/providers/lecture_content_provider.dart';
 import 'package:madarek/features/exam/data/answer_draft_store.dart';
 import 'package:madarek/features/exam/data/exam_exit_repository.dart';
@@ -13,10 +14,7 @@ import 'package:madarek/features/student/data/repositories/mock_xp_repository.da
 import 'package:madarek/features/student/presentation/providers/xp_providers.dart';
 import 'package:madarek/shared/models/lecture_quiz.dart';
 
-/// A hand-in that succeeds and remembers the attempt it was given.
-class _RecordingHandIn extends MockLectureContentRepository {
-  final attemptIds = <String?>[];
-
+class _Quiz extends MockLectureContentRepository {
   @override
   Future<LectureQuiz> getQuiz(String quizId) async => LectureQuiz(
     id: quizId,
@@ -38,6 +36,11 @@ class _RecordingHandIn extends MockLectureContentRepository {
       ),
     ],
   );
+}
+
+/// A hand-in that succeeds and remembers the attempt it was given.
+class _RecordingHandIn extends _Quiz {
+  final attemptIds = <String?>[];
 
   @override
   Future<QuizSubmissionResult> submitQuiz({
@@ -50,13 +53,25 @@ class _RecordingHandIn extends MockLectureContentRepository {
   }
 }
 
+/// A hand-in that fails, which must not cost the student their answers.
+class _FailingHandIn extends _Quiz {
+  @override
+  Future<QuizSubmissionResult> submitQuiz({
+    required String quizId,
+    required Map<String, String> answers,
+    String? attemptId,
+  }) async => throw const AppFailure('تعذر تسليم الاختبار.');
+}
+
 Widget _page({
   required LectureContentRepository content,
   required AnswerDraftStore drafts,
+  String owner = 'student-a',
 }) => ProviderScope(
   overrides: [
     lectureContentRepositoryProvider.overrideWithValue(content),
     answerDraftStoreProvider.overrideWithValue(drafts),
+    draftOwnerProvider.overrideWithValue(owner),
     examStartRepositoryProvider.overrideWithValue(
       InMemoryExamStartRepository(startedAt: DateTime.now()),
     ),
@@ -65,6 +80,13 @@ Widget _page({
     secureScreenProvider.overrideWithValue(const NoopSecureScreen()),
   ],
   child: const MaterialApp(home: TakeQuizPage(quizId: 'quiz-1')),
+);
+
+QuizAnswerDraft _draft(String answer) => QuizAnswerDraft(
+  quizId: 'quiz-1',
+  attemptId: 'attempt-7',
+  answers: {'q1': answer},
+  savedAt: DateTime.now(),
 );
 
 Future<void> _open(WidgetTester tester, Widget page) async {
@@ -83,14 +105,7 @@ void main() {
     tester,
   ) async {
     final drafts = InMemoryAnswerDraftStore();
-    await drafts.save(
-      QuizAnswerDraft(
-        quizId: 'quiz-1',
-        attemptId: 'attempt-7',
-        answers: const {'q1': '٤'},
-        savedAt: DateTime.now(),
-      ),
-    );
+    await drafts.save(owner: 'student-a', draft: _draft('٤'));
     final content = _RecordingHandIn();
 
     await _open(tester, _page(content: content, drafts: drafts));
@@ -109,6 +124,24 @@ void main() {
     await _close(tester);
   });
 
+  testWidgets('a draft belongs to the account that wrote it', (tester) async {
+    final drafts = InMemoryAnswerDraftStore();
+    await drafts.save(owner: 'student-a', draft: _draft('٤'));
+
+    // The same phone, a different account: the answers are not this student's
+    // to see, so the screen opens empty.
+    await _open(
+      tester,
+      _page(content: _RecordingHandIn(), drafts: drafts, owner: 'student-b'),
+    );
+
+    final group = tester.widget<RadioGroup<String>>(
+      find.byType(RadioGroup<String>),
+    );
+    expect(group.groupValue, isNot('٤'));
+    await _close(tester);
+  });
+
   testWidgets('an answer is written down as it is chosen', (tester) async {
     final drafts = InMemoryAnswerDraftStore();
     await _open(tester, _page(content: _RecordingHandIn(), drafts: drafts));
@@ -116,9 +149,23 @@ void main() {
     await tester.tap(find.text('٤'));
     await tester.pump();
 
-    final saved = await drafts.read('quiz-1');
+    final saved = await drafts.read(owner: 'student-a', quizId: 'quiz-1');
     expect(saved?.answers, {'q1': '٤'});
     expect(saved?.attemptId, isNotEmpty);
+    await _close(tester);
+  });
+
+  testWidgets('a failed hand-in does not delete the draft', (tester) async {
+    final drafts = InMemoryAnswerDraftStore();
+    await _open(tester, _page(content: _FailingHandIn(), drafts: drafts));
+
+    await tester.tap(find.text('٤'));
+    await tester.pump();
+    await tester.tap(find.text('تسليم الإجابات'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(await drafts.read(owner: 'student-a', quizId: 'quiz-1'), isNotNull);
     await _close(tester);
   });
 
@@ -128,13 +175,13 @@ void main() {
 
     await tester.tap(find.text('٤'));
     await tester.pump();
-    expect(await drafts.read('quiz-1'), isNotNull);
+    expect(await drafts.read(owner: 'student-a', quizId: 'quiz-1'), isNotNull);
 
     await tester.tap(find.text('تسليم الإجابات'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(await drafts.read('quiz-1'), isNull);
+    expect(await drafts.read(owner: 'student-a', quizId: 'quiz-1'), isNull);
     await _close(tester);
   });
 }
