@@ -79,6 +79,14 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(_app());
+    // Images are decoded off the frame, so a preview that only pumps frames
+    // draws the brand mark as an empty tile. Decode it first.
+    await tester.runAsync(() async {
+      await precacheImage(
+        const AssetImage('assets/brand/mark.png'),
+        tester.element(find.byType(MaterialApp)),
+      );
+    });
     await tester.pump(const Duration(milliseconds: 1500));
     await tester.pumpAndSettle();
     await _shot(tester, '01_login');

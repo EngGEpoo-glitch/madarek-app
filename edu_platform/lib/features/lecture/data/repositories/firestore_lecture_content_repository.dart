@@ -16,6 +16,9 @@ import '../../../../shared/models/quiz_result.dart';
 import '../../domain/repositories/lecture_content_repository.dart';
 import '../../../../core/data/user_profile_cache.dart';
 
+/// The three ways a hand-in can end. See [_handIn].
+enum HandInOutcome { confirmed, unconfirmed, failed }
+
 class FirestoreLectureContentRepository implements LectureContentRepository {
   FirestoreLectureContentRepository({
     FirebaseAuth? auth,
@@ -481,12 +484,19 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       final reference = isPractice
           ? submissions.doc(attemptId)
           : submissions.doc('${studentId}_${quiz.id}');
-      final handedIn = await _handIn(
+      final outcome = await _handIn(
         reference: reference,
         data: data,
         lockQuizId: (!isPractice && !quiz.locked) ? quiz.id : null,
       );
-      if (!handedIn) throw const AppFailure('تعذر تسليم الاختبار.');
+      switch (outcome) {
+        case HandInOutcome.confirmed:
+          break;
+        case HandInOutcome.unconfirmed:
+          throw const UnconfirmedHandIn();
+        case HandInOutcome.failed:
+          throw const AppFailure('تعذر تسليم الاختبار.');
+      }
       return QuizSubmissionResult(
         submissionId: reference.id,
         totalScore: quiz.totalScore,
@@ -513,20 +523,17 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     return error.message ?? 'تعذر تسليم الاختبار.';
   }
 
-  /// Writes the hand-in and answers whether the assessment is handed in.
+  /// Writes the hand-in and says which of the three things happened.
   ///
-  /// A lost acknowledgement is indistinguishable from a lost write: the phone
-  /// may have written the submission and never seen the reply. The document id
-  /// is the same on every attempt, so a retry cannot create a second hand-in,
-  /// and a refused write is checked against the server before it is reported as
-  /// a failure. True means the submission is there.
+  /// The three are not interchangeable. A confirmed hand-in is on the server. A
+  /// refused one is not. An unconfirmed one may be either: the reply was lost,
+  /// or the network went down before the answer came back. Telling a student
+  /// their work failed when it may be saved sends them to redo an exam they
+  /// already sat, so the middle case is its own answer.
   ///
-  /// The hand-in and the lock travel together: the rules accept an exam or
-  /// homework submission only in the same batch that locks its assessment. A
-  /// ruleset that does not know the lock yet refuses the student the right to
-  /// write it and refuses the whole batch with it, so the hand-in is retried on
-  /// its own before it is given up on.
-  Future<bool> _handIn({
+  /// The document id is the same on every attempt, so a retry cannot create a
+  /// second hand-in, and the check after a refusal is a read of that document.
+  Future<HandInOutcome> _handIn({
     required DocumentReference<Map<String, dynamic>> reference,
     required Map<String, dynamic> data,
     required String? lockQuizId,
@@ -538,21 +545,33 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         'locked': true,
       });
     }
+    var refused = false;
     try {
       await batch.commit();
-      return true;
+      return HandInOutcome.confirmed;
     } on FirebaseException catch (error) {
       if (lockQuizId != null && error.code == 'permission-denied') {
+        // A ruleset that does not know the lock refuses the whole batch: the
+        // answers are retried on their own before anything is concluded.
         try {
           await reference.set(data);
-          return true;
-        } on FirebaseException {
-          // Fall through: the write may still have landed earlier.
+          return HandInOutcome.confirmed;
+        } on FirebaseException catch (retry) {
+          refused = retry.code == 'permission-denied';
         }
+      } else {
+        refused = error.code == 'permission-denied';
       }
     }
-    final existing = await reference.get();
-    return existing.exists;
+    // Whatever the error said, the document is the answer.
+    try {
+      final existing = await reference.get();
+      return existing.exists ? HandInOutcome.confirmed : HandInOutcome.failed;
+    } on FirebaseException {
+      // The read did not come back either. Nobody knows, and that is what the
+      // student is told.
+      return refused ? HandInOutcome.failed : HandInOutcome.unconfirmed;
+    }
   }
 
   @override

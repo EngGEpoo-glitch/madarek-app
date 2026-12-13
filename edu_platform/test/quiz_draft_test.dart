@@ -53,6 +53,17 @@ class _RecordingHandIn extends _Quiz {
   }
 }
 
+/// A hand-in whose reply never arrived: it may be saved, and the screen must
+/// say exactly that instead of claiming a failure.
+class _UnconfirmedHandIn extends _Quiz {
+  @override
+  Future<QuizSubmissionResult> submitQuiz({
+    required String quizId,
+    required Map<String, String> answers,
+    String? attemptId,
+  }) async => throw const UnconfirmedHandIn();
+}
+
 /// A hand-in that fails, which must not cost the student their answers.
 class _FailingHandIn extends _Quiz {
   @override
@@ -166,6 +177,45 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(await drafts.read(owner: 'student-a', quizId: 'quiz-1'), isNotNull);
+    await _close(tester);
+  });
+
+  testWidgets('an unconfirmed hand-in says so and keeps the answers', (tester) async {
+    final drafts = InMemoryAnswerDraftStore();
+    await _open(tester, _page(content: _UnconfirmedHandIn(), drafts: drafts));
+
+    await tester.tap(find.text('٤'));
+    await tester.pump();
+    await tester.tap(find.text('تسليم الإجابات'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.textContaining('لم نتأكد من وصول تسليمك'), findsOneWidget);
+    expect(find.text('تعذر تسليم الاختبار.'), findsNothing);
+    final group = tester.widget<RadioGroup<String>>(
+      find.byType(RadioGroup<String>),
+    );
+    expect(group.groupValue, '٤');
+    expect(await drafts.read(owner: 'student-a', quizId: 'quiz-1'), isNotNull);
+    await _close(tester);
+  });
+
+  testWidgets('a refused hand-in says it failed and keeps the answers', (tester) async {
+    final drafts = InMemoryAnswerDraftStore();
+    await _open(tester, _page(content: _FailingHandIn(), drafts: drafts));
+
+    await tester.tap(find.text('٤'));
+    await tester.pump();
+    await tester.tap(find.text('تسليم الإجابات'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('تعذر تسليم الاختبار.'), findsOneWidget);
+    expect(find.textContaining('لم نتأكد من وصول تسليمك'), findsNothing);
+    final group = tester.widget<RadioGroup<String>>(
+      find.byType(RadioGroup<String>),
+    );
+    expect(group.groupValue, '٤');
     await _close(tester);
   });
 

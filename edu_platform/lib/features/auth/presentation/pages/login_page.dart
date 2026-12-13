@@ -71,10 +71,15 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           ),
                         ],
                       ),
-                        child: const Icon(
-                          Icons.auto_stories_rounded,
-                          color: Colors.white,
-                          size: 34,
+                        // The approved brand mark, not a stand-in icon: the
+                        // cream artwork on the navy tile is the identity the
+                        // owner signed off on.
+                        child: Image.asset(
+                          'assets/brand/mark.png',
+                          width: 38,
+                          height: 38,
+                          filterQuality: FilterQuality.high,
+                          semanticLabel: 'برهان',
                         ),
                       ),
                     ),
@@ -146,7 +151,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                               'المدرس والإدارة يدخلان بالبريد الإلكتروني، والطالب برقم الحساب.',
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                color: Colors.grey.shade600,
+                                color: BorhanColors.of(context).muted,
                                 fontSize: 12,
                               ),
                             ),
@@ -169,7 +174,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       'اتصال آمن بحسابك على برهان',
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: Colors.grey.shade600,
+                        color: BorhanColors.of(context).faint,
                         fontSize: 12,
                       ),
                     ),

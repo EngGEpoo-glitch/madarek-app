@@ -7,6 +7,16 @@ class AppFailure implements Exception {
   String toString() => message;
 }
 
+/// The hand-in was sent and the answer never came back: the work may be on the
+/// server and it may not. It is not the same as a refusal, and the student must
+/// not be told their work failed when nobody knows.
+class UnconfirmedHandIn extends AppFailure {
+  const UnconfirmedHandIn([
+    super.message =
+        'لم نتأكد من وصول تسليمك. إجاباتك محفوظة على جهازك — جرّب التسليم تاني.',
+  ]);
+}
+
 sealed class AppResult<T> {
   const AppResult();
 
