@@ -16,4 +16,14 @@ class TeacherProfile {
   final List<int> allowedGrades;
   final bool isActive;
   final int studentCount;
+
+  TeacherProfile copyWith({int? studentCount}) => TeacherProfile(
+    id: id,
+    name: name,
+    email: email,
+    phone: phone,
+    allowedGrades: allowedGrades,
+    isActive: isActive,
+    studentCount: studentCount ?? this.studentCount,
+  );
 }

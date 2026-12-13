@@ -40,7 +40,7 @@ class FirestoreAdminRepository implements AdminRepository {
   Future<List<TeacherProfile>> getTeachers() async {
     try {
       final snapshot = await _firestore.collection('teachers').get();
-      return snapshot.docs
+      final teachers = snapshot.docs
           .map((document) {
             final data = document.data();
             return TeacherProfile(
@@ -53,12 +53,38 @@ class FirestoreAdminRepository implements AdminRepository {
                   .map((grade) => grade.toInt())
                   .toList(growable: false),
               isActive: data['status'] == 'active',
-              studentCount: (data['studentCount'] as num?)?.toInt() ?? 0,
+              // The stored counter is only ever written when the teacher is
+              // created, so it sits at zero for every teacher who has students.
+              // The number is counted from the students themselves instead.
+              studentCount: 0,
             );
           })
           .toList(growable: false);
+      final counts = await Future.wait(
+        teachers.map((teacher) => _studentCount(teacher.id)),
+      );
+      return [
+        for (final (index, teacher) in teachers.indexed)
+          teacher.copyWith(studentCount: counts[index]),
+      ];
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تحميل قائمة المدرسين.');
+    }
+  }
+
+  /// How many students a teacher actually has. One count per teacher, and a
+  /// teacher whose count cannot be read is shown as zero rather than breaking
+  /// the whole list.
+  Future<int> _studentCount(String teacherId) async {
+    try {
+      final result = await _firestore
+          .collection('students')
+          .where('teacherId', isEqualTo: teacherId)
+          .count()
+          .get();
+      return result.count ?? 0;
+    } on FirebaseException {
+      return 0;
     }
   }
 
