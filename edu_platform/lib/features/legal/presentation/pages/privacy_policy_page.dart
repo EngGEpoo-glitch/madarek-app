@@ -84,12 +84,12 @@ class PrivacyPolicyPage extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
         children: [
           const Text(
-            'سياسة الخصوصية — تطبيق مدارك',
+            'سياسة الخصوصية — تطبيق برهان',
             style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
           ),
           const SizedBox(height: 4),
           Text(
-            'آخر تحديث: 6 ديسمبر 2026',
+            'آخر تحديث: 13 ديسمبر 2026',
             style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
           ),
           const SizedBox(height: 16),
