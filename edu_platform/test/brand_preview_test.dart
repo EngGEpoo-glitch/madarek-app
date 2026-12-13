@@ -21,6 +21,17 @@ import 'package:madarek/features/lecture/data/repositories/mock_lecture_content_
 import 'package:madarek/features/lecture/data/repositories/mock_lecture_repository.dart';
 import 'package:madarek/features/student/data/repositories/mock_student_repository.dart';
 import 'package:madarek/features/student/presentation/providers/student_providers.dart';
+import 'package:madarek/core/providers/auth_provider.dart';
+import 'package:madarek/features/exam/data/exam_exit_repository.dart';
+import 'package:madarek/features/exam/data/exam_start_repository.dart';
+import 'package:madarek/features/exam/data/secure_screen.dart';
+import 'package:madarek/features/grading/data/repositories/mock_grading_repository.dart';
+import 'package:madarek/features/grading/presentation/providers/grading_providers.dart';
+import 'package:madarek/features/grading/presentation/pages/grading_queue_page.dart';
+import 'package:madarek/features/lecture/presentation/pages/lecture_details_page.dart';
+import 'package:madarek/features/lecture/presentation/pages/take_quiz_page.dart';
+import 'package:madarek/shared/models/app_user.dart';
+import 'package:madarek/core/theme/borhan_theme.dart';
 
 const _dark = bool.fromEnvironment('BORHAN_DARK');
 const _suffix = _dark ? 'dark' : 'light';
@@ -112,4 +123,74 @@ void main() {
       await tester.pumpAndSettle();
     }
   });
+
+  testWidgets('previews of the lecture, the exam and grading', (tester) async {
+    await _loadCairo();
+    tester.view.physicalSize = const Size(1080, 2160);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const student = AppUser(id: 'student-001', name: 'أحمد محمد', role: UserRole.student);
+    const teacher = AppUser(id: 'teacher-001', name: 'د. محمد أحمد', role: UserRole.teacher);
+
+    for (final (name, home, user) in [
+      ('06_lecture', const LectureDetailsPage(lectureId: 'lecture-1'), student),
+      ('07_exam', const TakeQuizPage(quizId: 'quiz-1'), student),
+      ('08_grading', const GradingQueuePage(), teacher),
+    ]) {
+      await tester.pumpWidget(_scoped(home: home, user: user));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      await _shotPage(tester, name);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    }
+  });
+}
+
+Widget _scoped({required Widget home, AppUser? user}) => ProviderScope(
+  overrides: [
+    authRepositoryProvider.overrideWithValue(MockAuthRepository()),
+    lectureRepositoryProvider.overrideWithValue(MockLectureRepository()),
+    lectureContentRepositoryProvider.overrideWithValue(
+      MockLectureContentRepository(),
+    ),
+    studentRepositoryProvider.overrideWithValue(MockStudentRepository()),
+    gradingRepositoryProvider.overrideWithValue(MockGradingRepository()),
+    examStartRepositoryProvider.overrideWithValue(
+      InMemoryExamStartRepository(startedAt: DateTime.now()),
+    ),
+    examExitRepositoryProvider.overrideWithValue(InMemoryExamExitRepository()),
+    secureScreenProvider.overrideWithValue(const NoopSecureScreen()),
+    if (user != null)
+      authControllerProvider.overrideWith(
+        (ref) => AuthController(MockAuthRepository())..syncUser(user),
+      ),
+  ],
+  child: MaterialApp(
+    theme: _dark ? BorhanTheme.dark : BorhanTheme.light,
+    debugShowCheckedModeBanner: false,
+    builder: (context, child) => MediaQuery(
+      // A phone has a status bar; without it the app bar sits under the notch
+      // in a preview and looks clipped when it is not.
+      data: MediaQuery.of(context).copyWith(
+        padding: const EdgeInsets.only(top: 24),
+        viewPadding: const EdgeInsets.only(top: 24),
+      ),
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: child ?? const SizedBox.shrink(),
+      ),
+    ),
+    home: home,
+  ),
+);
+
+Future<void> _shotPage(WidgetTester tester, String name) async {
+  await expectLater(
+    find.byType(MaterialApp),
+    matchesGoldenFile('goldens/${name}_$_suffix.png'),
+  );
 }

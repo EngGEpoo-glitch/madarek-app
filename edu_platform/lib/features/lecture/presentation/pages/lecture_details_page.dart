@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/theme/borhan_theme.dart';
+
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_message.dart';
 import 'package:file_picker/file_picker.dart';
@@ -92,7 +94,7 @@ class _LectureDetails extends StatelessWidget {
                         ),
                         Text(
                           'الصف ${lecture.grade}',
-                          style: TextStyle(color: Colors.grey.shade600),
+                          style: TextStyle(color: BorhanColors.of(context).muted),
                         ),
                       ],
                     ),
@@ -388,9 +390,9 @@ class _LectureFileTile extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
-        leading: const Icon(
+        leading: Icon(
           Icons.picture_as_pdf_rounded,
-          color: Color(0xFFE24B4B),
+          color: BorhanColors.of(context).danger,
         ),
         title: Text(file.name),
         subtitle: Text('${sizeInMb.toStringAsFixed(1)} MB'),
@@ -491,9 +493,12 @@ class _QuizTile extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
-        leading: const CircleAvatar(
-          backgroundColor: Color(0xFFFFF3DF),
-          child: Icon(Icons.quiz_rounded, color: Color(0xFFE49828)),
+        leading: CircleAvatar(
+          backgroundColor: BorhanColors.of(context).inset,
+          child: Icon(
+            Icons.quiz_rounded,
+            color: BorhanColors.of(context).gold,
+          ),
         ),
         title: Text(
           quiz.title,
@@ -534,7 +539,7 @@ class _LectureEmptyState extends StatelessWidget {
           Text(
             subtitle,
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey.shade600),
+            style: TextStyle(color: BorhanColors.of(context).muted),
           ),
         ],
       ),

@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/borhan_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -52,7 +54,7 @@ class GradingQueuePage extends ConsumerWidget {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(
                     'لا توجد تسليمات بانتظار التصحيح.',
-                    style: TextStyle(color: Colors.grey.shade600),
+                    style: TextStyle(color: BorhanColors.of(context).muted),
                   ),
                 ),
               for (final submission in pending)
@@ -86,7 +88,8 @@ class _SubmissionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pending = !submission.isGraded;
-    final tint = pending ? const Color(0xFFE49828) : const Color(0xFF18A874);
+    final tokens = BorhanColors.of(context);
+    final tint = pending ? tokens.gold : tokens.success;
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: InkWell(
@@ -123,7 +126,7 @@ class _SubmissionTile extends StatelessWidget {
                       submission.quizTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: Colors.grey.shade700),
+                      style: TextStyle(color: BorhanColors.of(context).muted),
                     ),
                     const SizedBox(height: 6),
                     _TypeChip(type: submission.type),
@@ -132,7 +135,7 @@ class _SubmissionTile extends StatelessWidget {
                       formatDateTimeAr(submission.submittedAt),
                       style: TextStyle(
                         fontSize: 11,
-                        color: Colors.grey.shade600,
+                        color: BorhanColors.of(context).faint,
                       ),
                     ),
                   ],
@@ -156,7 +159,7 @@ class _SubmissionTile extends StatelessWidget {
                       'من ${submission.totalScore}',
                       style: TextStyle(
                         fontSize: 11,
-                        color: Colors.grey.shade600,
+                        color: BorhanColors.of(context).faint,
                       ),
                     ),
                 ],
@@ -220,7 +223,7 @@ class _EmptyGradingQueue extends StatelessWidget {
           Text(
             'ستظهر هنا إجابات طلابك على الامتحانات والواجبات بمجرد تسليمها.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey.shade600),
+            style: TextStyle(color: BorhanColors.of(context).muted),
           ),
         ],
       ),
