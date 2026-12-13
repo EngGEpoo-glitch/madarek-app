@@ -37,10 +37,23 @@ class FirestoreAdminRepository implements AdminRepository {
   }
 
   @override
-  Future<List<TeacherProfile>> getTeachers() async {
+  Future<TeacherPage> getTeachers({
+    int pageSize = AdminRepository.pageSize,
+    String? cursor,
+  }) async {
     try {
-      final snapshot = await _firestore.collection('teachers').get();
-      final teachers = snapshot.docs
+      // Pages follow the document id, the order every query has without an
+      // index, so a school with hundreds of teachers is never read in one go.
+      final Query<Map<String, dynamic>> ordered = _firestore
+          .collection('teachers')
+          .orderBy('__name__');
+      final query = cursor == null || cursor.isEmpty
+          ? ordered.limit(pageSize + 1)
+          : ordered.startAfter([cursor]).limit(pageSize + 1);
+      final snapshot = await query.get();
+      final documents = snapshot.docs.take(pageSize).toList();
+      final hasMore = snapshot.docs.length > pageSize;
+      final teachers = documents
           .map((document) {
             final data = document.data();
             return TeacherProfile(
@@ -63,10 +76,14 @@ class FirestoreAdminRepository implements AdminRepository {
       final counts = await Future.wait(
         teachers.map((teacher) => _studentCount(teacher.id)),
       );
-      return [
-        for (final (index, teacher) in teachers.indexed)
-          teacher.copyWith(studentCount: counts[index]),
-      ];
+      return TeacherPage(
+        teachers: [
+          for (final (index, teacher) in teachers.indexed)
+            teacher.copyWith(studentCount: counts[index]),
+        ],
+        hasMore: hasMore,
+        cursor: documents.isEmpty ? cursor : documents.last.id,
+      );
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تحميل قائمة المدرسين.');
     }

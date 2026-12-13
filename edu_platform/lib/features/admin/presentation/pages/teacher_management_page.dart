@@ -16,14 +16,14 @@ class TeacherManagementPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final teachers = ref.watch(teachersProvider);
+    final teachers = ref.watch(teacherPagesProvider);
     return teachers.when(
       loading: () => const LoadingView(),
       error: (error, stackTrace) => ErrorView(
         message: _errorMessage(error),
-        onRetry: () => ref.invalidate(teachersProvider),
+        onRetry: () => ref.invalidate(teacherPagesProvider),
       ),
-      data: (items) => ListView(
+      data: (state) => ListView(
         padding: const EdgeInsets.all(16),
         children: [
           AppButton.primary(
@@ -32,14 +32,14 @@ class TeacherManagementPage extends ConsumerWidget {
             onPressed: () => _openTeacherForm(context, ref),
           ),
           const SizedBox(height: 14),
-          if (items.isEmpty)
+          if (state.teachers.isEmpty)
             const _EmptyPanel(
               icon: Icons.school_outlined,
               title: 'لا يوجد مدرسون بعد',
               subtitle: 'أضف أول مدرس لبدء إدارة المنصة.',
             )
           else
-            for (final teacher in items)
+            for (final teacher in state.teachers)
               Card(
                 margin: const EdgeInsets.only(bottom: 10),
                 child: ListTile(
@@ -75,6 +75,28 @@ class TeacherManagementPage extends ConsumerWidget {
                   ),
                 ),
               ),
+          if (state.hasMore)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: OutlinedButton.icon(
+                key: const Key('load-more-teachers'),
+                onPressed: state.loadingMore
+                    ? null
+                    : () => ref.read(teacherPagesProvider.notifier).loadMore(),
+                icon: state.loadingMore
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.expand_more_rounded),
+                label: Text(
+                  state.loadingMore
+                      ? 'جارٍ تحميل بقية المدرسين...'
+                      : 'عرض المزيد من المدرسين',
+                ),
+              ),
+            ),
         ],
       ),
     );
