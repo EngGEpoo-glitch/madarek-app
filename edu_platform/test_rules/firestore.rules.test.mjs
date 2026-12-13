@@ -346,6 +346,46 @@ await check('registration pointing at another teacher', regTx({ teacherId: TEACH
 await check('registration with an expired code', regTx({}, 'EXPIRED1'), false);
 await check('registration claiming another authUid', regTx({ authUid: STUDENT2_UID }), false);
 
+// The address a lost activation code is traced through. A registration from the
+// previous version has none, and still has to complete.
+const resetCode = () => testEnv.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'codes', CODE), {
+    code: CODE,
+    teacherId: TEACHER,
+    packageId: 'pkg-30',
+    allowedGrades: [3, 4],
+    isUsed: false,
+    expiresAt: future,
+    createdAt: Timestamp.now(),
+  });
+  await deleteDoc(doc(db, 'students', newSid));
+  await deleteDoc(doc(db, 'users', newUid));
+});
+
+await check(
+  'registration with a recovery email',
+  regTx({ recoveryEmail: 'student.parent@example.com' }),
+  true,
+);
+await resetCode();
+await check(
+  'registration with an address that is not an email',
+  regTx({ recoveryEmail: 'student.parent.example.com' }),
+  false,
+);
+await check(
+  'registration with an empty recovery email',
+  regTx({ recoveryEmail: '' }),
+  false,
+);
+await check(
+  'registration from the previous version, with no recovery email',
+  regTx(),
+  true,
+);
+await resetCode();
+
 // self-assigned roles
 await check(
   'self-created users doc with role admin',

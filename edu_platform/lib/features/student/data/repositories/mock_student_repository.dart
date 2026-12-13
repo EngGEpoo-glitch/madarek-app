@@ -10,6 +10,7 @@ class MockStudentRepository implements StudentRepository {
     required String code,
     required String name,
     required String parentPhone,
+    required String recoveryEmail,
     required int grade,
   }) async => 'student-001';
 

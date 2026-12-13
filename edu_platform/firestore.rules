@@ -255,8 +255,21 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'studentId', 'authUid', 'name', 'teacherId', 'grade',
-          'parentPhone', 'status', 'activationCode', 'createdAt', 'totalScore'
+          'parentPhone', 'recoveryEmail', 'status', 'activationCode',
+          'createdAt', 'totalScore'
         ])
+        // The address a lost activation code is traced through. Optional so a
+        // registration from the previous version still completes, and shaped
+        // like an address when it is there.
+        && (
+          !('recoveryEmail' in data.keys())
+          || (
+            data.recoveryEmail is string
+            && data.recoveryEmail.size() >= 5
+            && data.recoveryEmail.size() <= 120
+            && data.recoveryEmail.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+          )
+        )
         && data.studentId == studentId
         && data.authUid == request.auth.uid
         && data.name is string

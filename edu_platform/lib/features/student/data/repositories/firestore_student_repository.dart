@@ -7,6 +7,20 @@ import '../../../../shared/models/student_account.dart';
 import '../../domain/models/student_profile.dart';
 import '../../domain/repositories/student_repository.dart';
 
+/// Enough of an address to reach a person: one @, something either side, and a
+/// dot in the domain. The app never sends mail here; an administrator uses it to
+/// find the account, so a typo would only surface then.
+bool _looksLikeEmail(String value) {
+  final at = value.indexOf('@');
+  if (at <= 0 || at == value.length - 1) return false;
+  if (value.indexOf('@', at + 1) != -1) return false;
+  final domain = value.substring(at + 1);
+  return domain.contains('.') &&
+      !domain.startsWith('.') &&
+      !domain.endsWith('.') &&
+      !value.contains(' ');
+}
+
 class FirestoreStudentRepository implements StudentRepository {
   FirestoreStudentRepository({FirebaseAuth? auth, FirebaseFirestore? firestore})
     : _auth = auth ?? FirebaseAuth.instance,
@@ -57,14 +71,17 @@ class FirestoreStudentRepository implements StudentRepository {
     required String code,
     required String name,
     required String parentPhone,
+    required String recoveryEmail,
     required int grade,
   }) async {
     final normalizedCode = code.trim().toUpperCase();
     final normalizedName = name.trim();
     final normalizedPhone = parentPhone.trim();
+    final normalizedEmail = recoveryEmail.trim().toLowerCase();
     if (normalizedCode.length < 6 ||
         normalizedName.isEmpty ||
         normalizedPhone.isEmpty ||
+        !_looksLikeEmail(normalizedEmail) ||
         grade < 1 ||
         grade > 12) {
       throw const AppFailure('أكمل بيانات التسجيل بصورة صحيحة.');
@@ -126,6 +143,7 @@ class FirestoreStudentRepository implements StudentRepository {
             'teacherId': codeData['teacherId'],
             'grade': grade,
             'parentPhone': normalizedPhone,
+            'recoveryEmail': normalizedEmail,
             'status': 'active',
             'activationCode': normalizedCode,
             'createdAt': FieldValue.serverTimestamp(),

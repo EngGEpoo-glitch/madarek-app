@@ -22,6 +22,7 @@ class _StudentRegistrationPageState
   final _codeController = TextEditingController();
   final _nameController = TextEditingController();
   final _parentPhoneController = TextEditingController();
+  final _recoveryEmailController = TextEditingController();
   List<int> _allowedGrades = [];
   int? _selectedGrade;
   bool _isCheckingCode = false;
@@ -32,6 +33,7 @@ class _StudentRegistrationPageState
     _codeController.dispose();
     _nameController.dispose();
     _parentPhoneController.dispose();
+    _recoveryEmailController.dispose();
     super.dispose();
   }
 
@@ -115,6 +117,18 @@ class _StudentRegistrationPageState
                           ),
                         ),
                         const SizedBox(height: 12),
+                        TextField(
+                          controller: _recoveryEmailController,
+                          keyboardType: TextInputType.emailAddress,
+                          textDirection: TextDirection.ltr,
+                          decoration: const InputDecoration(
+                            labelText: 'إيميل للاستعادة (لك أو لولي الأمر)',
+                            helperText:
+                                'لو كود التفعيل ضاع، المدرس أو الأدمن يلاقي حسابك بالإيميل ده.',
+                            prefixIcon: Icon(Icons.alternate_email_rounded),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
                         DropdownButtonFormField<int>(
                           initialValue: _selectedGrade,
                           decoration: const InputDecoration(
@@ -192,9 +206,14 @@ class _StudentRegistrationPageState
   Future<void> _register() async {
     final name = _nameController.text.trim();
     final parentPhone = _parentPhoneController.text.trim();
+    final recoveryEmail = _recoveryEmailController.text.trim();
     final grade = _selectedGrade;
-    if (name.isEmpty || parentPhone.isEmpty || grade == null) {
-      _showMessage('أدخل اسم الطالب ورقم ولي الأمر واختر الصف.');
+    if (name.isEmpty || parentPhone.isEmpty || recoveryEmail.isEmpty || grade == null) {
+      _showMessage('أدخل اسم الطالب ورقم ولي الأمر وإيميل الاستعادة واختر الصف.');
+      return;
+    }
+    if (!recoveryEmail.contains('@') || !recoveryEmail.split('@').last.contains('.')) {
+      _showMessage('إيميل الاستعادة مش مكتوب صح. اكتبه زي example@gmail.com.');
       return;
     }
 
@@ -206,6 +225,7 @@ class _StudentRegistrationPageState
             code: _codeController.text,
             name: name,
             parentPhone: parentPhone,
+            recoveryEmail: recoveryEmail,
             grade: grade,
           );
       if (!mounted) return;
