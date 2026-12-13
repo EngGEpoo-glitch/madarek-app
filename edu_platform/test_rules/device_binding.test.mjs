@@ -178,6 +178,10 @@ async function seedRegistration() {
   });
 }
 
+// The end date the seeded code carries, which is what the app now stores.
+const codeEndDate = () =>
+  Timestamp.fromDate(new Date(Date.now() + 86400000));
+
 const register = (extra = {}) => {
   const db = asStudent();
   return (async () => {
@@ -216,6 +220,15 @@ await check(
   'registering with a device id that is too short',
   () => register({ deviceId: 'short' }),
   false,
+);
+
+// The app no longer computes the end date from the phone's clock: it stores the
+// date the code itself carries. That value has to be accepted.
+await seedRegistration();
+await check(
+  "registering with the code's own end date as the plan end",
+  () => register({ deviceId: PHONE_A, subscriptionEndsAt: codeEndDate() }),
+  true,
 );
 
 console.log(lines.join('\n'));

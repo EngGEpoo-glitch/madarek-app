@@ -8,6 +8,7 @@ import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/widgets/app_button.dart';
+import '../../domain/registration_validation.dart';
 import '../providers/student_providers.dart';
 
 class StudentRegistrationPage extends ConsumerStatefulWidget {
@@ -209,12 +210,18 @@ class _StudentRegistrationPageState
     final parentPhone = _parentPhoneController.text.trim();
     final recoveryEmail = _recoveryEmailController.text.trim();
     final grade = _selectedGrade;
-    if (name.isEmpty || parentPhone.isEmpty || recoveryEmail.isEmpty || grade == null) {
-      _showMessage('أدخل اسم الطالب ورقم ولي الأمر وإيميل الاستعادة واختر الصف.');
-      return;
-    }
-    if (!recoveryEmail.contains('@') || !recoveryEmail.split('@').last.contains('.')) {
-      _showMessage('إيميل الاستعادة مش مكتوب صح. اكتبه زي example@gmail.com.');
+    // The same checks the server makes, so the message names the field that is
+    // wrong instead of the code.
+    final inputError = registrationInputError(
+      code: _codeController.text,
+      name: name,
+      parentPhone: parentPhone,
+      recoveryEmail: recoveryEmail,
+      grade: grade,
+      allowedGrades: _allowedGrades,
+    );
+    if (inputError != null) {
+      _showMessage(inputError);
       return;
     }
 
@@ -227,7 +234,8 @@ class _StudentRegistrationPageState
             name: name,
             parentPhone: parentPhone,
             recoveryEmail: recoveryEmail,
-            grade: grade,
+            // The check above already refused a null grade.
+            grade: grade!,
           );
       if (!mounted) return;
       ScaffoldMessenger.of(context)

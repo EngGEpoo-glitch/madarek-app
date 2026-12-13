@@ -7,21 +7,8 @@ import '../../../../core/device/device_identity.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../shared/models/student_account.dart';
 import '../../domain/models/student_profile.dart';
+import '../../domain/registration_validation.dart';
 import '../../domain/repositories/student_repository.dart';
-
-/// Enough of an address to reach a person: one @, something either side, and a
-/// dot in the domain. The app never sends mail here; an administrator uses it to
-/// find the account, so a typo would only surface then.
-bool _looksLikeEmail(String value) {
-  final at = value.indexOf('@');
-  if (at <= 0 || at == value.length - 1) return false;
-  if (value.indexOf('@', at + 1) != -1) return false;
-  final domain = value.substring(at + 1);
-  return domain.contains('.') &&
-      !domain.startsWith('.') &&
-      !domain.endsWith('.') &&
-      !value.contains(' ');
-}
 
 class FirestoreStudentRepository implements StudentRepository {
   FirestoreStudentRepository({FirebaseAuth? auth, FirebaseFirestore? firestore})
@@ -60,9 +47,15 @@ class FirestoreStudentRepository implements StudentRepository {
               .toSet()
               .toList()
             ..sort();
-      return grades.isEmpty
-          ? List<int>.generate(12, (index) => index + 1)
-          : grades;
+      // A code with no grades can never be accepted: the rules require the
+      // student's grade to be one of the code's own. Offering all twelve would
+      // guarantee a refusal that looks like the code's fault.
+      if (grades.isEmpty) {
+        throw const AppFailure(
+          'الكود ده مش مربوط بأي صف. كلم مدرسك يعملك كود جديد.',
+        );
+      }
+      return grades;
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر التحقق من كود التفعيل.');
     }
@@ -80,13 +73,19 @@ class FirestoreStudentRepository implements StudentRepository {
     final normalizedName = name.trim();
     final normalizedPhone = parentPhone.trim();
     final normalizedEmail = recoveryEmail.trim().toLowerCase();
-    if (normalizedCode.length < 6 ||
-        normalizedName.isEmpty ||
-        normalizedPhone.isEmpty ||
-        !_looksLikeEmail(normalizedEmail) ||
-        grade < 1 ||
-        grade > 12) {
-      throw const AppFailure('أكمل بيانات التسجيل بصورة صحيحة.');
+    // The same bounds the rules enforce, checked here so the student reads the
+    // real reason instead of a flat refusal. The code's own grades are read
+    // below, inside the transaction, and checked again there.
+    final inputError = registrationInputError(
+      code: normalizedCode,
+      name: normalizedName,
+      parentPhone: normalizedPhone,
+      recoveryEmail: normalizedEmail,
+      grade: grade,
+      allowedGrades: const <int>[],
+    );
+    if (inputError != null && !inputError.contains('مش مربوط')) {
+      throw AppFailure(inputError);
     }
 
     // The phone that registers the code is the phone the code belongs to.
@@ -142,20 +141,30 @@ class FirestoreStudentRepository implements StudentRepository {
             !expiresAt.toDate().isAfter(DateTime.now())) {
           throw const AppFailure('انتهت صلاحية كود التفعيل.');
         }
-        // The plan runs for as long as the package the code belongs to.
-        final packageSnapshot = await transaction.get(
-          registrationFirestore
-              .collection('packages')
-              .doc(codeData['packageId'] as String? ?? ''),
+        // The plan runs to the end the code itself carries. That date was
+        // written by the server when the code was generated, so a phone whose
+        // clock is wrong cannot move the plan, and the value can never land
+        // past the length the rules allow for the package.
+        final subscriptionEndsAt = expiresAt;
+
+        // The rules accept a registration only when the grade is one of the
+        // code's own grades. Say which grades the code covers instead of
+        // letting the write come back refused.
+        final codeGrades = (codeData['allowedGrades'] as List<dynamic>? ?? [])
+            .whereType<num>()
+            .map((value) => value.toInt())
+            .toList(growable: false);
+        final gradeError = registrationInputError(
+          code: normalizedCode,
+          name: normalizedName,
+          parentPhone: normalizedPhone,
+          recoveryEmail: normalizedEmail,
+          grade: grade,
+          allowedGrades: codeGrades,
         );
-        final durationDays =
-            (packageSnapshot.data()?['durationDays'] as num?)?.toInt() ?? 0;
-        if (durationDays < 1) {
-          throw const AppFailure('الباقة المرتبطة بالكود غير صالحة.');
+        if (gradeError != null) {
+          throw AppFailure(gradeError);
         }
-        final subscriptionEndsAt = DateTime.now().add(
-          Duration(days: durationDays),
-        );
 
         transaction
           ..set(studentRef, {
@@ -166,7 +175,7 @@ class FirestoreStudentRepository implements StudentRepository {
             'grade': grade,
             'parentPhone': normalizedPhone,
             'recoveryEmail': normalizedEmail,
-            'subscriptionEndsAt': Timestamp.fromDate(subscriptionEndsAt),
+            'subscriptionEndsAt': subscriptionEndsAt,
             'status': 'active',
             'deviceId': deviceId,
             'activationCode': normalizedCode,
@@ -333,8 +342,11 @@ class FirestoreStudentRepository implements StudentRepository {
   /// "Missing or insufficient permissions", which tells a student nothing.
   String _registrationErrorMessage(FirebaseException error) {
     if (error.code == 'permission-denied') {
-      return 'كود التفعيل مستخدم بالفعل أو غير صالح. '
-          'اطلب كودًا جديدًا من مدرسك وحاول مرة أخرى.';
+      // The server refused one of the writes. It is almost never the code: the
+      // code was read and checked a moment ago. Say what to check instead of
+      // blaming the code, which sent people back to their teacher for nothing.
+      return 'الخادم رفض التسجيل. راجع رقم ولي الأمر والإيميل والصف، '
+          'ولو المشكلة فضلت كلم مدرسك.';
     }
     return error.message ?? 'تعذر إكمال تسجيل الطالب.';
   }
