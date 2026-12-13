@@ -84,4 +84,51 @@ void main() {
   test('one page holds the same number the interface promises', () {
     expect(AdminRepository.pageSize, 50);
   });
+
+  testWidgets('editing a teacher shows the login address but does not edit it', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(MockAuthRepository()),
+          adminRepositoryProvider.overrideWithValue(MockAdminRepository()),
+          authControllerProvider.overrideWith(
+            (ref) => AuthController(MockAuthRepository())
+              ..syncUser(
+                const AppUser(
+                  id: 'admin-001',
+                  name: 'أدمن',
+                  role: UserRole.admin,
+                ),
+              ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          builder: (context, child) => Directionality(
+            textDirection: TextDirection.rtl,
+            child: child ?? const SizedBox.shrink(),
+          ),
+          home: const TeacherManagementPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('تعديل بيانات المدرس').first);
+    await tester.pumpAndSettle();
+
+    final email = tester.widget<TextField>(
+      find.byKey(const Key('teacher-email')),
+    );
+    // The address is shown, and the admin is told plainly that it is not the
+    // thing this form changes.
+    expect(email.enabled, isFalse);
+    expect(find.text('إيميل الدخول مش بيتغير من هنا.'), findsOneWidget);
+  });
 }

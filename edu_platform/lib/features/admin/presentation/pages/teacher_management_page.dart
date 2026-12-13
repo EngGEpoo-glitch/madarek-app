@@ -170,11 +170,20 @@ class _TeacherFormDialogState extends ConsumerState<_TeacherFormDialog> {
                 decoration: const InputDecoration(labelText: 'اسم المدرس'),
               ),
               const SizedBox(height: 10),
+              // The address a teacher signs in with is their Firebase account,
+              // not this document. Editing it here would say "saved" while the
+              // login stayed the old one, so it is shown and not edited.
               TextField(
+                key: const Key('teacher-email'),
                 controller: _emailController,
+                readOnly: widget.teacher != null,
+                enabled: widget.teacher == null,
                 keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'البريد الإلكتروني',
+                  helperText: widget.teacher == null
+                      ? null
+                      : 'إيميل الدخول مش بيتغير من هنا.',
                 ),
               ),
               const SizedBox(height: 10),
