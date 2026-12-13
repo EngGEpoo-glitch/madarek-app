@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../core/theme/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/borhan_theme.dart';
 
@@ -60,9 +59,11 @@ class _MyReportCard extends StatelessWidget {
 
   final SupportReport report;
 
-  Color get _tint => switch (report.status) {
+  // The status colour is drawn as an icon and as a 10% chip, so it has to be
+  // the mode's own accent: the light navy disappears on the dark card.
+  Color _tint(BuildContext context) => switch (report.status) {
     SupportStatus.newReport => const Color(0xFFE49828),
-    SupportStatus.open => AppTheme.primary,
+    SupportStatus.open => BorhanColors.of(context).blue,
     SupportStatus.closed => const Color(0xFF18A874),
   };
 
@@ -93,7 +94,7 @@ class _MyReportCard extends StatelessWidget {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: _tint.withValues(alpha: 0.1),
+                    color: _tint(context).withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
@@ -101,7 +102,7 @@ class _MyReportCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: _tint,
+                      color: _tint(context),
                     ),
                   ),
                 ),

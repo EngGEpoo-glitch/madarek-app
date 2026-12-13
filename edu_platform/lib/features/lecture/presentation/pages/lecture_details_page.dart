@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/borhan_theme.dart';
 
-import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_message.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -79,7 +78,10 @@ class _LectureDetails extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
               child: Row(
                 children: [
-                  const Icon(Icons.menu_book_rounded, color: AppTheme.primary),
+                  Icon(
+                  Icons.menu_book_rounded,
+                  color: BorhanColors.of(context).blue,
+                ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -193,10 +195,10 @@ class _VideoTabState extends ConsumerState<_VideoTab> {
               padding: const EdgeInsets.all(20),
               child: Column(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.play_circle_outline_rounded,
                     size: 52,
-                    color: AppTheme.primary,
+                    color: BorhanColors.of(context).blue,
                   ),
                   const SizedBox(height: 10),
                   Text(
