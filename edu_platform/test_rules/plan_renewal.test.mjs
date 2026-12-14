@@ -91,7 +91,7 @@ async function check(name, run, shouldPass) {
   }
 }
 
-const redeem = (days = 30) => {
+const redeem = (days = 30, studentActivationCode = 'ORIGINAL') => {
   const db = student();
   return runTransaction(db, async (tx) => {
     const codeRef = doc(db, 'codes', CODE);
@@ -102,10 +102,13 @@ const redeem = (days = 30) => {
       subscriptionEndsAt: inDays(days),
       lastRenewalCode: CODE,
     });
+    // The renewal code records the code the account was created with, which is
+    // what lets a student sign back in with either code.
     tx.update(codeRef, {
       isUsed: true,
       studentId: SID,
       usedAt: serverTimestamp(),
+      studentActivationCode,
     });
   });
 };
@@ -114,7 +117,18 @@ const redeem = (days = 30) => {
 await seed();
 await check('renewing with an unused code', () => redeem(30), true);
 
+// The renewal code carries the account's original code so the student can sign
+// back in with either code; it may not carry somebody else's code.
+await seed();
+await check(
+  "a renewal recording another account's code",
+  () => redeem(30, 'SOMEONEELSE'),
+  false,
+);
+
 // 2. the same code cannot buy two periods
+await seed();
+await redeem(30); // the first redemption spends it
 await check('spending the same code twice', () => redeem(30), false);
 
 // 3. the date may not move without a code

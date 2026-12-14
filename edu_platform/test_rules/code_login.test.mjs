@@ -18,6 +18,7 @@ const USED = 'JAL6NZZL';
 const UNUSED = 'ABCD2345';
 const NO_STUDENT = 'ZZZZ2345';
 const RENEWAL = 'RNWL2345';
+const ORIGINAL = 'ORIG1234';
 const EXPIRED = 'QQQQ2345';
 
 const codeDoc = (overrides = {}) => ({
@@ -48,8 +49,26 @@ await testEnv.withSecurityRulesDisabled(async (ctx) => {
   // it has to be resolvable too, or a renewed student cannot sign in with it.
   await setDoc(
     doc(db, 'codes', RENEWAL),
-    codeDoc({ code: RENEWAL, isUsed: true, studentId: SID }),
+    codeDoc({
+      code: RENEWAL,
+      isUsed: true,
+      studentId: SID,
+      // What the renewal path writes: the code the account was created with.
+      studentActivationCode: ORIGINAL,
+    }),
   );
+  await setDoc(doc(db, 'students', SID), {
+    studentId: SID,
+    authUid: 'student-uid',
+    name: 'طالب',
+    teacherId: TEACHER,
+    grade: 3,
+    parentPhone: '0100000000',
+    status: 'active',
+    activationCode: ORIGINAL,
+    createdAt: Timestamp.now(),
+    totalScore: 0,
+  });
   await setDoc(
     doc(db, 'codes', EXPIRED),
     codeDoc({
@@ -104,6 +123,30 @@ await check(
   'a redeemed renewal code resolves to the same student',
   () => getDoc(doc(anon(), 'codes', RENEWAL)),
   true,
+);
+
+// The whole point of the fix: the app signs in using only what a signed-out
+// caller may read. The renewal code document has to carry the account's
+// original code, because the student document is closed.
+await check(
+  'the renewal code document carries the original code the app signs in with',
+  async () => {
+    const snapshot = await getDoc(doc(anon(), 'codes', RENEWAL));
+    const data = snapshot.data();
+    if (data?.['studentActivationCode'] !== ORIGINAL) {
+      throw new Error(
+        `the renewal code carries ${String(data?.['studentActivationCode'])}`,
+      );
+    }
+    return snapshot;
+  },
+  true,
+);
+
+await check(
+  'the student document cannot be read before signing in',
+  () => getDoc(doc(anon(), 'students', SID)),
+  false,
 );
 
 await check(

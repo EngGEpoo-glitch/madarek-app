@@ -130,16 +130,15 @@ class FirebaseAuthRepository implements AuthRepository {
     }
 
     // The sign-in password is the code the account was created with. A renewal
-    // code resolves to the same student but is not that password, so the
-    // student's own activation code is tried as well: a renewed student gets in
-    // with the new code or the old one, and never has to remember which is
-    // which.
-    final activationCode = await _activationCodeFor(studentId);
+    // code resolves to the same student but is not that password, and the code
+    // document carries the original one for exactly this: it is read before
+    // signing in, so the student document never has to be.
+    final originalCode = data['studentActivationCode'];
     User? user;
     FirebaseAuthException? authError;
     for (final candidate in loginPasswordCandidates(
       enteredCode: normalizedCode,
-      activationCode: activationCode,
+      originalCode: originalCode is String ? originalCode : null,
     )) {
       try {
         final credential = await _auth.signInWithEmailAndPassword(
@@ -199,17 +198,6 @@ class FirebaseAuthRepository implements AuthRepository {
     }
   }
 
-  /// The code the account was created with, which is also its sign-in password.
-  Future<String?> _activationCodeFor(String studentId) async {
-    try {
-      final snapshot = await _firestore.collection('students').doc(studentId).get();
-      final code = snapshot.data()?['activationCode'];
-      return code is String && code.isNotEmpty ? code : null;
-    } on FirebaseException {
-      return null;
-    }
-  }
-
   /// The message to show when the plan or the code no longer lets the student
   /// in, or null when it does.
   Future<String?> _planRefusal(String studentId) async {
@@ -220,14 +208,14 @@ class FirebaseAuthRepository implements AuthRepository {
     final now = DateTime.now();
     final endsAt = data['subscriptionEndsAt'];
     if (endsAt is Timestamp && !endsAt.toDate().isAfter(now)) {
-      return 'اشتراكك خلص. كلم مدرسك يجددلك، وبعدها ادخل بكود التجديد أو بكودك القديم — الاتنين شغالين من موبايلك.';
+      return 'اشتراكك خلص. كلم مدرسك يجددلك. بعد التجديد ادخل بكودك الأصلي، ولو المدرس ادالك كود تجديد ينفع تدخل بيه كمان — الاتنين شغالين من موبايلك.';
     }
     final activationCode = data['activationCode'];
     if (activationCode is String && activationCode.isNotEmpty) {
       final code = await _firestore.collection('codes').doc(activationCode).get();
       final expiresAt = code.data()?['expiresAt'];
       if (expiresAt is Timestamp && !expiresAt.toDate().isAfter(now)) {
-        return 'مدة الكود خلصت. كلم مدرسك يجددلك، وبعدها ادخل بكود التجديد أو بكودك القديم — الاتنين شغالين من موبايلك.';
+        return 'مدة الكود خلصت. كلم مدرسك يجددلك. بعد التجديد ادخل بكودك الأصلي، ولو المدرس ادالك كود تجديد ينفع تدخل بيه كمان — الاتنين شغالين من موبايلك.';
       }
     }
     return null;

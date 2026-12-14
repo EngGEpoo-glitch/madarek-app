@@ -2,17 +2,17 @@
 ///
 /// The account's sign-in password is the code it was created with. A renewal
 /// code names the same student but is not that password, so both are tried:
-/// a renewed student gets in with the new code or the old one. The student
-/// never has to remember which of the two is the "real" one, and renewing does
-/// not lock anybody out.
+/// a renewed student gets in with the new code or the old one. The original
+/// code comes from the code document itself, which is the only thing the app
+/// may read before signing in; the student document stays closed.
 library;
 
 List<String> loginPasswordCandidates({
   required String enteredCode,
-  required String? activationCode,
+  required String? originalCode,
 }) {
   final entered = enteredCode.trim();
-  final original = (activationCode ?? '').trim();
+  final original = (originalCode ?? '').trim();
   if (entered.isEmpty) {
     return original.isEmpty ? const <String>[] : <String>[original];
   }
