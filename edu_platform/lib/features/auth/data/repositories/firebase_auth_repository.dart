@@ -2,7 +2,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../../core/device/device_binding.dart';
-import '../../domain/login_credentials.dart';
 import '../../../../core/error/exceptions.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../shared/models/app_user.dart';
@@ -129,37 +128,28 @@ class FirebaseAuthRepository implements AuthRepository {
       );
     }
 
-    // The sign-in password is the code the account was created with. A renewal
-    // code resolves to the same student but is not that password, and the code
-    // document carries the original one for exactly this: it is read before
-    // signing in, so the student document never has to be.
-    final originalCode = data['studentActivationCode'];
+    // The sign-in password is the code the account was created with, and
+    // nothing else. A renewal code extends the plan but is not a password: the
+    // student signs in with their original code, which is the only credential
+    // the account has.
     User? user;
-    FirebaseAuthException? authError;
-    for (final candidate in loginPasswordCandidates(
-      enteredCode: normalizedCode,
-      originalCode: originalCode is String ? originalCode : null,
-    )) {
-      try {
-        final credential = await _auth.signInWithEmailAndPassword(
-          email: studentAuthEmail(studentId),
-          password: candidate,
-        );
-        user = credential.user;
-        authError = null;
-        break;
-      } on FirebaseAuthException catch (error) {
-        authError = error;
-      }
-    }
-    if (user == null) {
+    try {
+      final credential = await _auth.signInWithEmailAndPassword(
+        email: studentAuthEmail(studentId),
+        password: normalizedCode,
+      );
+      user = credential.user;
+    } on FirebaseAuthException catch (error) {
       return AppError(
         AppFailure(
-          authError?.code == 'network-request-failed'
+          error.code == 'network-request-failed'
               ? 'تعذر الاتصال. اتأكد من الإنترنت وحاول تاني.'
               : 'الكود ده مش متطابق مع الحساب. كلم مدرسك يتأكد منه.',
         ),
       );
+    }
+    if (user == null) {
+      return const AppError(AppFailure('تعذر التحقق من الحساب.'));
     }
     try {
       final profile = await _readProfile(user);
@@ -208,14 +198,14 @@ class FirebaseAuthRepository implements AuthRepository {
     final now = DateTime.now();
     final endsAt = data['subscriptionEndsAt'];
     if (endsAt is Timestamp && !endsAt.toDate().isAfter(now)) {
-      return 'اشتراكك خلص. كلم مدرسك يجددلك. بعد التجديد ادخل بكودك الأصلي، ولو المدرس ادالك كود تجديد ينفع تدخل بيه كمان — الاتنين شغالين من موبايلك.';
+      return 'اشتراكك خلص، كلم مدرسك يجددلك، وبعد التجديد ادخل بكودك الأصلي.';
     }
     final activationCode = data['activationCode'];
     if (activationCode is String && activationCode.isNotEmpty) {
       final code = await _firestore.collection('codes').doc(activationCode).get();
       final expiresAt = code.data()?['expiresAt'];
       if (expiresAt is Timestamp && !expiresAt.toDate().isAfter(now)) {
-        return 'مدة الكود خلصت. كلم مدرسك يجددلك. بعد التجديد ادخل بكودك الأصلي، ولو المدرس ادالك كود تجديد ينفع تدخل بيه كمان — الاتنين شغالين من موبايلك.';
+        return 'مدة الكود خلصت، كلم مدرسك يجددلك، وبعد التجديد ادخل بكودك الأصلي.';
       }
     }
     return null;

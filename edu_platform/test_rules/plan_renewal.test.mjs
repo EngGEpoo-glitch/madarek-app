@@ -91,7 +91,7 @@ async function check(name, run, shouldPass) {
   }
 }
 
-const redeem = (days = 30, studentActivationCode = 'ORIGINAL') => {
+const redeem = (days = 30, extraCodeFields = {}) => {
   const db = student();
   return runTransaction(db, async (tx) => {
     const codeRef = doc(db, 'codes', CODE);
@@ -102,13 +102,11 @@ const redeem = (days = 30, studentActivationCode = 'ORIGINAL') => {
       subscriptionEndsAt: inDays(days),
       lastRenewalCode: CODE,
     });
-    // The renewal code records the code the account was created with, which is
-    // what lets a student sign back in with either code.
     tx.update(codeRef, {
       isUsed: true,
       studentId: SID,
       usedAt: serverTimestamp(),
-      studentActivationCode,
+      ...extraCodeFields,
     });
   });
 };
@@ -117,12 +115,18 @@ const redeem = (days = 30, studentActivationCode = 'ORIGINAL') => {
 await seed();
 await check('renewing with an unused code', () => redeem(30), true);
 
-// The renewal code carries the account's original code so the student can sign
-// back in with either code; it may not carry somebody else's code.
+// A code document can be read before anyone signs in, so a renewal may never
+// put a secret on it - not the student's code, not anything else.
 await seed();
 await check(
-  "a renewal recording another account's code",
-  () => redeem(30, 'SOMEONEELSE'),
+  "a renewal recording the student's code on the code document",
+  () => redeem(30, { studentActivationCode: 'ORIGINAL' }),
+  false,
+);
+await seed();
+await check(
+  'a renewal recording an arbitrary extra field',
+  () => redeem(30, { anything: 'x' }),
   false,
 );
 

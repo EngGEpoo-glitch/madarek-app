@@ -476,14 +476,9 @@ service cloud.firestore {
         && request.resource.data.isUsed == true
         && request.resource.data.usedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['isUsed', 'studentId', 'usedAt', 'studentActivationCode'])
-        // The renewal code also records the code the account was created with,
-        // so a student who signs out can get back in with either code: the
-        // original one is the account's password, and this document is the only
-        // place the app may read it before signing in. The student document
-        // itself stays closed to anyone who is not signed in.
-        && request.resource.data.studentActivationCode is string
-        && request.resource.data.studentActivationCode == student.activationCode
+             .hasOnly(['isUsed', 'studentId', 'usedAt'])
+        // A code document is readable before anyone signs in, so it may never
+        // carry a secret: not the student's code, not anything derived from it.
         && student.authUid == request.auth.uid
         && student.lastRenewalCode == codeId;
     }

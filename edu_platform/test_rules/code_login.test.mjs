@@ -3,7 +3,14 @@
 // that the read is allowed for that one purpose and nothing wider.
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, Timestamp } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  Timestamp,
+} from 'firebase/firestore';
 
 const testEnv = await initializeTestEnvironment({
   projectId: 'madarek-rules-test',
@@ -53,8 +60,6 @@ await testEnv.withSecurityRulesDisabled(async (ctx) => {
       code: RENEWAL,
       isUsed: true,
       studentId: SID,
-      // What the renewal path writes: the code the account was created with.
-      studentActivationCode: ORIGINAL,
     }),
   );
   await setDoc(doc(db, 'students', SID), {
@@ -125,23 +130,28 @@ await check(
   true,
 );
 
-// The whole point of the fix: the app signs in using only what a signed-out
-// caller may read. The renewal code document has to carry the account's
-// original code, because the student document is closed.
-await check(
-  'the renewal code document carries the original code the app signs in with',
-  async () => {
-    const snapshot = await getDoc(doc(anon(), 'codes', RENEWAL));
-    const data = snapshot.data();
-    if (data?.['studentActivationCode'] !== ORIGINAL) {
-      throw new Error(
-        `the renewal code carries ${String(data?.['studentActivationCode'])}`,
-      );
+// A code document is readable before anyone signs in. It may therefore never
+// carry a secret: if any field on any code document equals a student's code,
+// whoever holds that document holds the account's password.
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  const codes = await getDocs(collection(db, 'codes'));
+  const leaks = [];
+  for (const document of codes.docs) {
+    const data = document.data();
+    for (const [field, value] of Object.entries(data)) {
+      if (typeof value === 'string' && value === ORIGINAL) {
+        leaks.push(`${document.id}.${field}`);
+      }
     }
-    return snapshot;
-  },
-  true,
-);
+  }
+  if (leaks.length > 0) {
+    failed = true;
+    lines.push(`LEAK        a code document carries the student's code: ${leaks.join(', ')}`);
+  } else {
+    lines.push('OK          no code document carries a secret');
+  }
+});
 
 await check(
   'the student document cannot be read before signing in',

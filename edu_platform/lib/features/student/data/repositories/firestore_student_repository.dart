@@ -319,23 +319,17 @@ class FirestoreStudentRepository implements StudentRepository {
             : now;
         final nextExpiry = from.add(Duration(days: durationDays));
 
-        // The renewal code also records the code the account was created with.
-        // That code is the account's password, and this document is the only
-        // one the app may read before signing in, so it is what lets a student
-        // sign back in with either code.
-        final activationCode = studentSnapshot.data()?['activationCode'];
         transaction
           ..update(studentRef, {
             'subscriptionEndsAt': Timestamp.fromDate(nextExpiry),
             'lastRenewalCode': normalizedCode,
           })
+          // Nothing but the bookkeeping goes on the code document: it can be
+          // read before signing in, so it may never carry a secret.
           ..update(codeRef, {
             'isUsed': true,
             'studentId': studentId,
             'usedAt': FieldValue.serverTimestamp(),
-            'studentActivationCode': activationCode is String
-                ? activationCode
-                : '',
           });
         return Timestamp.fromDate(nextExpiry);
       }).then((value) => value.toDate());
