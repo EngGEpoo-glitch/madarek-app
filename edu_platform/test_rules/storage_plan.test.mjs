@@ -21,6 +21,7 @@ const testEnv = await initializeTestEnvironment({
 
 const TEACHER = 'teacher-uid';
 const OTHER_TEACHER = 'teacher-other';
+const ADMIN = 'admin-uid';
 const STUDENT_UID = 'student-uid';
 const SID = 'sid-1';
 const NEW_LECTURE = 'lecture-new';
@@ -35,6 +36,7 @@ async function seed(endedPlan) {
     for (const uid of [TEACHER, OTHER_TEACHER]) {
       await setDoc(doc(db, 'users', uid), { role: 'teacher', name: 'مدرس' });
     }
+    await setDoc(doc(db, 'users', ADMIN), { role: 'admin', name: 'إدارة' });
     await setDoc(doc(db, 'users', STUDENT_UID), {
       role: 'student',
       name: 'طالب',
@@ -183,6 +185,66 @@ await write(
     contentType: 'application/x-msdownload',
   },
   false,
+);
+
+// The allowed types have to be allowed. A negative case alone passes on a broken
+// matcher: an upload refused by an evaluation error looks exactly like an upload
+// refused by the rule, so a rule that rejects every image reads as green. These
+// are the cases that tell the two apart.
+await write(
+  'a teacher uploads a pdf to their own lecture (allowed type)',
+  { uid: TEACHER, lectureId: OPENED_LECTURE, path: 'handout.pdf' },
+  true,
+);
+await write(
+  'a teacher uploads a png image to their own lecture',
+  {
+    uid: TEACHER,
+    lectureId: OPENED_LECTURE,
+    path: 'slide.png',
+    contentType: 'image/png',
+  },
+  true,
+);
+await write(
+  'a teacher uploads a jpeg image to their own lecture',
+  {
+    uid: TEACHER,
+    lectureId: OPENED_LECTURE,
+    path: 'photo.jpg',
+    contentType: 'image/jpeg',
+  },
+  true,
+);
+await write(
+  'a teacher replaces an image already in their lecture',
+  {
+    uid: TEACHER,
+    lectureId: OPENED_LECTURE,
+    path: 'slide.png',
+    contentType: 'image/png',
+  },
+  true,
+);
+await write(
+  'a teacher uploads a type that only looks like an image',
+  {
+    uid: TEACHER,
+    lectureId: OPENED_LECTURE,
+    path: 'fake.png',
+    contentType: 'image',
+  },
+  false,
+);
+await write(
+  'an admin uploads an image to any lecture',
+  {
+    uid: ADMIN,
+    lectureId: NEW_LECTURE,
+    path: 'cover.png',
+    contentType: 'image/png',
+  },
+  true,
 );
 
 console.log(lines.join('\n'));
