@@ -65,6 +65,23 @@ class DeviceBindingService {
     return outcome;
   }
 
+  /// Teacher archive: takes the student off the list without deleting anything.
+  ///
+  /// A student's work is never deleted by their teacher, so this is what the
+  /// screen offers instead of a delete: the record stays, marked archived, and
+  /// an administrator can restore it.
+  Future<void> archive({
+    required String studentId,
+    required String teacherUid,
+    bool archived = true,
+  }) async {
+    await _firestore.collection('students').doc(studentId).update({
+      'status': archived ? 'archived' : 'active',
+      'archivedAt': FieldValue.serverTimestamp(),
+      'archivedBy': teacherUid,
+    });
+  }
+
   /// Teacher reset: clears the binding so the student can bind one new phone.
   ///
   /// The rules check that the caller teaches this student, that nothing but

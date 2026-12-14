@@ -529,6 +529,35 @@ service cloud.firestore {
         && next.deviceResetBy == request.auth.uid;
     }
 
+    // Work a student has already produced. A delete may not throw it away.
+    // Firestore rules cannot ask "does any submission exist", so the record
+    // itself carries what it can see: the score it has earned, any assessment
+    // counted on it, and whether the plan is still running.
+    function studentHasWork() {
+      let data = resource.data;
+      return data.get('totalScore', 0) > 0
+        || data.get('submissionCount', 0) > 0
+        || (
+          data.keys().hasAny(['subscriptionEndsAt'])
+          && data.subscriptionEndsAt is timestamp
+          && data.subscriptionEndsAt > request.time
+        );
+    }
+
+    // The teacher's way to take a student off their list without losing
+    // anything: the record stays, marked archived, and can be restored.
+    function validStudentArchive(studentId) {
+      let current = resource.data;
+      let next = request.resource.data;
+      return isTeacher()
+        && current.teacherId == request.auth.uid
+        && next.diff(current).affectedKeys()
+             .hasOnly(['status', 'archivedAt', 'archivedBy'])
+        && next.status in ['active', 'archived']
+        && next.archivedBy == request.auth.uid
+        && next.archivedAt == request.time;
+    }
+
     function validRenewal(studentId) {
       let current = resource.data;
       let next = request.resource.data;
@@ -939,10 +968,18 @@ service cloud.firestore {
       // score). The one exception is renewing the plan with a code from the
       // administrator, which may only move the end date.
       allow update: if isAdmin() || validRenewal(studentId)
-        || validDeviceBinding(studentId) || validDeviceReset(studentId);
-      allow delete: if isAdmin()
-        || (isTeacher() && resource.data.teacherId == request.auth.uid)
-        || (isStudent() && resource.data.authUid == request.auth.uid);
+        || validDeviceBinding(studentId) || validDeviceReset(studentId)
+        || validStudentArchive(studentId);
+      // A teacher never deletes a student: the record is archived instead, so a
+      // term's work cannot disappear because someone tapped the wrong thing.
+      // An administrator keeps the delete, but not for a student who has work
+      // behind them (grades, an assessment in flight, or a plan still running).
+      // A student deleting their own account keeps the path the account screen
+      // uses: it is their own record, and that flow removes their work with it.
+      allow delete: if (
+          (isAdmin() && !studentHasWork())
+          || (isStudent() && resource.data.authUid == request.auth.uid)
+        );
 
       match /progress/{lectureId} {
         allow read: if isAdmin()

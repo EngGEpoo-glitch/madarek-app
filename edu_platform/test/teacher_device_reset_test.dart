@@ -17,6 +17,16 @@ import 'package:madarek/shared/models/parent_report.dart';
 /// decision and the teacher it acts for, not Firestore.
 class _RecordingBindingService implements DeviceBindingService {
   final List<(String, String)> resets = [];
+  final List<String> archived = [];
+
+  @override
+  Future<void> archive({
+    required String studentId,
+    required String teacherUid,
+    bool archived = true,
+  }) async {
+    this.archived.add(studentId);
+  }
 
   @override
   Future<DeviceBindingOutcome> enforce({
@@ -114,6 +124,33 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(service.resets, [('student-bound', 'teacher-001')]);
+    });
+
+    testWidgets('a teacher archives a student instead of deleting them', (
+      tester,
+    ) async {
+      final service = _RecordingBindingService();
+      await tester.pumpWidget(
+        _page(service, const [
+          ParentReportStudent(
+            id: 'student-bound',
+            name: 'سارة أحمد',
+            grade: 3,
+            parentPhone: '01001234567',
+            deviceId: 'phone-a',
+          ),
+        ]),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('archive-student-student-bound')));
+      await tester.pumpAndSettle();
+      // The confirmation says nothing is deleted, and archiving is confirmed.
+      expect(find.textContaining('مفيش حاجة بتتمسح'), findsOneWidget);
+      await tester.tap(find.text('أرشفة'));
+      await tester.pumpAndSettle();
+
+      expect(service.archived, ['student-bound']);
     });
 
     testWidgets('an unbound student has nothing to reset', (tester) async {

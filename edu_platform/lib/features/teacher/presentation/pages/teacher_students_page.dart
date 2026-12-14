@@ -29,6 +29,7 @@ class TeacherStudentsPage extends ConsumerStatefulWidget {
 
 class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
   String? _busyStudentId;
+  String? _archivingStudentId;
 
   @override
   Widget build(BuildContext context) {
@@ -61,7 +62,9 @@ class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
                     _StudentDeviceCard(
                       student: student,
                       busy: _busyStudentId == student.id,
+                      archiving: _archivingStudentId == student.id,
                       onReset: () => _reset(student),
+                      onArchive: () => _archive(student),
                     ),
                   if (state.hasMore) ...[
                     const SizedBox(height: 8),
@@ -83,6 +86,48 @@ class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
               ),
       ),
     );
+  }
+
+  Future<void> _archive(ParentReportStudent student) async {
+    final teacher = ref.read(authControllerProvider);
+    if (teacher == null) {
+      showAppMessage(context, 'سجّل الدخول من جديد.');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('أرشفة الطالب'),
+        content: Text(
+          '${student.name} هيتشال من قائمتك، وكل شغله محفوظ وممكن يترجع تاني. '
+          'مفيش حاجة بتتمسح.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('أرشفة'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() => _archivingStudentId = student.id);
+    try {
+      await ref
+          .read(deviceBindingServiceProvider)
+          .archive(studentId: student.id, teacherUid: teacher.id);
+      if (!mounted) return;
+      showAppMessage(context, 'تم أرشفة ${student.name}. شغله محفوظ زي ما هو.');
+      ref.invalidate(teacherStudentPagesProvider);
+    } on AppFailure catch (failure) {
+      if (mounted) showAppMessage(context, failure.message);
+    } finally {
+      if (mounted) setState(() => _archivingStudentId = null);
+    }
   }
 
   Future<void> _reset(ParentReportStudent student) async {
@@ -114,12 +159,16 @@ class _StudentDeviceCard extends StatelessWidget {
   const _StudentDeviceCard({
     required this.student,
     required this.busy,
+    required this.archiving,
     required this.onReset,
+    required this.onArchive,
   });
 
   final ParentReportStudent student;
   final bool busy;
+  final bool archiving;
   final VoidCallback onReset;
+  final VoidCallback onArchive;
 
   @override
   Widget build(BuildContext context) {
@@ -186,6 +235,21 @@ class _StudentDeviceCard extends StatelessWidget {
                 label: Text(busy ? 'جارٍ التصفير...' : 'تصفير الجهاز'),
               ),
             ],
+            const SizedBox(height: 8),
+            // A teacher never deletes a student: the record is archived and
+            // everything the student did stays.
+            TextButton.icon(
+              key: Key('archive-student-${student.id}'),
+              onPressed: archiving ? null : onArchive,
+              icon: archiving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.archive_outlined),
+              label: Text(archiving ? 'جارٍ الأرشفة...' : 'أرشفة الطالب'),
+            ),
           ],
         ),
       ),
