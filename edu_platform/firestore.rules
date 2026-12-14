@@ -526,8 +526,12 @@ service cloud.firestore {
 
     // Work a student has already produced. A delete may not throw it away.
     // Firestore rules cannot ask "does any submission exist", so the record
-    // itself carries what it can see: the score it has earned, any assessment
-    // counted on it, and whether the plan is still running.
+    // itself carries the count: every hand-in writes submissionCount on the
+    // student in the same batch as the submission (see validSubmissionCounter),
+    // and the app writes it in the hand-in itself. The score and the running
+    // plan stay as extra signals, but a submission marked zero is invisible to
+    // the score, and an ended plan is invisible to the dates, so the count is
+    // what keeps a student with unmarked work out of a delete.
     function studentHasWork() {
       let data = resource.data;
       return data.get('totalScore', 0) > 0
@@ -551,6 +555,22 @@ service cloud.firestore {
         && next.status in ['active', 'archived']
         && next.archivedBy == request.auth.uid
         && next.archivedAt == request.time;
+    }
+
+    // A hand-in counts itself on the student record, in the same batch that
+    // writes the submission, so the count cannot come from nowhere and cannot
+    // be written by anybody but the student it belongs to. It only ever moves
+    // up by one: nothing may lower it, which is what stops a client from
+    // clearing its own work to unlock a delete.
+    function validSubmissionCounter(studentId) {
+      let current = resource.data;
+      let next = request.resource.data;
+      return isStudent()
+        && studentId == authenticatedStudentId()
+        && current.authUid == request.auth.uid
+        && next.diff(current).affectedKeys().hasOnly(['submissionCount'])
+        && next.submissionCount is int
+        && next.submissionCount == current.get('submissionCount', 0) + 1;
     }
 
     function validRenewal(studentId) {
@@ -964,7 +984,7 @@ service cloud.firestore {
       // administrator, which may only move the end date.
       allow update: if isAdmin() || validRenewal(studentId)
         || validDeviceBinding(studentId) || validDeviceReset(studentId)
-        || validStudentArchive(studentId);
+        || validStudentArchive(studentId) || validSubmissionCounter(studentId);
       // A teacher never deletes a student: the record is archived instead, so a
       // term's work cannot disappear because someone tapped the wrong thing.
       // An administrator keeps the delete, but not for a student who has work

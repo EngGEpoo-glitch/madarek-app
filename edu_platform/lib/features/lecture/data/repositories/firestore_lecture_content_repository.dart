@@ -487,6 +487,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       final outcome = await _handIn(
         reference: reference,
         data: data,
+        studentId: studentId,
         lockQuizId: (!isPractice && !quiz.locked) ? quiz.id : null,
       );
       switch (outcome) {
@@ -536,6 +537,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
   Future<HandInOutcome> _handIn({
     required DocumentReference<Map<String, dynamic>> reference,
     required Map<String, dynamic> data,
+    required String studentId,
     required String? lockQuizId,
   }) async {
     final batch = _firestore.batch();
@@ -545,6 +547,13 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         'locked': true,
       });
     }
+    // The hand-in counts itself on the student record in the same batch. The
+    // delete guard reads that count, because rules cannot ask a collection how
+    // many submissions a student has, and a submission marked zero leaves no
+    // other trace on the record.
+    batch.update(_firestore.collection('students').doc(studentId), {
+      'submissionCount': FieldValue.increment(1),
+    });
     var refused = false;
     try {
       await batch.commit();
@@ -555,6 +564,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         // answers are retried on their own before anything is concluded.
         try {
           await reference.set(data);
+          await _countSubmission(studentId);
           return HandInOutcome.confirmed;
         } on FirebaseException catch (retry) {
           refused = retry.code == 'permission-denied';
@@ -571,6 +581,20 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       // The read did not come back either. Nobody knows, and that is what the
       // student is told.
       return refused ? HandInOutcome.failed : HandInOutcome.unconfirmed;
+    }
+  }
+
+  /// Counts a hand-in on the student record after the answers are already
+  /// saved. This is the fallback path only, so a refusal here must never turn a
+  /// confirmed hand-in into a failure: a ruleset that predates the counter
+  /// refuses it, and the hand-in stands.
+  Future<void> _countSubmission(String studentId) async {
+    try {
+      await _firestore.collection('students').doc(studentId).update({
+        'submissionCount': FieldValue.increment(1),
+      });
+    } on FirebaseException {
+      // The count is a safety net for the delete guard, not part of the hand-in.
     }
   }
 
