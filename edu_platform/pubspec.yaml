@@ -51,6 +51,7 @@ dependencies:
   # a downloaded APK before it is handed to the installer.
   crypto: ^3.0.8
   youtube_player_iframe: ^6.0.4
+  firebase_crashlytics: ^6.2.0
 
 dev_dependencies:
   flutter_test:
