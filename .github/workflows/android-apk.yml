@@ -65,10 +65,16 @@ jobs:
       # every build on main is higher than the last, and higher than 2006, so
       # an install over the app on his phone is accepted.
       - name: Build debug APK
-        run: flutter build apk --debug --build-number=$((2000 + ${{ github.run_number }}))
+        run: |
+          flutter build apk --debug \
+            --build-number=$((2000 + ${{ github.run_number }})) \
+            --dart-define=MANIFEST_PUBLIC_KEY=${{ vars.MANIFEST_PUBLIC_KEY }}
 
       - name: Build release APK
-        run: flutter build apk --release --build-number=$((2000 + ${{ github.run_number }}))
+        run: |
+          flutter build apk --release \
+            --build-number=$((2000 + ${{ github.run_number }})) \
+            --dart-define=MANIFEST_PUBLIC_KEY=${{ vars.MANIFEST_PUBLIC_KEY }}
 
       # Stage the exact file that gets published, so the signature check below
       # and the release itself are about the same bytes.
@@ -128,6 +134,12 @@ jobs:
           APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/build-$BUILD/madarek.apk"
           printf '{"versionCode":%s,"versionName":"%s","changelog":"%s","apkUrl":"%s","sha256":"%s","sizeBytes":%s}\n' \
             "$BUILD" "$VERSION" "تحسينات وإصلاحات في برهان." "$APK_URL" "$SHA" "$SIZE" > release/version.json
+          # The app refuses a manifest it cannot verify, so the release signs it
+          # here and checks its own signature before anything is published. A
+          # missing signing key stops the release instead of shipping a manifest
+          # every installed build would throw away.
+          dart run tool/sign_manifest.dart release/version.json
+          dart run tool/verify_signed_manifest.dart release/version.json "$MANIFEST_PUBLIC_KEY"
           cat release/version.json
           {
             echo '### version.json in this release'

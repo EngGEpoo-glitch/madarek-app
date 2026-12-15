@@ -56,7 +56,11 @@ jobs:
       # his phone, so it could not install over it - which is the only thing a
       # test APK handed to him is for.
       - name: Build arm64 release APK
-        run: flutter build apk --release --target-platform android-arm64 --split-per-abi --build-number=$((2000 + ${{ github.run_number }}))
+        run: |
+          flutter build apk --release \
+            --target-platform android-arm64 --split-per-abi \
+            --build-number=$((2000 + ${{ github.run_number }})) \
+            --dart-define=MANIFEST_PUBLIC_KEY=${{ vars.MANIFEST_PUBLIC_KEY }}
 
       # The same gate as the release workflow: nothing leaves this job unless
       # every APK in the output folder carries the release certificate.
