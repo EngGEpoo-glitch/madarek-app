@@ -5,6 +5,7 @@ import '../../../../core/error/exceptions.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/lecture.dart';
+import '../../domain/lecture_page.dart';
 import '../../domain/repositories/lecture_repository.dart';
 import '../../../../core/data/user_profile_cache.dart';
 
@@ -15,6 +16,101 @@ class FirestoreLectureRepository implements LectureRepository {
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
+
+  /// Whether the lecture list asks Firestore for one page at a time.
+  ///
+  /// It stays off until the two composite indexes this query needs are live on
+  /// the project (see firestore.indexes.json). Turning it on before that would
+  /// make every lecture list fail with "The query requires an index"; the
+  /// fallback below turns it into an honest full read instead, but the ordering
+  /// is only correct page by page, so the switch is the real gate.
+  static const pagingEnabled = false;
+
+  @override
+  Future<AppResult<LecturePage>> getLecturePage({
+    Lecture? after,
+    int limit = 20,
+  }) async {
+    if (!pagingEnabled) {
+      final all = await getLectures();
+      return all.fold(
+        onSuccess: (lectures) => AppSuccess(
+          LecturePage(items: List.unmodifiable(lectures), hasMore: false),
+        ),
+        onFailure: AppError.new,
+      );
+    }
+    final user = _auth.currentUser;
+    if (user == null) {
+      return const AppError(AppFailure('سجل الدخول لعرض المحاضرات.'));
+    }
+    try {
+      final scope = await _scopeFor(user);
+      if (scope == null) return const AppSuccess(LecturePage.empty);
+      var query = scope
+          .orderBy('sequence')
+          .orderBy(FieldPath.documentId)
+          .limit(limit + 1);
+      if (after != null) {
+        query = scope
+            .orderBy('sequence')
+            .orderBy(FieldPath.documentId)
+            .startAfter([after.sequence, after.id])
+            .limit(limit + 1);
+      }
+      final snapshot = await query.get();
+      return AppSuccess(
+        LecturePage.from(snapshot.docs.map(_lectureFrom).toList(), limit),
+      );
+    } on FirebaseException catch (exception) {
+      // A missing index must not close the list that works today: read it all,
+      // one page, and let the switch wait for the index to be deployed.
+      if (exception.code == 'failed-precondition') {
+        final all = await getLectures();
+        return all.fold(
+          onSuccess: (lectures) => AppSuccess(
+            LecturePage(items: List.unmodifiable(lectures), hasMore: false),
+          ),
+          onFailure: AppError.new,
+        );
+      }
+      return AppError(AppFailure(exception.message ?? 'تعذر تحميل المحاضرات.'));
+    } on AppException catch (exception) {
+      return AppError(AppFailure(exception.message));
+    }
+  }
+
+  /// The lectures a signed-in account may see, unordered.
+  Future<Query<Map<String, dynamic>>?> _scopeFor(User user) async {
+    final userData = await userProfileCache.profileFor(_firestore, user.uid);
+    final role = userRoleFromString(userData['role'] as String?);
+    if (role == null) return null;
+    Query<Map<String, dynamic>> query = _firestore.collection('lectures');
+    if (role == UserRole.teacher) {
+      return query.where('teacherId', isEqualTo: user.uid);
+    }
+    if (role == UserRole.student) {
+      final studentId = userData['studentId'];
+      if (studentId is! String || studentId.isEmpty) return null;
+      final studentData =
+          (await _firestore.collection('students').doc(studentId).get()).data();
+      final teacherId = studentData?['teacherId'];
+      final grade = studentData?['grade'];
+      if (teacherId is! String || grade is! num) return null;
+      return query
+          .where('teacherId', isEqualTo: teacherId)
+          .where('grade', isEqualTo: grade.toInt());
+    }
+    return null;
+  }
+
+  Lecture _lectureFrom(DocumentSnapshot<Map<String, dynamic>> document) =>
+      Lecture.fromJson({
+        ...document.data() ?? const <String, dynamic>{},
+        'id': document.id,
+        if (document.data()?['createdAt'] is Timestamp)
+          'createdAt': (document.data()!['createdAt'] as Timestamp).toDate(),
+      });
 
   @override
   Future<AppResult<List<Lecture>>> getLectures() async {
