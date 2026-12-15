@@ -37,31 +37,36 @@ jobs:
         run: flutter pub get
 
       # Same signing key as the normal release build, so this APK installs over
-      # an already installed copy instead of demanding an uninstall first.
-      - name: Use the upload keystore when it is configured
+      # an already installed copy instead of demanding an uninstall first - and
+      # so a missing secret stops the build instead of quietly producing a
+      # debug-signed APK that can never install over the app on a phone.
+      - name: Write the release keystore, or stop
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "No ANDROID_KEYSTORE_BASE64 secret is set; the APK will be debug signed."
-            exit 0
-          fi
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
-          {
-            echo "storeFile=upload-keystore.jks"
-            echo "storePassword=$STORE_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "keyPassword=$KEY_PASSWORD"
-          } > android/key.properties
+        run: bash tool/prepare_release_signing.sh android
 
       # No model key is passed any more: the app does not call Gemini, and a
       # dart-define puts its value inside the signed APK where anyone holding
       # the file can read it.
+      # The build number is 2000 plus the run number here too. With the run
+      # number alone this artifact carried a number below the 2006 already on
+      # his phone, so it could not install over it - which is the only thing a
+      # test APK handed to him is for.
       - name: Build arm64 release APK
-        run: flutter build apk --release --target-platform android-arm64 --split-per-abi --build-number=${{ github.run_number }}
+        run: flutter build apk --release --target-platform android-arm64 --split-per-abi --build-number=$((2000 + ${{ github.run_number }}))
+
+      # The same gate as the release workflow: nothing leaves this job unless
+      # every APK in the output folder carries the release certificate.
+      - name: Check the release signature
+        env:
+          RELEASE_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}
+        run: |
+          for apk in build/app/outputs/flutter-apk/*.apk; do
+            bash tool/verify_release_apk.sh "$apk"
+          done
 
       - name: Upload the APK
         uses: actions/upload-artifact@v7
