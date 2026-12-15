@@ -41,6 +41,11 @@ class GradingSubmission {
 
   bool get isGraded => score != null;
 
+  /// A practice quiz is marked on the device and can be retaken, so it is not a
+  /// result: it is not graded, it does not reach the parent report, and it does
+  /// not count towards anything the teacher signs.
+  bool get isPractice => type == QuizType.quiz;
+
   String answerFor(String questionId) => answers[questionId] ?? '';
 
   bool isAnswered(String questionId) => answerFor(questionId).trim().isNotEmpty;

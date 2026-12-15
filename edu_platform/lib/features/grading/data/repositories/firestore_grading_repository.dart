@@ -23,17 +23,28 @@ class FirestoreGradingRepository implements GradingRepository {
   final FirebaseFirestore _firestore;
 
   @override
-  Future<List<GradingSubmission>> getSubmissionsToGrade() async {
+  Future<GradingQueuePage> getSubmissionsToGrade({
+    int pageSize = GradingRepository.pageSize,
+    String? cursor,
+  }) async {
     final teacherId = await _requireTeacherId();
     try {
-      final snapshot = await _firestore
+      // Pages follow the document id, the one order every query has without an
+      // index, and the page is sorted for the teacher after the read.
+      final Query<Map<String, dynamic>> ordered = _firestore
           .collection('submissions')
           .where('teacherId', isEqualTo: teacherId)
-          .get();
+          .orderBy('__name__');
+      final query = cursor == null || cursor.isEmpty
+          ? ordered.limit(pageSize + 1)
+          : ordered.startAfter([cursor]).limit(pageSize + 1);
+      final snapshot = await query.get();
+      final documents = snapshot.docs.take(pageSize).toList();
+      final hasMore = snapshot.docs.length > pageSize;
 
       final quizIds = <String>[];
       final studentIds = <String>[];
-      for (final document in snapshot.docs) {
+      for (final document in documents) {
         final data = document.data();
         final quizId = data['quizId'];
         if (quizId is! String || quizId.isEmpty) continue;
@@ -51,11 +62,16 @@ class FirestoreGradingRepository implements GradingRepository {
       );
 
       final submissions = <GradingSubmission>[];
-      for (final document in snapshot.docs) {
+      for (final document in documents) {
         final data = document.data();
         final quizId = data['quizId'];
         if (quizId is! String || quizId.isEmpty) continue;
         final quiz = quizzes[quizId];
+        // Practice is marked on the device and may be retaken: it is training,
+        // not work waiting for the teacher. A submission whose quiz can no
+        // longer be read keeps its place in the queue rather than being guessed
+        // at.
+        if (quiz != null && quiz.type == QuizType.quiz) continue;
         final studentId = data['studentId'] as String? ?? '';
         final submittedAt = data['submittedAt'];
         final gradedAt = data['gradedAt'];
@@ -92,9 +108,72 @@ class FirestoreGradingRepository implements GradingRepository {
         if (rightDate == null) return -1;
         return rightDate.compareTo(leftDate);
       });
-      return submissions;
+      return GradingQueuePage(
+        submissions: submissions,
+        hasMore: hasMore,
+        cursor: documents.isEmpty ? cursor : documents.last.id,
+      );
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تحميل التسليمات.');
+    }
+  }
+
+  @override
+  Future<List<GradingSubmission>> getStudentSubmissions(String studentId) async {
+    final teacherId = await _requireTeacherId();
+    if (studentId.isEmpty) return const [];
+    try {
+      final snapshot = await _firestore
+          .collection('submissions')
+          .where('studentId', isEqualTo: studentId)
+          .get();
+      final quizIds = <String>[];
+      for (final document in snapshot.docs) {
+        final quizId = document.data()['quizId'];
+        if (quizId is String && quizId.isNotEmpty) quizIds.add(quizId);
+      }
+      final quizzes = await loadEach<LectureQuiz?>(quizIds, _loadQuiz);
+
+      final submissions = <GradingSubmission>[];
+      for (final document in snapshot.docs) {
+        final data = document.data();
+        if (data['teacherId'] != teacherId) continue;
+        final quizId = data['quizId'] as String? ?? '';
+        final quiz = quizzes[quizId];
+        submissions.add(
+          GradingSubmission(
+            id: document.id,
+            quizId: quizId,
+            lectureId: data['lectureId'] as String? ?? quiz?.lectureId ?? '',
+            studentId: studentId,
+            studentName: '',
+            quizTitle: quiz?.title ?? 'اختبار لم يعد متاحًا',
+            type: quiz?.type ?? QuizType.exam,
+            totalScore:
+                (data['totalScore'] as num?)?.toInt() ?? quiz?.totalScore ?? 0,
+            questions: const [],
+            answers: const {},
+            score: (data['score'] as num?)?.toInt(),
+            submittedAt: data['submittedAt'] is Timestamp
+                ? (data['submittedAt'] as Timestamp).toDate()
+                : null,
+            gradedAt: data['gradedAt'] is Timestamp
+                ? (data['gradedAt'] as Timestamp).toDate()
+                : null,
+          ),
+        );
+      }
+      submissions.sort((left, right) {
+        final leftDate = left.submittedAt;
+        final rightDate = right.submittedAt;
+        if (leftDate == null && rightDate == null) return 0;
+        if (leftDate == null) return 1;
+        if (rightDate == null) return -1;
+        return rightDate.compareTo(leftDate);
+      });
+      return submissions;
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر تحميل درجات الطالب.');
     }
   }
 

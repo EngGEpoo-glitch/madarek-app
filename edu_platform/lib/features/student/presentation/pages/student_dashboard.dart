@@ -1,4 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/borhan_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -12,6 +15,7 @@ import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/lecture.dart';
 import '../../../../shared/models/lecture_progress.dart';
 import '../providers/student_providers.dart';
+import '../widgets/plan_banner.dart';
 import '../widgets/xp_summary_card.dart';
 
 class StudentDashboard extends ConsumerWidget {
@@ -27,6 +31,8 @@ class StudentDashboard extends ConsumerWidget {
       role: UserRole.student,
       child: Column(
         children: [
+          if (student.asData?.value.planEnded ?? false)
+            PlanBanner(endsAt: student.asData?.value.subscriptionEndsAt),
           student.when(
             data: (profile) => Card(
               margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -145,34 +151,44 @@ class _StudentLectureList extends StatelessWidget {
             (previousProgress?.watchedPercent ?? 0) >= 0.8;
         final ownProgress = progress[lecture.id];
 
+        final colors = BorhanColors.of(context);
         return Card(
           margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
-            enabled: isUnlocked,
+            // A locked lecture is a state, not a disabled control: the card
+            // stays legible and simply does nothing when tapped. Greyed-out
+            // ListTile text is drawn at 38٪ of the ink, which on a white card
+            // is about 2.4:1 — unreadable for the one line that explains why
+            // the lecture will not open.
             onTap: isUnlocked
                 ? () => context.push('/lectures/${lecture.id}')
                 : null,
             leading: CircleAvatar(
               backgroundColor: isUnlocked
-                  ? const Color(0xFFEDEBFF)
-                  : Colors.grey.shade200,
+                  ? AppTheme.primaryTint
+                  : colors.cardHigh,
               child: Icon(
                 isUnlocked ? Icons.play_arrow_rounded : Icons.lock_rounded,
-                color: isUnlocked ? const Color(0xFF5B4FE9) : Colors.grey,
+                color: isUnlocked ? AppTheme.primary : colors.muted,
               ),
             ),
             title: Text(
               lecture.title,
-              style: const TextStyle(fontWeight: FontWeight.w700),
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: colors.ink,
+              ),
             ),
             subtitle: Text(
               isUnlocked
                   ? 'الصف ${lecture.grade} • ${ownProgress == null ? 'لم تبدأ بعد' : '${(ownProgress.watchedPercent * 100).round()}% مكتمل'}'
                   : 'مقفولة — أكمل 80٪ من المحاضرة السابقة',
+              style: TextStyle(color: colors.muted),
             ),
-            trailing: isUnlocked
-                ? const Icon(Icons.chevron_left_rounded)
-                : const Icon(Icons.lock_outline_rounded),
+            trailing: Icon(
+              isUnlocked ? Icons.chevron_left_rounded : Icons.lock_outline_rounded,
+              color: isUnlocked ? colors.ink : colors.muted,
+            ),
           ),
         );
       },

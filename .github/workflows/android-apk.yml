@@ -66,13 +66,17 @@ jobs:
             echo "keyPassword=$KEY_PASSWORD"
           } > android/key.properties
 
-      # The build number is the run number, so every build on main is higher
-      # than the one before it and installed copies can tell they are behind.
+      # The build number is 2000 plus the run number. The run number alone
+      # started again from 1 while his phone already carries 2006, so a build
+      # numbered 25 was lower than the installed one: Android refused the
+      # install and the updater never saw anything newer. With the 2000 base
+      # every build on main is higher than the last, and higher than 2006, so
+      # an install over the app on his phone is accepted.
       - name: Build debug APK
-        run: flutter build apk --debug --build-number=${{ github.run_number }} --dart-define=GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}
+        run: flutter build apk --debug --build-number=$((2000 + ${{ github.run_number }}))
 
       - name: Build release APK
-        run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}
+        run: flutter build apk --release --build-number=$((2000 + ${{ github.run_number }}))
 
       - name: Upload the APKs
         uses: actions/upload-artifact@v7
@@ -84,21 +88,41 @@ jobs:
             edu_platform/build/app/outputs/flutter-apk/app-release.apk
 
       # Every push to main publishes a release whose latest/download links keep
-      # working: madarek.apk is the file to install, version.json is what the
-      # app reads at startup to learn a newer build exists. The release is
+      # working: madarek.apk is the file to install, version.json is the same
+      # manifest the app reads, kept with the asset for reference. The release is
       # created as a draft and published once both files are attached, so the
       # "latest" link never points at a release that is missing one of them.
+      #
+      # The app reads this version.json from the published release itself
+      # (releases/latest/download/version.json), so publishing a release is what
+      # announces a build: nothing has to be committed back to main and no extra
+      # build is triggered. The manifest is printed in the run summary so a run
+      # can be checked by eye.
       - name: Publish the release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD: ${{ github.run_number }}
         run: |
+          # GitHub Actions expressions have no arithmetic: 2000 + run_number is
+          # not a valid expression. The sum is done here, in the shell, and is
+          # the same number in the APK and in version.json.
+          BUILD=$((2000 + ${{ github.run_number }}))
           VERSION=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
           mkdir -p release
           cp build/app/outputs/flutter-apk/app-release.apk release/madarek.apk
-          printf '{"version":"%s","build":%s}\n' "$VERSION" "$BUILD" > release/version.json
+          SHA=$(sha256sum release/madarek.apk | cut -d' ' -f1)
+          SIZE=$(stat -c%s release/madarek.apk)
+          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/build-$BUILD/madarek.apk"
+          printf '{"versionCode":%s,"versionName":"%s","changelog":"%s","apkUrl":"%s","sha256":"%s","sizeBytes":%s}\n' \
+            "$BUILD" "$VERSION" "تحسينات وإصلاحات في برهان." "$APK_URL" "$SHA" "$SIZE" > release/version.json
           cat release/version.json
+          {
+            echo '### version.json in this release'
+            echo ''
+            echo '```json'
+            cat release/version.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
           gh release create "build-$BUILD" release/madarek.apk release/version.json \
             --draft --target "$GITHUB_SHA" \
             --title "مدارك $VERSION (بناء $BUILD)" \

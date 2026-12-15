@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../../../core/device/device_binding.dart';
 import '../../../../core/error/exceptions.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../shared/models/app_user.dart';
@@ -59,16 +60,155 @@ class FirebaseAuthRepository implements AuthRepository {
         );
       }
 
+      // A student's code is the only credential they hold, so the account is
+      // tied to one phone: the first phone binds it and any other is refused
+      // with the way out (the teacher clears it).
+      if (profile.role == UserRole.student) {
+        final studentId = await _studentIdFor(user.uid);
+        final outcome = await DeviceBindingService(
+          firestore: _firestore,
+        ).enforce(studentId: studentId, deviceId: await currentDeviceId());
+        if (outcome == DeviceBindingOutcome.refused) {
+          await _auth.signOut();
+          return const AppError(AppFailure(deviceRefusedMessage));
+        }
+      }
+
       return AppSuccess(profile);
     } on FirebaseException catch (exception) {
       await _auth.signOut();
       return AppError(
-        AppFailure(exception.message ?? 'تعذر الاتصال بخدمات مدارك.'),
+        AppFailure(exception.message ?? 'تعذر الاتصال بخدمات برهان.'),
       );
     } on AppException catch (exception) {
       await _auth.signOut();
       return AppError(AppFailure(exception.message));
     }
+  }
+
+  Future<String> _studentIdFor(String uid) async {
+    final snapshot = await _firestore.collection('users').doc(uid).get();
+    final studentId = snapshot.data()?['studentId'];
+    if (studentId is! String || studentId.isEmpty) {
+      throw const AppFailure('تعذر العثور على حساب الطالب.');
+    }
+    return studentId;
+  }
+
+  @override
+  Future<AppResult<AppUser>> loginWithCode(String code) async {
+    final normalizedCode = code.trim().toUpperCase();
+    if (normalizedCode.isEmpty) {
+      return const AppError(AppFailure('اكتب كودك الأول.'));
+    }
+
+    // The code is the credential, so the account is found from it. The rules
+    // allow reading a code that was already spent for exactly this.
+    DocumentSnapshot<Map<String, dynamic>> snapshot;
+    try {
+      snapshot = await _firestore.collection('codes').doc(normalizedCode).get();
+    } on FirebaseException {
+      return const AppError(
+        AppFailure('تعذر التحقق من الكود. اتأكد من الإنترنت وحاول تاني.'),
+      );
+    }
+
+    final data = snapshot.data();
+    if (data == null) {
+      return const AppError(
+        AppFailure('الكود ده مش موجود. راجع الكود، ولو مش متأكد كلم مدرسك.'),
+      );
+    }
+    final studentId = data['studentId'];
+    if (data['isUsed'] != true || studentId is! String || studentId.isEmpty) {
+      return const AppError(
+        AppFailure(
+          'الكود ده لسه ما اتربطش بحساب. اعمل حساب جديد بالكود من شاشة «إنشاء حساب طالب».',
+        ),
+      );
+    }
+
+    // The sign-in password is the code the account was created with, and
+    // nothing else. A renewal code extends the plan but is not a password: the
+    // student signs in with their original code, which is the only credential
+    // the account has.
+    User? user;
+    try {
+      final credential = await _auth.signInWithEmailAndPassword(
+        email: studentAuthEmail(studentId),
+        password: normalizedCode,
+      );
+      user = credential.user;
+    } on FirebaseAuthException catch (error) {
+      return AppError(
+        AppFailure(
+          error.code == 'network-request-failed'
+              ? 'تعذر الاتصال. اتأكد من الإنترنت وحاول تاني.'
+              : 'الكود ده مش متطابق مع الحساب. كلم مدرسك يتأكد منه.',
+        ),
+      );
+    }
+    if (user == null) {
+      return const AppError(AppFailure('تعذر التحقق من الحساب.'));
+    }
+    try {
+      final profile = await _readProfile(user);
+      if (profile.role != UserRole.student) {
+        await _auth.signOut();
+        return const AppError(
+          AppFailure('نوع الحساب لا يتوافق مع بيانات تسجيل الدخول.'),
+        );
+      }
+
+      // One phone per code, and the plan has to still be running.
+      final outcome = await DeviceBindingService(firestore: _firestore).enforce(
+        studentId: studentId,
+        deviceId: await currentDeviceId(),
+      );
+      if (outcome == DeviceBindingOutcome.refused) {
+        await _auth.signOut();
+        return const AppError(AppFailure(deviceRefusedMessage));
+      }
+
+      final planError = await _planRefusal(studentId);
+      if (planError != null) {
+        await _auth.signOut();
+        return AppError(AppFailure(planError));
+      }
+
+      return AppSuccess(profile);
+    } on FirebaseException catch (exception) {
+      await _auth.signOut();
+      return AppError(
+        AppFailure(exception.message ?? 'تعذر الاتصال بخدمات برهان.'),
+      );
+    } on AppException catch (exception) {
+      await _auth.signOut();
+      return AppError(AppFailure(exception.message));
+    }
+  }
+
+  /// The message to show when the plan or the code no longer lets the student
+  /// in, or null when it does.
+  Future<String?> _planRefusal(String studentId) async {
+    final snapshot = await _firestore.collection('students').doc(studentId).get();
+    final data = snapshot.data();
+    if (data == null) return 'تعذر العثور على حساب الطالب.';
+
+    final now = DateTime.now();
+    final endsAt = data['subscriptionEndsAt'];
+    if (endsAt is Timestamp && !endsAt.toDate().isAfter(now)) {
+      return 'اشتراكك خلص، كلم مدرسك يجددلك، وبعد التجديد ادخل بكودك الأصلي.';
+    }
+    final activationCode = data['activationCode'];
+    if (activationCode is String && activationCode.isNotEmpty) {
+      final code = await _firestore.collection('codes').doc(activationCode).get();
+      final expiresAt = code.data()?['expiresAt'];
+      if (expiresAt is Timestamp && !expiresAt.toDate().isAfter(now)) {
+        return 'مدة الكود خلصت، كلم مدرسك يجددلك، وبعد التجديد ادخل بكودك الأصلي.';
+      }
+    }
+    return null;
   }
 
   @override

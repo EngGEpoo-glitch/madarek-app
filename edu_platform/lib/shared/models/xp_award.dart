@@ -8,8 +8,10 @@ abstract final class XpValues {
   /// Finishing a lecture video (the same 80٪ that unlocks the next lecture).
   static const int lectureCompleted = 10;
 
-  /// Handing in a practice quiz, which the app grades on the device.
-  static const int practiceQuiz = 15;
+  /// Handing in a practice quiz earns nothing: it can be retaken as often as
+  /// the student likes, so points from it would inflate the standings without
+  /// any work behind them.
+  static const int practiceQuiz = 0;
 
   /// Handing in homework.
   static const int homework = 20;
@@ -20,6 +22,8 @@ abstract final class XpValues {
   /// Points that make up one level.
   static const int xpPerLevel = 100;
 
+  /// The points an assessment is worth, or zero when it is worth nothing. A
+  /// zero never becomes an award document: the app skips the write instead.
   static int forQuizType(QuizType type) => switch (type) {
     QuizType.quiz => practiceQuiz,
     QuizType.homework => homework,

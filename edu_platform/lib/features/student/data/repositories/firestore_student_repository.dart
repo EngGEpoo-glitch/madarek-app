@@ -2,9 +2,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 
+import '../../../../core/data/user_profile_cache.dart';
+import '../../../../core/device/device_identity.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../shared/models/student_account.dart';
 import '../../domain/models/student_profile.dart';
+import '../../domain/registration_validation.dart';
 import '../../domain/repositories/student_repository.dart';
 
 class FirestoreStudentRepository implements StudentRepository {
@@ -44,9 +47,15 @@ class FirestoreStudentRepository implements StudentRepository {
               .toSet()
               .toList()
             ..sort();
-      return grades.isEmpty
-          ? List<int>.generate(12, (index) => index + 1)
-          : grades;
+      // A code with no grades can never be accepted: the rules require the
+      // student's grade to be one of the code's own. Offering all twelve would
+      // guarantee a refusal that looks like the code's fault.
+      if (grades.isEmpty) {
+        throw const AppFailure(
+          'الكود ده مش مربوط بأي صف. كلم مدرسك يعملك كود جديد.',
+        );
+      }
+      return grades;
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر التحقق من كود التفعيل.');
     }
@@ -57,17 +66,32 @@ class FirestoreStudentRepository implements StudentRepository {
     required String code,
     required String name,
     required String parentPhone,
+    required String recoveryEmail,
     required int grade,
   }) async {
     final normalizedCode = code.trim().toUpperCase();
     final normalizedName = name.trim();
     final normalizedPhone = parentPhone.trim();
-    if (normalizedCode.length < 6 ||
-        normalizedName.isEmpty ||
-        normalizedPhone.isEmpty ||
-        grade < 1 ||
-        grade > 12) {
-      throw const AppFailure('أكمل بيانات التسجيل بصورة صحيحة.');
+    final normalizedEmail = recoveryEmail.trim().toLowerCase();
+    // The same bounds the rules enforce, checked here so the student reads the
+    // real reason instead of a flat refusal. The code's own grades are read
+    // below, inside the transaction, and checked again there.
+    final inputError = registrationInputError(
+      code: normalizedCode,
+      name: normalizedName,
+      parentPhone: normalizedPhone,
+      recoveryEmail: normalizedEmail,
+      grade: grade,
+      allowedGrades: const <int>[],
+    );
+    if (inputError != null && !inputError.contains('مش مربوط')) {
+      throw AppFailure(inputError);
+    }
+
+    // The phone that registers the code is the phone the code belongs to.
+    final deviceId = await DeviceIdentity.current();
+    if (deviceId.length < 12) {
+      throw const AppFailure('تعذر التعرف على الجهاز. أعد فتح التطبيق.');
     }
 
     FirebaseApp? secondaryApp;
@@ -117,6 +141,30 @@ class FirestoreStudentRepository implements StudentRepository {
             !expiresAt.toDate().isAfter(DateTime.now())) {
           throw const AppFailure('انتهت صلاحية كود التفعيل.');
         }
+        // The plan runs to the end the code itself carries. That date was
+        // written by the server when the code was generated, so a phone whose
+        // clock is wrong cannot move the plan, and the value can never land
+        // past the length the rules allow for the package.
+        final subscriptionEndsAt = expiresAt;
+
+        // The rules accept a registration only when the grade is one of the
+        // code's own grades. Say which grades the code covers instead of
+        // letting the write come back refused.
+        final codeGrades = (codeData['allowedGrades'] as List<dynamic>? ?? [])
+            .whereType<num>()
+            .map((value) => value.toInt())
+            .toList(growable: false);
+        final gradeError = registrationInputError(
+          code: normalizedCode,
+          name: normalizedName,
+          parentPhone: normalizedPhone,
+          recoveryEmail: normalizedEmail,
+          grade: grade,
+          allowedGrades: codeGrades,
+        );
+        if (gradeError != null) {
+          throw AppFailure(gradeError);
+        }
 
         transaction
           ..set(studentRef, {
@@ -126,7 +174,10 @@ class FirestoreStudentRepository implements StudentRepository {
             'teacherId': codeData['teacherId'],
             'grade': grade,
             'parentPhone': normalizedPhone,
+            'recoveryEmail': normalizedEmail,
+            'subscriptionEndsAt': subscriptionEndsAt,
             'status': 'active',
+            'deviceId': deviceId,
             'activationCode': normalizedCode,
             'createdAt': FieldValue.serverTimestamp(),
             'totalScore': 0,
@@ -208,9 +259,82 @@ class FirestoreStudentRepository implements StudentRepository {
         teacherId: data['teacherId'] as String? ?? '',
         grade: (data['grade'] as num?)?.toInt() ?? 0,
         parentPhone: data['parentPhone'] as String? ?? '',
+        subscriptionEndsAt: (data['subscriptionEndsAt'] as Timestamp?)
+            ?.toDate(),
       );
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تحميل بيانات الطالب.');
+    }
+  }
+
+  @override
+  Future<DateTime> renewPlan({required String code}) async {
+    final user = _auth.currentUser;
+    if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
+    final normalizedCode = code.trim().toUpperCase();
+    if (normalizedCode.length < 6) {
+      throw const AppFailure('كود التجديد غير صحيح.');
+    }
+    try {
+      final userData = await userProfileCache.profileFor(_firestore, user.uid);
+      final studentId = userData['studentId'];
+      if (userData['role'] != 'student' ||
+          studentId is! String ||
+          studentId.isEmpty) {
+        throw const AppFailure('تجديد الباقة متاح لحساب الطالب فقط.');
+      }
+      final studentRef = _firestore.collection('students').doc(studentId);
+      final codeRef = _firestore.collection('codes').doc(normalizedCode);
+
+      return await _firestore.runTransaction<Timestamp>((transaction) async {
+        final codeSnapshot = await transaction.get(codeRef);
+        final codeData = codeSnapshot.data();
+        if (codeData == null) {
+          throw const AppFailure('كود التجديد غير صحيح.');
+        }
+        if (codeData['isUsed'] != false) {
+          throw const AppFailure('الكود ده مستخدم بالفعل.');
+        }
+        final codeExpiry = codeData['expiresAt'];
+        if (codeExpiry is! Timestamp ||
+            !codeExpiry.toDate().isAfter(DateTime.now())) {
+          throw const AppFailure('انتهت صلاحية الكود.');
+        }
+        final packageSnapshot = await transaction.get(
+          _firestore
+              .collection('packages')
+              .doc(codeData['packageId'] as String? ?? ''),
+        );
+        final durationDays =
+            (packageSnapshot.data()?['durationDays'] as num?)?.toInt() ?? 0;
+        if (durationDays < 1) {
+          throw const AppFailure('الباقة المرتبطة بالكود غير صالحة.');
+        }
+        final studentSnapshot = await transaction.get(studentRef);
+        final currentExpiry = studentSnapshot.data()?['subscriptionEndsAt'];
+        final now = DateTime.now();
+        final from = currentExpiry is Timestamp &&
+                currentExpiry.toDate().isAfter(now)
+            ? currentExpiry.toDate()
+            : now;
+        final nextExpiry = from.add(Duration(days: durationDays));
+
+        transaction
+          ..update(studentRef, {
+            'subscriptionEndsAt': Timestamp.fromDate(nextExpiry),
+            'lastRenewalCode': normalizedCode,
+          })
+          // Nothing but the bookkeeping goes on the code document: it can be
+          // read before signing in, so it may never carry a secret.
+          ..update(codeRef, {
+            'isUsed': true,
+            'studentId': studentId,
+            'usedAt': FieldValue.serverTimestamp(),
+          });
+        return Timestamp.fromDate(nextExpiry);
+      }).then((value) => value.toDate());
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر تجديد الباقة.');
     }
   }
 
@@ -220,8 +344,11 @@ class FirestoreStudentRepository implements StudentRepository {
   /// "Missing or insufficient permissions", which tells a student nothing.
   String _registrationErrorMessage(FirebaseException error) {
     if (error.code == 'permission-denied') {
-      return 'كود التفعيل مستخدم بالفعل أو غير صالح. '
-          'اطلب كودًا جديدًا من مدرسك وحاول مرة أخرى.';
+      // The server refused one of the writes. It is almost never the code: the
+      // code was read and checked a moment ago. Say what to check instead of
+      // blaming the code, which sent people back to their teacher for nothing.
+      return 'الخادم رفض التسجيل. راجع رقم ولي الأمر والإيميل والصف، '
+          'ولو المشكلة فضلت كلم مدرسك.';
     }
     return error.message ?? 'تعذر إكمال تسجيل الطالب.';
   }

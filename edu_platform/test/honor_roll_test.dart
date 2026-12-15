@@ -158,22 +158,27 @@ void main() {
       );
     });
 
-    test('only five are listed and the rest are counted, not dropped', () {
-      final roll = HonorRoll.build(
-        month: december,
-        entries: [
-          for (var index = 1; index <= 7; index++)
-            _entry('s$index', 'طالب $index', index * 10),
-        ],
-        classSize: 9,
-      );
-      expect(roll.entries.length, HonorRoll.maxEntries);
-      expect(roll.entries.first.points, 70);
-      expect(roll.entries.last.points, 30);
-      expect(roll.studentsWithXp, 7);
-      expect(roll.hiddenWithXp, 2);
-      expect(roll.classSize, 9);
-    });
+    test(
+      'the ranking keeps everyone with XP, so a total is never contradicted',
+      () {
+        final roll = HonorRoll.build(
+          month: december,
+          entries: [
+            for (var index = 1; index <= 7; index++)
+              _entry('s$index', 'طالب $index', index * 10),
+          ],
+          classSize: 9,
+        );
+        // The whole month is the list; the screen only shows part at first.
+        expect(roll.entries.length, 7);
+        expect(roll.entries.first.points, 70);
+        expect(roll.entries.last.points, 10);
+        expect(roll.studentsWithXp, 7);
+        expect(roll.hiddenWithXp(HonorRoll.pageSize), 2);
+        expect(roll.hiddenWithXp(7), 0);
+        expect(roll.classSize, 9);
+      },
+    );
 
     test('a student with no XP is not ranked and is not counted', () {
       final roll = HonorRoll.build(
@@ -221,12 +226,19 @@ void main() {
       );
       expect(
         roll.entries.map((entry) => '${entry.name} ${entry.points}'),
-        ['سارة أحمد 80', 'محمد علي 65', 'مريم سيد 50', 'يوسف حسن 50', 'عمر خالد 35'],
+        [
+          'سارة أحمد 80',
+          'محمد علي 65',
+          'مريم سيد 50',
+          'يوسف حسن 50',
+          'عمر خالد 35',
+          'هدير مصطفى 15',
+        ],
       );
       // هدير مصطفى earned 15 in December; her 30 from 30 November is not
       // counted, so she is sixth rather than third.
       expect(roll.studentsWithXp, 6);
-      expect(roll.hiddenWithXp, 1);
+      expect(roll.hiddenWithXp(HonorRoll.pageSize), 1);
     });
 
     test('November has its own standings', () async {
@@ -253,10 +265,30 @@ void main() {
       expect(find.byKey(const Key('honor-rank-student-006')), findsNothing);
       expect(find.text('سارة أحمد'), findsOneWidget);
       expect(find.text('80 نقطة خبرة'), findsOneWidget);
+      // The note under the list carries the month's real total.
+      final list = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('honor-roll-note')),
+        300,
+        scrollable: list,
+      );
       expect(
-        find.text('هذه أعلى خمسة من بين 6 طلاب لديهم نقاط في ديسمبر 2026.'),
+        find.text('ترتيب 6 طلاب لديهم نقاط في ديسمبر 2026، من الأعلى للأقل.'),
         findsOneWidget,
       );
+
+      // The rest of the ranking is one tap away, and it is the same list.
+      final more = find.byKey(const Key('load-more-honor-roll'));
+      await tester.scrollUntilVisible(more, 200, scrollable: list);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('honor-rank-student-006')),
+        300,
+        scrollable: list,
+      );
+      expect(find.byKey(const Key('honor-rank-student-006')), findsOneWidget);
+      expect(find.byKey(const Key('load-more-honor-roll')), findsNothing);
     });
 
     testWidgets('a short list says so instead of padding itself', (

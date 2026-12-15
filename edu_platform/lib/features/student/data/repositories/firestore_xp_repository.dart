@@ -53,6 +53,9 @@ class FirestoreXpRepository implements XpRepository {
     required QuizType quizType,
     required String submissionId,
   }) async {
+    // Practice is training and can be retaken, so it earns nothing and writes
+    // no award at all.
+    if (quizType == QuizType.quiz) return null;
     final studentId = await _currentStudentId();
     return _award(
       studentId: studentId,

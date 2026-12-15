@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../shared/models/xp_award.dart';
@@ -20,8 +23,8 @@ class XpSummaryCard extends ConsumerWidget {
           loading: () => const Row(
             children: [
               CircleAvatar(
-                backgroundColor: Color(0xFFEDEBFF),
-                child: Icon(Icons.stars_rounded, color: Color(0xFF5B4FE9)),
+                backgroundColor: AppTheme.primaryTint,
+                child: Icon(Icons.stars_rounded, color: AppTheme.primary),
               ),
               SizedBox(width: 12),
               Expanded(child: Text('جارٍ تحميل نقاط الخبرة...')),
@@ -30,8 +33,8 @@ class XpSummaryCard extends ConsumerWidget {
           error: (error, stackTrace) => Row(
             children: [
               const CircleAvatar(
-                backgroundColor: Color(0xFFEDEBFF),
-                child: Icon(Icons.stars_rounded, color: Color(0xFF5B4FE9)),
+                backgroundColor: AppTheme.primaryTint,
+                child: Icon(Icons.stars_rounded, color: AppTheme.primary),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -64,8 +67,8 @@ class _XpBody extends StatelessWidget {
         Row(
           children: [
             const CircleAvatar(
-              backgroundColor: Color(0xFFEDEBFF),
-              child: Icon(Icons.stars_rounded, color: Color(0xFF5B4FE9)),
+              backgroundColor: AppTheme.primaryTint,
+              child: Icon(Icons.stars_rounded, color: AppTheme.primary),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -90,9 +93,9 @@ class _XpBody extends StatelessWidget {
               label: Text('المستوى ${summary.level}'),
               labelStyle: const TextStyle(
                 fontWeight: FontWeight.w700,
-                color: Color(0xFF5B4FE9),
+                color: AppTheme.primary,
               ),
-              backgroundColor: const Color(0xFFEDEBFF),
+              backgroundColor: AppTheme.primaryTint,
               side: BorderSide.none,
             ),
           ],
@@ -108,15 +111,15 @@ class _XpBody extends StatelessWidget {
         const SizedBox(height: 6),
         Text(
           'باقي ${summary.xpToNextLevel} نقطة للمستوى ${summary.level + 1}',
-          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          style: TextStyle(fontSize: 12, color: BorhanColors.of(context).muted),
         ),
         const SizedBox(height: 4),
         Text(
           'محاضرة مكتملة +${XpValues.lectureCompleted} • '
-          'كويز +${XpValues.practiceQuiz} • '
           'واجب +${XpValues.homework} • '
-          'امتحان +${XpValues.exam}',
-          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          'امتحان +${XpValues.exam} • '
+          'الكويز التدريبي بلا نقاط',
+          style: TextStyle(fontSize: 12, color: BorhanColors.of(context).muted),
         ),
       ],
     );

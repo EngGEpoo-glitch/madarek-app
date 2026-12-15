@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/config/app_links.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/widgets/app_password_field.dart';
 import '../providers/account_providers.dart';
 
 /// The screen Play requires: delete the account from inside the app.
@@ -23,15 +24,19 @@ class _DeleteAccountPageState extends ConsumerState<DeleteAccountPage> {
   static const _confirmationWord = 'حذف';
 
   final _controller = TextEditingController();
+  final _passwordController = TextEditingController();
   bool _deleting = false;
 
   @override
   void dispose() {
     _controller.dispose();
+    _passwordController.dispose();
     super.dispose();
   }
 
-  bool get _confirmed => _controller.text.trim() == _confirmationWord;
+  bool get _confirmed =>
+      _controller.text.trim() == _confirmationWord &&
+      _passwordController.text.isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -85,8 +90,18 @@ class _DeleteAccountPageState extends ConsumerState<DeleteAccountPage> {
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 hintText: _confirmationWord,
-                border: const OutlineInputBorder(),
               ),
+            ),
+            const SizedBox(height: 14),
+            // The password is what proves the person tapping delete owns the
+            // account. It is checked before anything is removed, so a refusal
+            // costs nothing.
+            AppPasswordField(
+              fieldKey: const Key('delete-password'),
+              controller: _passwordController,
+              labelText: 'كلمة المرور',
+              textDirection: TextDirection.ltr,
+              onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 16),
             FilledButton(
@@ -131,7 +146,9 @@ class _DeleteAccountPageState extends ConsumerState<DeleteAccountPage> {
 
     setState(() => _deleting = true);
     try {
-      await ref.read(accountDeletionRepositoryProvider).deleteOwnAccount();
+      await ref
+          .read(accountDeletionRepositoryProvider)
+          .deleteOwnAccount(password: _passwordController.text);
       await ref.read(authControllerProvider.notifier).logout();
       if (!mounted) return;
       context.go('/login');

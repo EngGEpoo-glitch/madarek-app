@@ -6,6 +6,8 @@ import 'package:video_player/video_player.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/error/failures.dart';
+import '../../domain/youtube_link.dart';
+import '../widgets/youtube_lecture_player.dart';
 import '../../../../core/providers/lecture_content_provider.dart';
 import '../../../../shared/models/xp_award.dart';
 import '../../../student/presentation/providers/xp_providers.dart';
@@ -42,6 +44,11 @@ class _LectureVideoPlayerPageState
   bool _isAskingTeacher = false;
   bool _progressSaved = false;
   bool _progressSaveAttempted = false;
+
+  /// A progress document that starts at "just begun" is what lets the rules
+  /// bound every later write with the clock: without it the first write of a
+  /// lecture would arrive already finished and nothing could measure it.
+  bool _baselineSaved = false;
   double _progress = 0;
 
   /// Set when the link cannot be played inside the app. YouTube, Drive and
@@ -50,6 +57,10 @@ class _LectureVideoPlayerPageState
   bool _linkOnly = false;
   String? _linkNote;
   bool _savingManualCompletion = false;
+
+  /// The id of a YouTube lecture, which is played in the embedded player
+  /// instead of being handed to the YouTube app.
+  String? _youtubeId;
 
   /// Hosts whose links are pages, never a media file the in-app player can
   /// stream. A teacher pasting a YouTube or Drive link is the common case.
@@ -76,6 +87,15 @@ class _LectureVideoPlayerPageState
     final uri = Uri.tryParse(widget.arguments.videoUrl);
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
       _error = 'رابط الفيديو غير صالح.';
+      return;
+    }
+
+    // A YouTube lecture plays inside the app. Only links that are a web page
+    // with no video of their own (Drive, Vimeo, Facebook) fall through to the
+    // notice that offers to open them.
+    final youtubeId = youtubeVideoId(widget.arguments.videoUrl);
+    if (youtubeId != null) {
+      _youtubeId = youtubeId;
       return;
     }
 
@@ -127,6 +147,26 @@ class _LectureVideoPlayerPageState
     }
   }
 
+  /// The embedded player reports where it is; the same record the file player
+  /// writes is written from here, so a YouTube lecture counts like any other.
+  void _onEmbeddedPosition(int second, int durationSeconds) {
+    if (durationSeconds <= 0) return;
+    final progress = (second / durationSeconds).clamp(0.0, 1.0);
+    if (second != _lastUiSecond && mounted) {
+      _lastUiSecond = second;
+      setState(() => _progress = progress);
+    }
+    if (!_baselineSaved && second >= 1) {
+      _saveBaseline(second, durationSeconds);
+    }
+    if (progress >= 0.8 &&
+        !_progressSaved &&
+        !_progressSaveAttempted &&
+        !_isSavingProgress) {
+      _saveProgress(second, durationSeconds);
+    }
+  }
+
   void _onVideoChanged() {
     final controller = _videoController;
     if (controller == null) return;
@@ -141,11 +181,41 @@ class _LectureVideoPlayerPageState
     }
 
     if (widget.arguments.trackProgress &&
+        !_baselineSaved &&
+        second >= 1 &&
+        value.isPlaying) {
+      _saveBaseline(second, durationSeconds);
+    }
+
+    if (widget.arguments.trackProgress &&
         progress >= 0.8 &&
         !_progressSaved &&
         !_progressSaveAttempted &&
         !_isSavingProgress) {
       _saveProgress(second, durationSeconds);
+    }
+  }
+
+  /// Records where the student started, once per lecture. The write is quiet:
+  /// it awards nothing and it is not the save the student is told about.
+  Future<void> _saveBaseline(int positionSeconds, int durationSeconds) async {
+    _baselineSaved = true;
+    final known = ref.read(studentLectureProgressProvider).asData?.value;
+    if (known != null && known.containsKey(widget.arguments.lectureId)) {
+      return;
+    }
+    try {
+      await ref
+          .read(lectureContentRepositoryProvider)
+          .saveStudentProgress(
+            lectureId: widget.arguments.lectureId,
+            lastPositionSeconds: positionSeconds,
+            durationSeconds: durationSeconds,
+          );
+      ref.invalidate(studentLectureProgressProvider);
+    } on AppFailure {
+      // Best effort: the save at the finish line reports its own failure, and a
+      // student is not asked to care about this one.
     }
   }
 
@@ -223,6 +293,14 @@ class _LectureVideoPlayerPageState
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
+                  if (_youtubeId != null)
+                    YoutubeLecturePlayer(
+                      videoId: _youtubeId!,
+                      onPosition: widget.arguments.trackProgress
+                          ? _onEmbeddedPosition
+                          : null,
+                    )
+                  else
                   AspectRatio(
                     aspectRatio: 16 / 9,
                     child: ColoredBox(
@@ -235,7 +313,7 @@ class _LectureVideoPlayerPageState
                           : _error != null
                           ? Center(
                               child: Padding(
-                                padding: const EdgeInsets.all(18),
+                                padding: const EdgeInsets.all(20),
                                 child: Text(
                                   _error!,
                                   textAlign: TextAlign.center,
@@ -350,7 +428,6 @@ class _LectureVideoPlayerPageState
             maxLength: 1000,
             decoration: const InputDecoration(
               hintText: 'اكتب سؤالك عن المحاضرة...',
-              border: OutlineInputBorder(),
             ),
           ),
           actions: [

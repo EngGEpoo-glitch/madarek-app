@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/widgets/error_view.dart';
@@ -41,7 +43,7 @@ class MyReportsPage extends ConsumerWidget {
                   const SizedBox(height: 4),
                   Text(
                     'كل مشكلة أرسلتها للفريق وحالتها الآن.',
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                    style: TextStyle(fontSize: 12, color: BorhanColors.of(context).muted),
                   ),
                   const SizedBox(height: 14),
                   for (final report in items) _MyReportCard(report: report),
@@ -57,9 +59,11 @@ class _MyReportCard extends StatelessWidget {
 
   final SupportReport report;
 
-  Color get _tint => switch (report.status) {
+  // The status colour is drawn as an icon and as a 10% chip, so it has to be
+  // the mode's own accent: the light navy disappears on the dark card.
+  Color _tint(BuildContext context) => switch (report.status) {
     SupportStatus.newReport => const Color(0xFFE49828),
-    SupportStatus.open => const Color(0xFF5B4FE9),
+    SupportStatus.open => BorhanColors.of(context).blue,
     SupportStatus.closed => const Color(0xFF18A874),
   };
 
@@ -68,7 +72,7 @@ class _MyReportCard extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -90,7 +94,7 @@ class _MyReportCard extends StatelessWidget {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: _tint.withValues(alpha: 0.1),
+                    color: _tint(context).withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
@@ -98,7 +102,7 @@ class _MyReportCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: _tint,
+                      color: _tint(context),
                     ),
                   ),
                 ),
@@ -107,7 +111,7 @@ class _MyReportCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               formatDateTimeAr(report.createdAt),
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+              style: TextStyle(fontSize: 11, color: BorhanColors.of(context).muted),
             ),
           ],
         ),
@@ -140,7 +144,7 @@ class _EmptyReports extends StatelessWidget {
           Text(
             'إن واجهت مشكلة، أبلغ الفريق من محادثة الدعم الفني وستجدها هنا.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey.shade600),
+            style: TextStyle(color: BorhanColors.of(context).muted),
           ),
         ],
       ),

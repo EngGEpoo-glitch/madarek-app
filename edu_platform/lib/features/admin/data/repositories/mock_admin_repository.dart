@@ -7,8 +7,13 @@ import '../../domain/models/teacher_profile.dart';
 import '../../domain/repositories/admin_repository.dart';
 
 class MockAdminRepository implements AdminRepository {
-  final List<TeacherProfile> _teachers = [
-    const TeacherProfile(
+  MockAdminRepository({List<TeacherProfile>? teachers})
+    : _teachers = teachers == null ? _demoTeachers : List.of(teachers);
+
+  final List<TeacherProfile> _teachers;
+
+  static const _demoTeachers = [
+    TeacherProfile(
       id: 'teacher-001',
       name: 'د. محمد أحمد',
       email: 'mohamed@example.com',
@@ -17,7 +22,7 @@ class MockAdminRepository implements AdminRepository {
       isActive: true,
       studentCount: 128,
     ),
-    const TeacherProfile(
+    TeacherProfile(
       id: 'teacher-002',
       name: 'أ. منى إبراهيم',
       email: 'mona@example.com',
@@ -55,8 +60,21 @@ class MockAdminRepository implements AdminRepository {
   );
 
   @override
-  Future<List<TeacherProfile>> getTeachers() async =>
-      List.unmodifiable(_teachers);
+  Future<TeacherPage> getTeachers({
+    int pageSize = AdminRepository.pageSize,
+    String? cursor,
+  }) async {
+    final start = cursor == null
+        ? 0
+        : _teachers.indexWhere((teacher) => teacher.id == cursor) + 1;
+    final from = start < 0 ? _teachers.length : start;
+    final slice = _teachers.skip(from).take(pageSize).toList();
+    return TeacherPage(
+      teachers: List.unmodifiable(slice),
+      hasMore: from + slice.length < _teachers.length,
+      cursor: slice.isEmpty ? cursor : slice.last.id,
+    );
+  }
 
   @override
   Future<TeacherProfile> saveTeacher({

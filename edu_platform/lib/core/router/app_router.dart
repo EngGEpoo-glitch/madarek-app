@@ -2,7 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../features/chat/presentation/pages/chat_bot_page.dart';
+import '../../features/support/presentation/pages/support_contact_page.dart';
+import '../widgets/unavailable_feature_page.dart';
 import '../../features/account/presentation/pages/delete_account_page.dart';
 import '../../features/chat/presentation/pages/lecture_tutor_page.dart';
 import '../../features/admin/presentation/pages/admin_dashboard.dart';
@@ -25,8 +26,10 @@ import '../../features/student/presentation/pages/student_registration_page.dart
 import '../../features/support/presentation/pages/my_reports_page.dart';
 import '../../features/support/presentation/pages/support_queue_page.dart';
 import '../../features/teacher/presentation/pages/teacher_dashboard.dart';
+import '../../features/teacher/presentation/pages/teacher_students_page.dart';
 import '../../features/teacher/presentation/pages/lecture_editor_page.dart';
 import '../providers/auth_provider.dart';
+import 'route_guard.dart';
 import '../../shared/models/app_user.dart';
 
 class _RouterRefreshNotifier extends ChangeNotifier {
@@ -43,41 +46,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
     initialLocation: '/splash',
     refreshListenable: refreshNotifier,
-    redirect: (context, state) {
-      final user = ref.read(authControllerProvider);
-      final location = state.matchedLocation;
-      final isEntryPage =
-          location == '/splash' ||
-          location == '/login' ||
-          location == '/forgot-password' ||
-          location == '/student/register' ||
-          location == '/privacy';
-
-      if (user == null) {
-        return isEntryPage ? null : '/login';
-      }
-
-      if (isEntryPage || location == '/') {
-        return user.role.route;
-      }
-
-      final isRoleRoute =
-          location == user.role.route ||
-          location.startsWith('${user.role.route}/');
-      final isLectureRoute =
-          location.startsWith('/lectures/') &&
-          (user.role == UserRole.teacher || user.role == UserRole.student);
-      final isQuizRoute =
-          location.startsWith('/quizzes/') && user.role == UserRole.student;
-      final isChatRoute =
-          location.startsWith('/chat/') &&
-          (user.role == UserRole.teacher || user.role == UserRole.student);
-      if (!isRoleRoute && !isLectureRoute && !isQuizRoute && !isChatRoute) {
-        return user.role.route;
-      }
-
-      return null;
-    },
+    redirect: (context, state) => routeRedirect(
+      user: ref.read(authControllerProvider),
+      location: state.matchedLocation,
+    ),
     routes: [
       GoRoute(path: '/', builder: (context, state) => const SplashPage()),
       GoRoute(path: '/splash', builder: (context, state) => const SplashPage()),
@@ -110,18 +82,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/chat/ai-tutor',
-        builder: (context, state) => const ChatBotPage(
-          chatTitle: 'اسأل المدرس الذكي',
-          systemPrompt: 'أنت مدرس خبير. أجب على أسئلة الطالب بناءً على محتوى الفيديو التعليمي.',
+        builder: (context, state) => const UnavailableFeaturePage(
+          title: 'اسأل المدرس الذكي',
+          note: 'المساعد الذكي مش متاح حاليًا. اسأل المدرس نفسه أو الدعم الفني.',
         ),
       ),
       GoRoute(
         path: '/chat/technical-support',
-        builder: (context, state) => const ChatBotPage(
-          chatTitle: 'الدعم الفني',
-          systemPrompt: 'أنت مساعد دعم فني. ساعد الطالب في حل أي مشكلة تقنية.',
-          enableEscalation: true,
-        ),
+        builder: (context, state) => const SupportContactPage(),
       ),
       GoRoute(
         path: '/lectures/:lectureId/video',
@@ -175,6 +143,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/teacher/questions',
         builder: (context, state) => const TeacherQuestionsPage(),
+      ),
+      GoRoute(
+        path: '/teacher/students',
+        builder: (context, state) => const TeacherStudentsPage(),
       ),
       GoRoute(
         path: '/teacher/reports',

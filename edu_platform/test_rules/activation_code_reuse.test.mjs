@@ -60,17 +60,25 @@ const lines = [];
 let failed = false;
 // expectAllowed=true: the write is something the app must be able to do.
 // expectAllowed=false: the write is an attack the rules must refuse.
+// The check is written out rather than left to assertFails/assertSucceeds: a
+// refusal can come from the rules or from the client's own guard inside the
+// transaction, and assertFails rethrows anything that is not a Firebase error,
+// which made a refusal look like an allowed write.
 async function check(name, makePromise, expectAllowed) {
   try {
-    await (expectAllowed ? assertSucceeds : assertFails)(makePromise());
-    lines.push(`OK          ${name}`);
+    await makePromise();
+    if (expectAllowed) lines.push(`OK          ${name}`);
+    else {
+      failed = true;
+      lines.push(`VULNERABLE  ${name} (the rules allowed it)`);
+    }
   } catch (error) {
-    failed = true;
-    lines.push(
-      expectAllowed
-        ? `BROKEN      ${name} :: ${String(error.message).slice(0, 200)}`
-        : `VULNERABLE  ${name} (the rules allowed it)`,
-    );
+    if (expectAllowed) {
+      failed = true;
+      lines.push(`BROKEN      ${name} :: ${String(error?.message).slice(0, 200)}`);
+    } else {
+      lines.push(`OK          ${name} (refused)`);
+    }
   }
 }
 
@@ -84,6 +92,7 @@ const studentFields = (sid, uid, code) => ({
   grade: 3,
   parentPhone: '0100000002',
   status: 'active',
+  deviceId: 'a'.repeat(32),
   activationCode: code,
   createdAt: serverTimestamp(),
   totalScore: 0,

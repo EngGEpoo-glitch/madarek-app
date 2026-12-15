@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
-import '../../data/update_source.dart';
 import '../providers/update_providers.dart';
+import '../update_flow.dart';
 
 /// "الإصدار 1.0.0 (4)", so he and the team can tell which build a phone runs.
 class VersionLabel extends ConsumerWidget {
@@ -18,7 +18,7 @@ class VersionLabel extends ConsumerWidget {
     return Text(
       'الإصدار ${installed.label}',
       textAlign: TextAlign.center,
-      style: style ?? TextStyle(color: Colors.grey.shade600, fontSize: 12),
+      style: style ?? TextStyle(color: BorhanColors.of(context).muted, fontSize: 12),
     );
   }
 }
@@ -44,16 +44,15 @@ class UpdateBanner extends ConsumerWidget {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                'يوجد إصدار أحدث من مدارك (${latest.version}). حدّث التطبيق للحصول على آخر التحسينات.',
+                'يوجد إصدار أحدث من برهان (${latest.version}). حدّث التطبيق للحصول على آخر التحسينات.',
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
             ),
             const SizedBox(width: 8),
             FilledButton(
-              onPressed: () => launchUrl(
-                Uri.parse(latestApkUrl),
-                mode: LaunchMode.externalApplication,
-              ),
+              // The prompt, not a browser: the app downloads the file itself
+              // and hands it to the installer.
+              onPressed: () => showUpdatePrompt(context, latest: latest),
               child: const Text('تحديث'),
             ),
           ],

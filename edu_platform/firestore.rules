@@ -123,10 +123,20 @@ service cloud.firestore {
         && (
           (!('sequence' in resource.data) && !('sequence' in request.resource.data))
           ||
+          // A lecture with a sequence but no previousLectureId is the first of
+          // its chain; reading the field without a default used to deny every
+          // update on it, which made even a title typo permanent.
           (request.resource.data.sequence == resource.data.sequence
-            && request.resource.data.previousLectureId == resource.data.previousLectureId)
+            && request.resource.data.get('previousLectureId', null)
+                 == resource.data.get('previousLectureId', null))
         )
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['videoUrl', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['videoUrl', 'updatedAt', 'title'])
+        // A typo in a lecture's title used to be permanent: the only way out was
+        // deleting the lecture and losing its quizzes, files and progress.
+        && request.resource.data.get('title', '') is string
+        && request.resource.data.get('title', '').size() > 0
+        && request.resource.data.get('title', '').size() <= 200
         && request.resource.data.videoUrl is string
         && (request.resource.data.videoUrl == '' || request.resource.data.videoUrl.matches('https://.*'))
         && request.resource.data.updatedAt == request.time;
@@ -136,6 +146,30 @@ service cloud.firestore {
       return isStudent()
         && get(studentPath(authenticatedStudentId())).data.teacherId == lecture.teacherId
         && get(studentPath(authenticatedStudentId())).data.grade == lecture.grade;
+    }
+
+    // ------------------------------------------------------------------
+    // The student's plan
+    // ------------------------------------------------------------------
+    // A plan is the date the account was paid through. A student document
+    // without the field predates plans and is treated as paid: the app never
+    // locks an account it cannot show a date for.
+    function subscriptionActive(studentId) {
+      let student = get(studentPath(studentId)).data;
+      return !student.keys().hasAny(['subscriptionEndsAt'])
+        || student.subscriptionEndsAt > request.time;
+    }
+
+    // A lecture the student already opened stays readable after the plan ends:
+    // they paid for what they watched, and the app never takes that away.
+    function studentOpenedLecture(studentId, lectureId) {
+      return exists(progressPath(studentId, lectureId));
+    }
+
+    function studentCanReachLecture(studentId, lectureId, lecture) {
+      return studentCanReadLectureData(lecture)
+        && (subscriptionActive(studentId)
+            || studentOpenedLecture(studentId, lectureId));
     }
 
     function studentCanAccessLectureProgress(studentId, lecture) {
@@ -153,14 +187,18 @@ service cloud.firestore {
     }
 
     function studentCanReadLecture() {
-      return studentCanReadLectureData(resource.data);
+      return studentCanReachLecture(
+        authenticatedStudentId(), resource.id, resource.data
+      );
     }
 
     function canReadLectureFile(lectureId) {
       let lecture = get(lecturePath(lectureId)).data;
       return isAdmin()
         || (isTeacher() && lecture.teacherId == request.auth.uid)
-        || studentCanReadLectureData(lecture);
+        || studentCanReachLecture(
+             authenticatedStudentId(), lectureId, lecture
+           );
     }
 
     // ------------------------------------------------------------------
@@ -219,6 +257,19 @@ service cloud.firestore {
     }
 
     // Read-only check used by the registration screen before an account exists.
+    // A student's code is the only thing they hold, so it is also how they sign
+    // back in on their own phone. To reach the account, the app has to read the
+    // code the student already used, which the check above refuses once it is
+    // spent. The document holds no personal data: the id of the student it was
+    // spent on, the teacher and package it belongs to, and its dates. Knowing a
+    // whole code is the credential; a stranger without it reads nothing.
+    function canResolveCodeForLogin(codeId) {
+      return resource.data.code == codeId
+        && resource.data.isUsed == true
+        && resource.data.studentId is string
+        && resource.data.studentId.size() > 0;
+    }
+
     function canValidateActivationCode(codeId) {
       return resource.data.code == codeId
         && resource.data.teacherId is string
@@ -245,8 +296,33 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'studentId', 'authUid', 'name', 'teacherId', 'grade',
-          'parentPhone', 'status', 'activationCode', 'createdAt', 'totalScore'
+          'parentPhone', 'recoveryEmail', 'subscriptionEndsAt', 'status',
+          'deviceId', 'activationCode', 'createdAt', 'totalScore'
         ])
+        // The phone the code is tied to. Optional, like recoveryEmail, so a
+        // build that predates the binding still registers; such an account is
+        // bound on its first sign-in instead. When it is present it has to be
+        // shaped like an install id.
+        && (
+          !('deviceId' in data.keys())
+          || (
+            data.deviceId is string
+            && data.deviceId.size() >= 12
+            && data.deviceId.size() <= 64
+          )
+        )
+        // The address a lost activation code is traced through. Optional so a
+        // registration from the previous version still completes, and shaped
+        // like an address when it is there.
+        && (
+          !('recoveryEmail' in data.keys())
+          || (
+            data.recoveryEmail is string
+            && data.recoveryEmail.size() >= 5
+            && data.recoveryEmail.size() <= 120
+            && data.recoveryEmail.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+          )
+        )
         && data.studentId == studentId
         && data.authUid == request.auth.uid
         && data.name is string
@@ -269,6 +345,22 @@ service cloud.firestore {
         && code.expiresAt is timestamp
         && code.expiresAt > request.time
         && data.grade in code.allowedGrades
+        // The plan ends when the package says it does: not in the past, and not
+        // longer than the package the code was sold with (a day of slack for a
+        // phone clock that is slightly off).
+        && (
+          !('subscriptionEndsAt' in data.keys())
+          || (
+            data.subscriptionEndsAt is timestamp
+            && data.subscriptionEndsAt > request.time
+            && data.subscriptionEndsAt
+                <= request.time + duration.value(
+                     (get(packagePath(code.packageId)).data.durationDays * 86400)
+                     + 86400,
+                     's'
+                   )
+          )
+        )
         // The code must be spent in this same write, on this same student.
         // Without this, a modified client could create the student and leave
         // the code unused, then register again with it as often as it liked.
@@ -291,10 +383,61 @@ service cloud.firestore {
         && data.lastPositionSeconds >= 0
         && data.durationSeconds is int
         && data.durationSeconds > 0
+        // The lecture's own length is the one the clock is measured against.
+        && progressDurationAgrees(lectureId, data.durationSeconds)
         && data.lastPositionSeconds <= data.durationSeconds
         && data.completed is bool
         && data.completed == (data.watchedPercent >= 0.8)
         && data.updatedAt == request.time;
+    }
+
+    // Watching is measured by the clock, not by the number the phone sends. A
+    // write may only claim as much watched time as has actually passed since the
+    // previous one, so setting the bar to 100% in a single write no longer
+    // unlocks the next lecture. The slack covers a slow network and a seek.
+    function progressSlackSeconds() {
+      return 20;
+    }
+
+    // The length of a lecture is the lecture's, not the phone's. A client that
+    // sends a one-second duration and then claims to have watched all of it
+    // would otherwise satisfy the clock bound in one second, because the bound
+    // converted a percentage into seconds with the number the client chose.
+    //
+    // When the lecture document carries a duration, that is the one that counts
+    // and the progress document has to agree with it. Lectures that do not carry
+    // one yet fall back to the client's value, which is what the backfill is
+    // for.
+    function lectureDurationSeconds(lectureId, claimedDuration) {
+      let lecture = get(lecturePath(lectureId)).data;
+      let trusted = lecture.get('durationSeconds', 0);
+      // Verified means an administrator recorded the length from the video
+      // itself. Only then is the lecture's number the authority.
+      return (lecture.get('durationVerified', false) == true && trusted > 0)
+        ? trusted
+      // Unverified: the client's number is all there is, so it may not be used
+      // to shrink the lecture. Treating an unverified lecture as at least a
+      // minute long means claiming to have watched the whole thing costs a
+      // minute of real time instead of a second, and a student who watched an
+      // ordinary lecture is never delayed by it.
+        : (claimedDuration > 60 ? claimedDuration : 60);
+    }
+
+    // A progress document may only disagree with the lecture's length when the
+    // lecture's length has not been verified.
+    function progressDurationAgrees(lectureId, claimedDuration) {
+      let lecture = get(lecturePath(lectureId)).data;
+      return lecture.get('durationVerified', false) != true
+        || (lecture.get('durationSeconds', 0) > 0
+            && claimedDuration == lecture.get('durationSeconds', 0));
+    }
+
+    function progressMatchesClock(previous, next, lectureId) {
+      let lengthSeconds = lectureDurationSeconds(lectureId, next.durationSeconds);
+      return next.watchedPercent * lengthSeconds
+               - previous.watchedPercent * lengthSeconds
+             <= (request.time.toMillis() - previous.updatedAt.toMillis()) / 1000
+                + progressSlackSeconds();
     }
 
     function studentCanWriteProgress(studentId, lectureId) {
@@ -302,7 +445,171 @@ service cloud.firestore {
       return isStudent()
         && authenticatedStudentId() == studentId
         && get(studentPath(studentId)).data.authUid == request.auth.uid
-        && studentCanAccessLectureProgress(studentId, lecture);
+        && studentCanAccessLectureProgress(studentId, lecture)
+        // An ended plan may continue a lecture the student already opened, and
+        // nothing else: progress is what the lecture XP award is built on, so a
+        // lecture they never opened must not become an award after the plan ran
+        // out.
+        && (
+          subscriptionActive(studentId)
+          || studentOpenedLecture(studentId, lectureId)
+        );
+    }
+
+    // Renewal: an unused code from the administrator extends a student's plan.
+    // The app spends the code and moves the date in one transaction, and the
+    // rules tie the two together: the date may not move without a code that is
+    // being spent on this same student, and the code may not be spent without
+    // the date moving with it.
+    function renewalLengthDays(codeId) {
+      return get(packagePath(get(codePath(codeId)).data.packageId)).data.durationDays;
+    }
+
+    function canSpendRenewalCode(codeId) {
+      let studentId = request.resource.data.studentId;
+      let student = getAfter(studentPath(studentId)).data;
+      return signedIn()
+        && resource.data.code == codeId
+        && resource.data.isUsed == false
+        && resource.data.expiresAt is timestamp
+        && resource.data.expiresAt > request.time
+        && request.resource.data.isUsed == true
+        && request.resource.data.usedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['isUsed', 'studentId', 'usedAt'])
+        // A code document is readable before anyone signs in, so it may never
+        // carry a secret: not the student's code, not anything derived from it.
+        && student.authUid == request.auth.uid
+        && student.lastRenewalCode == codeId;
+    }
+
+    // The student's phone records itself the first time the code is used on
+    // it. Only the binding fields may change, only while the record has no
+    // binding, and only by the student who owns the record.
+    function validDeviceBinding(studentId) {
+      let current = resource.data;
+      let next = request.resource.data;
+      return isStudent()
+        && authenticatedStudentId() == studentId
+        && current.authUid == request.auth.uid
+        && (
+          !current.keys().hasAny(['deviceId'])
+          || current.deviceId == ''
+        )
+        && next.diff(current).affectedKeys()
+             .hasOnly(['deviceId', 'deviceBoundAt'])
+        && next.diff(current).affectedKeys().hasAll(['deviceId', 'deviceBoundAt'])
+        && next.deviceId is string
+        && next.deviceId.size() >= 12
+        && next.deviceId.size() <= 64
+        && next.deviceBoundAt == request.time;
+    }
+
+    // The teacher's way out: a lost or replaced phone. The reset only clears
+    // the binding, and the student's next sign-in binds one new phone.
+    function validDeviceReset(studentId) {
+      let current = resource.data;
+      let next = request.resource.data;
+      return isTeacher()
+        && current.teacherId == request.auth.uid
+        && current.keys().hasAny(['deviceId'])
+        && current.deviceId is string
+        && current.deviceId != ''
+        && next.diff(current).affectedKeys()
+             .hasOnly(['deviceId', 'deviceResetAt', 'deviceResetBy'])
+        && next.diff(current).affectedKeys()
+             .hasAll(['deviceId', 'deviceResetAt', 'deviceResetBy'])
+        && next.deviceId == ''
+        && next.deviceResetAt == request.time
+        && next.deviceResetBy == request.auth.uid;
+    }
+
+    // Work a student has already produced. A delete may not throw it away.
+    // Firestore rules cannot ask "does any submission exist", so the record
+    // itself carries the count: every hand-in writes submissionCount on the
+    // student in the same batch as the submission (see validSubmissionCounter),
+    // and the app writes it in the hand-in itself. The score and the running
+    // plan stay as extra signals, but a submission marked zero is invisible to
+    // the score, and an ended plan is invisible to the dates, so the count is
+    // what keeps a student with unmarked work out of a delete.
+    function studentHasWork() {
+      let data = resource.data;
+      return data.get('totalScore', 0) > 0
+        || data.get('submissionCount', 0) > 0
+        || (
+          data.keys().hasAny(['subscriptionEndsAt'])
+          && data.subscriptionEndsAt is timestamp
+          && data.subscriptionEndsAt > request.time
+        );
+    }
+
+    // The teacher's way to take a student off their list without losing
+    // anything: the record stays, marked archived, and can be restored.
+    function validStudentArchive(studentId) {
+      let current = resource.data;
+      let next = request.resource.data;
+      return isTeacher()
+        && current.teacherId == request.auth.uid
+        && next.diff(current).affectedKeys()
+             .hasOnly(['status', 'archivedAt', 'archivedBy'])
+        && next.status in ['active', 'archived']
+        && next.archivedBy == request.auth.uid
+        && next.archivedAt == request.time;
+    }
+
+    // A hand-in counts itself on the student record, in the same batch that
+    // writes the submission, so the count cannot come from nowhere and cannot
+    // be written by anybody but the student it belongs to. It only ever moves
+    // up by one: nothing may lower it, which is what stops a client from
+    // clearing its own work to unlock a delete.
+    function validSubmissionCounter(studentId) {
+      let current = resource.data;
+      let next = request.resource.data;
+      return isStudent()
+        && studentId == authenticatedStudentId()
+        && current.authUid == request.auth.uid
+        && next.diff(current).affectedKeys().hasOnly(['submissionCount'])
+        && next.submissionCount is int
+        && next.submissionCount == current.get('submissionCount', 0) + 1;
+    }
+
+    function validRenewal(studentId) {
+      let current = resource.data;
+      let next = request.resource.data;
+      let codeId = next.get('lastRenewalCode', '');
+      let code = get(codePath(codeId)).data;
+      let codeAfter = getAfter(codePath(codeId)).data;
+      return isStudent()
+        && authenticatedStudentId() == studentId
+        && current.authUid == request.auth.uid
+        && next.diff(current).affectedKeys()
+             .hasOnly(['subscriptionEndsAt', 'lastRenewalCode'])
+        && next.diff(current).affectedKeys()
+             .hasAll(['subscriptionEndsAt', 'lastRenewalCode'])
+        && codeId is string
+        && code.isUsed == false
+        && code.expiresAt > request.time
+        && codeAfter.isUsed == true
+        && codeAfter.studentId == studentId
+        && next.subscriptionEndsAt is timestamp
+        && next.subscriptionEndsAt > request.time
+        && (
+          next.subscriptionEndsAt
+            <= request.time + duration.value(
+                 renewalLengthDays(codeId) * 86400 + 86400, 's'
+               )
+          || (
+            current.keys().hasAny(['subscriptionEndsAt'])
+            && next.subscriptionEndsAt
+                <= current.subscriptionEndsAt + duration.value(
+                     renewalLengthDays(codeId) * 86400 + 86400, 's'
+                   )
+          )
+        )
+        && (
+          !current.keys().hasAny(['subscriptionEndsAt'])
+          || next.subscriptionEndsAt >= current.subscriptionEndsAt
+        );
     }
 
     // ------------------------------------------------------------------
@@ -314,8 +621,11 @@ service cloud.firestore {
     // award is worth exactly the number for its source (the same numbers as
     // XpValues in the app), the award id comes from the lecture or submission,
     // and an award can never be updated or deleted.
+    // A practice quiz pays nothing: it can be retaken as often as the student
+    // likes, so points from it would raise the standings with no work behind
+    // them. The number matches XpValues.practiceQuiz in the app.
     function xpForQuizType(quizType) {
-      return quizType == 'quiz' ? 15 : (quizType == 'homework' ? 20 : 30);
+      return quizType == 'quiz' ? 0 : (quizType == 'homework' ? 20 : 30);
     }
 
     function validXpAwardFields(studentId) {
@@ -358,7 +668,9 @@ service cloud.firestore {
         && exists(quizPath(get(submissionPath(data.sourceId)).data.quizId))
         && data.points == xpForQuizType(
             get(quizPath(get(submissionPath(data.sourceId)).data.quizId)).data.type
-          );
+          )
+        // Nothing to pay means no award: a practice attempt is training.
+        && data.points > 0;
     }
 
     // An exam exit is appended by the student's own device while an exam is
@@ -386,6 +698,8 @@ service cloud.firestore {
     function validExamStart(studentId, quizId) {
       let data = request.resource.data;
       return studentCanAwardXp(studentId)
+        // A plan that has ended starts no new assessment.
+        && subscriptionActive(studentId)
         && data.keys().hasAll(['quizId', 'teacherId', 'startedAt'])
         && data.keys().hasOnly(['quizId', 'teacherId', 'startedAt'])
         && data.quizId == quizId
@@ -473,7 +787,24 @@ service cloud.firestore {
         && request.resource.data.grade == resource.data.grade
         && request.resource.data.questions is list
         && request.resource.data.questions.size() > 0
-        && request.resource.data.questions.size() <= 100;
+        && request.resource.data.questions.size() <= 100
+        // Once the first student hands in, the assessment they answered is the
+        // one that gets graded. Rewriting it afterwards re-bases grades that
+        // were already earned.
+        // The lock belongs to the first hand-in: a teacher cannot lift it to
+        // reopen an assessment whose grades are already in.
+        && (
+          !('locked' in request.resource.data)
+          || request.resource.data.locked == resource.data.locked
+        )
+        && (
+          resource.data.get('locked', false) != true
+          || (
+            request.resource.data.questions == resource.data.questions
+            && request.resource.data.totalScore == resource.data.totalScore
+            && request.resource.data.type == resource.data.type
+          )
+        );
     }
 
     function teacherOwnsQuiz(quizId) {
@@ -522,6 +853,10 @@ service cloud.firestore {
         && student.grade == quiz.grade
         && data.totalScore == quiz.totalScore
         && data.answers is map
+        // At least one answer: the hand-in writes the quiz lock in the same
+        // batch, so an empty submission would lock the assessment for the whole
+        // class without anybody having answered a question.
+        && data.answers.keys().size() >= 1
         && data.answers.keys().size() <= 200
         && data.submittedAt == request.time
         // An exam or a homework is handed in once, inside its own time limit.
@@ -557,6 +892,11 @@ service cloud.firestore {
               'quizId', 'lectureId', 'studentId', 'teacherId',
               'answers', 'totalScore', 'submittedAt'
             ])
+            // Locking the assessment is what makes its questions final, and the
+            // lock is written by the same batch that hands the work in: one
+            // write proves both. A hand-in without the lock, or a lock without
+            // a hand-in, is refused.
+            && getAfter(quizPath(data.quizId)).data.get('locked', false) == true
           )
         );
     }
@@ -625,11 +965,13 @@ service cloud.firestore {
     match /codes/{codeId} {
       allow get: if isAdmin()
         || (isTeacher() && resource.data.teacherId == request.auth.uid)
-        || canValidateActivationCode(codeId);
+        || canValidateActivationCode(codeId)
+        || canResolveCodeForLogin(codeId);
       allow list: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
       allow create: if isAdmin() && validGeneratedCode(codeId);
       allow delete: if isAdmin();
-      allow update: if isAdmin() || canRedeemCode(codeId);
+      allow update: if isAdmin() || canRedeemCode(codeId)
+        || canSpendRenewalCode(codeId);
     }
 
     match /students/{studentId} {
@@ -637,23 +979,50 @@ service cloud.firestore {
         || (isTeacher() && resource.data.teacherId == request.auth.uid)
         || (isStudent() && resource.data.authUid == request.auth.uid);
       allow create: if validStudentRegistration(studentId);
-      // Students can no longer rewrite their own record (teacher, grade, score).
-      allow update: if isAdmin();
-      allow delete: if isAdmin()
-        || (isTeacher() && resource.data.teacherId == request.auth.uid)
-        || (isStudent() && resource.data.authUid == request.auth.uid);
+      // Students can no longer rewrite their own record (teacher, grade,
+      // score). The one exception is renewing the plan with a code from the
+      // administrator, which may only move the end date.
+      allow update: if isAdmin() || validRenewal(studentId)
+        || validDeviceBinding(studentId) || validDeviceReset(studentId)
+        || validStudentArchive(studentId) || validSubmissionCounter(studentId);
+      // A teacher never deletes a student: the record is archived instead, so a
+      // term's work cannot disappear because someone tapped the wrong thing.
+      // An administrator keeps the delete, but not for a student who has work
+      // behind them (grades, an assessment in flight, or a plan still running).
+      // A student deleting their own account keeps the path the account screen
+      // uses: it is their own record, and that flow removes their work with it.
+      allow delete: if (
+          (isAdmin() && !studentHasWork())
+          || (isStudent() && resource.data.authUid == request.auth.uid)
+        );
 
       match /progress/{lectureId} {
         allow read: if isAdmin()
           || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
           || (isStudent() && authenticatedStudentId() == studentId
               && get(studentPath(studentId)).data.authUid == request.auth.uid);
+        // The app writes a "just started" document when playback begins, so
+        // every claim past the finish line is an update and the clock bounds
+        // it. A document created at or past the finish line is refused below.
+        // A fresh document has no earlier write to measure the clock against,
+        // so the only honest shape for it is "just started": at least a minute
+        // of lecture, and not yet finished. Anything at or past the finish line
+        // has to be an update, which the clock bounds.
         allow create: if studentCanWriteProgress(studentId, lectureId)
-          && validProgressData(studentId, lectureId);
+          && validProgressData(studentId, lectureId)
+          && request.resource.data.durationSeconds >= 60
+          && request.resource.data.watchedPercent < 0.8;
         allow update: if studentCanWriteProgress(studentId, lectureId)
           && validProgressData(studentId, lectureId)
+          // Shrinking the length would shrink the clock with it, so the length
+          // a document was created with is the length it keeps.
+          && request.resource.data.durationSeconds == resource.data.durationSeconds
           && request.resource.data.watchedPercent >= resource.data.watchedPercent
-          && (resource.data.completed != true || request.resource.data.completed == true);
+          && (resource.data.completed != true || request.resource.data.completed == true)
+          && (
+            request.resource.data.watchedPercent == resource.data.watchedPercent
+            || progressMatchesClock(resource.data, request.resource.data, lectureId)
+          );
         allow delete: if isAdmin();
       }
 
@@ -762,7 +1131,11 @@ service cloud.firestore {
         || studentCanReadLecture();
       allow create: if isAdmin() || teacherCanCreateLecture();
       allow update: if isAdmin() || teacherCanUpdateLecture();
-      allow delete: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
+      // Removing a lecture takes its quizzes, its files and its questions with
+      // it, and nothing in the app ever needed to do that. A teacher can still
+      // fix or replace what is in it; the platform admin is the one who removes
+      // it.
+      allow delete: if isAdmin();
 
       match /files/{fileId} {
         allow read: if canReadLectureFile(lectureId);
@@ -789,10 +1162,30 @@ service cloud.firestore {
       // that teacher in the quiz's grade. It never contains the answer key.
       allow get, list: if isAdmin()
         || (isTeacher() && resource.data.teacherId == request.auth.uid)
-        || studentCanReadLectureData(resource.data);
+        || (studentCanReadLectureData(resource.data)
+            && subscriptionActive(authenticatedStudentId()));
       allow create: if isAdmin() || teacherCanCreateQuiz();
-      allow update: if isAdmin() || teacherCanUpdateQuiz();
-      allow delete: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
+      allow update: if isAdmin()
+        || teacherCanUpdateQuiz()
+        // The lock is written by the student handing the assessment in, in the
+        // same batch. It may only be set, never cleared, and only alongside a
+        // submission from this same student for this same quiz.
+        || (
+          isStudent()
+          && studentCanReadLectureData(resource.data)
+          // Setting the lock again is allowed and changes nothing: the second
+          // student to hand in the same assessment writes the same true, and
+          // refusing that would refuse their hand-in. Clearing it never is.
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['locked'])
+          && request.resource.data.get('locked', false) == true
+          && getAfter(
+               /databases/$(database)/documents/submissions/$(authenticatedStudentId() + '_' + quizId)
+             ).data.quizId == quizId
+        );
+      // Same as a lecture: a quiz that students answered is not deleted by the
+      // teacher who wrote it. It is locked after the first hand-in, and the
+      // admin removes it.
+      allow delete: if isAdmin();
 
       match /answerKey/{questionId} {
         allow read: if isAdmin() || teacherOwnsQuiz(quizId);

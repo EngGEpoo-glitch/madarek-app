@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/borhan_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/exam_exit_providers.dart';
@@ -77,10 +79,11 @@ class _NoticeLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = BorhanColors.of(context);
     final color = switch (tone) {
-      _Tone.good => const Color(0xFF18A874),
-      _Tone.warn => const Color(0xFFE49828),
-      _Tone.neutral => Theme.of(context).colorScheme.onSurfaceVariant,
+      _Tone.good => tokens.success,
+      _Tone.warn => tokens.gold,
+      _Tone.neutral => tokens.muted,
     };
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),

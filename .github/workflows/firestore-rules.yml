@@ -39,14 +39,13 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Put the repository's rules under test
-        run: cp ../firestore.rules firestore.rules
+        run: cp ../firestore.rules firestore.rules && cp ../storage.rules storage.rules
 
-      # Every *.test.mjs in the folder runs, so a new attack test is picked up
-      # by being added and cannot be forgotten in this list.
+      # Every *.test.mjs in the folder runs inside one emulator session, so a
+      # new attack test is picked up by being added and cannot be forgotten in
+      # this list. The loop lives in run-all-tests.sh because `npm test` runs
+      # the same script; running `node file.test.mjs` on its own has no emulator
+      # behind it and fails whatever the rules say, which is how this job was
+      # red every time.
       - name: Run every rules test on the emulator
-        run: |
-          for file in *.test.mjs; do
-            echo "::group::$file"
-            node "$file" || exit 1
-            echo "::endgroup::"
-          done
+        run: npx firebase emulators:exec --only firestore,storage --project madarek-rules-test "bash run-all-tests.sh"

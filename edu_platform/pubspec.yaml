@@ -1,5 +1,5 @@
 name: madarek
-description: "مدارك — مداركك تبدأ من هنا."
+description: "برهان — امتحانات ودرجات ومتابعة من مدرستك."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -46,6 +46,11 @@ dependencies:
   google_generative_ai: ^0.4.7
   url_launcher: ^6.3.3
   package_info_plus: ^10.2.2
+  shared_preferences: ^2.5.6
+  # Already in the lock as a transitive dependency; used to check the sha256 of
+  # a downloaded APK before it is handed to the installer.
+  crypto: ^3.0.8
+  youtube_player_iframe: ^6.0.4
 
 dev_dependencies:
   flutter_test:
@@ -77,10 +82,17 @@ flutter:
       fonts:
         - asset: assets/fonts/Cairo-Regular.ttf
           weight: 400
+        - asset: assets/fonts/Cairo-SemiBold.ttf
+          weight: 600
         - asset: assets/fonts/Cairo-Bold.ttf
           weight: 700
+        - asset: assets/fonts/Cairo-ExtraBold.ttf
+          weight: 800
         - asset: assets/fonts/Cairo-Black.ttf
           weight: 900
+
+  assets:
+    - assets/brand/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

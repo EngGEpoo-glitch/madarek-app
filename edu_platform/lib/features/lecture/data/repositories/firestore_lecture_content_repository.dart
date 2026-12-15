@@ -16,6 +16,9 @@ import '../../../../shared/models/quiz_result.dart';
 import '../../domain/repositories/lecture_content_repository.dart';
 import '../../../../core/data/user_profile_cache.dart';
 
+/// The three ways a hand-in can end. See [_handIn].
+enum HandInOutcome { confirmed, unconfirmed, failed }
+
 class FirestoreLectureContentRepository implements LectureContentRepository {
   FirestoreLectureContentRepository({
     FirebaseAuth? auth,
@@ -309,6 +312,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
               randomizeQuestions: data['randomizeQuestions'] == true,
               totalScore: (data['totalScore'] as num?)?.toInt() ?? 0,
               questions: _parseQuestions(data['questions']),
+              locked: data['locked'] == true,
             );
           })
           .toList(growable: false);
@@ -333,6 +337,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         randomizeQuestions: data['randomizeQuestions'] == true,
         totalScore: (data['totalScore'] as num?)?.toInt() ?? 0,
         questions: _parseQuestions(data['questions']),
+        locked: data['locked'] == true,
       );
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تحميل الاختبار.');
@@ -427,6 +432,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
   Future<QuizSubmissionResult> submitQuiz({
     required String quizId,
     required Map<String, String> answers,
+    String? attemptId,
   }) async {
     final user = _auth.currentUser;
     if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
@@ -471,17 +477,26 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       };
 
       // An exam or a homework is handed in once. Its id carries the student and
-      // the quiz, and the enforcing rules (the second half of this fix, not yet
-      // deployed) refuse any other shape and a second document at that id. Until
-      // they are deployed the id alone enforces nothing: a modified client can
-      // pick its own. A practice quiz is marked on the device and may be
-      // retaken, so it keeps a random id.
-      final DocumentReference<Map<String, dynamic>> reference;
-      if (isPractice) {
-        reference = await submissions.add(data);
-      } else {
-        reference = submissions.doc('${studentId}_${quiz.id}');
-        await reference.set(data);
+      // the quiz, and the rules refuse any other shape and a second document at
+      // that id. A practice quiz is marked on the device and may be retaken, so
+      // it carries the attempt's own id, which is the same on every retry of
+      // that attempt.
+      final reference = isPractice
+          ? submissions.doc(attemptId)
+          : submissions.doc('${studentId}_${quiz.id}');
+      final outcome = await _handIn(
+        reference: reference,
+        data: data,
+        studentId: studentId,
+        lockQuizId: (!isPractice && !quiz.locked) ? quiz.id : null,
+      );
+      switch (outcome) {
+        case HandInOutcome.confirmed:
+          break;
+        case HandInOutcome.unconfirmed:
+          throw const UnconfirmedHandIn();
+        case HandInOutcome.failed:
+          throw const AppFailure('تعذر تسليم الاختبار.');
       }
       return QuizSubmissionResult(
         submissionId: reference.id,
@@ -507,6 +522,80 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
           'ولو تكرر كلّم مدرسك.';
     }
     return error.message ?? 'تعذر تسليم الاختبار.';
+  }
+
+  /// Writes the hand-in and says which of the three things happened.
+  ///
+  /// The three are not interchangeable. A confirmed hand-in is on the server. A
+  /// refused one is not. An unconfirmed one may be either: the reply was lost,
+  /// or the network went down before the answer came back. Telling a student
+  /// their work failed when it may be saved sends them to redo an exam they
+  /// already sat, so the middle case is its own answer.
+  ///
+  /// The document id is the same on every attempt, so a retry cannot create a
+  /// second hand-in, and the check after a refusal is a read of that document.
+  Future<HandInOutcome> _handIn({
+    required DocumentReference<Map<String, dynamic>> reference,
+    required Map<String, dynamic> data,
+    required String studentId,
+    required String? lockQuizId,
+  }) async {
+    final batch = _firestore.batch();
+    batch.set(reference, data);
+    if (lockQuizId != null) {
+      batch.update(_firestore.collection('quizzes').doc(lockQuizId), {
+        'locked': true,
+      });
+    }
+    // The hand-in counts itself on the student record in the same batch. The
+    // delete guard reads that count, because rules cannot ask a collection how
+    // many submissions a student has, and a submission marked zero leaves no
+    // other trace on the record.
+    batch.update(_firestore.collection('students').doc(studentId), {
+      'submissionCount': FieldValue.increment(1),
+    });
+    var refused = false;
+    try {
+      await batch.commit();
+      return HandInOutcome.confirmed;
+    } on FirebaseException catch (error) {
+      if (lockQuizId != null && error.code == 'permission-denied') {
+        // A ruleset that does not know the lock refuses the whole batch: the
+        // answers are retried on their own before anything is concluded.
+        try {
+          await reference.set(data);
+          await _countSubmission(studentId);
+          return HandInOutcome.confirmed;
+        } on FirebaseException catch (retry) {
+          refused = retry.code == 'permission-denied';
+        }
+      } else {
+        refused = error.code == 'permission-denied';
+      }
+    }
+    // Whatever the error said, the document is the answer.
+    try {
+      final existing = await reference.get();
+      return existing.exists ? HandInOutcome.confirmed : HandInOutcome.failed;
+    } on FirebaseException {
+      // The read did not come back either. Nobody knows, and that is what the
+      // student is told.
+      return refused ? HandInOutcome.failed : HandInOutcome.unconfirmed;
+    }
+  }
+
+  /// Counts a hand-in on the student record after the answers are already
+  /// saved. This is the fallback path only, so a refusal here must never turn a
+  /// confirmed hand-in into a failure: a ruleset that predates the counter
+  /// refuses it, and the hand-in stands.
+  Future<void> _countSubmission(String studentId) async {
+    try {
+      await _firestore.collection('students').doc(studentId).update({
+        'submissionCount': FieldValue.increment(1),
+      });
+    } on FirebaseException {
+      // The count is a safety net for the delete guard, not part of the hand-in.
+    }
   }
 
   @override

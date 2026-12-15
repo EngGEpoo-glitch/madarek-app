@@ -21,7 +21,10 @@ class FirestoreParentReportsRepository implements ParentReportsRepository {
   final FirebaseFirestore _firestore;
 
   @override
-  Future<List<ParentReportStudent>> getTeacherStudents() async {
+  Future<ParentReportStudentPage> getTeacherStudents({
+    int pageSize = ParentReportsRepository.pageSize,
+    String? cursor,
+  }) async {
     final user = _auth.currentUser;
     if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
 
@@ -35,13 +38,22 @@ class FirestoreParentReportsRepository implements ParentReportsRepository {
         throw const AppFailure('تقارير أولياء الأمور متاحة للمدرس فقط.');
       }
 
-      final snapshot = await _firestore
+      // Pages follow the document id, the one order every query has without an
+      // index, and the page is sorted by name for the reader. One extra row is
+      // read to know whether another page exists.
+      final Query<Map<String, dynamic>> ordered = _firestore
           .collection('students')
           .where('teacherId', isEqualTo: user.uid)
-          .get();
+          .orderBy('__name__');
+      final query = cursor == null || cursor.isEmpty
+          ? ordered.limit(pageSize + 1)
+          : ordered.startAfter([cursor]).limit(pageSize + 1);
+      final snapshot = await query.get();
+      final documents = snapshot.docs.take(pageSize).toList();
+      final hasMore = snapshot.docs.length > pageSize;
 
       final students = <ParentReportStudent>[];
-      for (final document in snapshot.docs) {
+      for (final document in documents) {
         final data = document.data();
         final status = data['status'];
         if (status is String && status.isNotEmpty && status != 'active') {
@@ -55,11 +67,16 @@ class FirestoreParentReportsRepository implements ParentReportsRepository {
                 : 'طالب',
             grade: (data['grade'] as num?)?.toInt() ?? 0,
             parentPhone: (data['parentPhone'] as String?)?.trim() ?? '',
+            deviceId: (data['deviceId'] as String?)?.trim() ?? '',
           ),
         );
       }
       students.sort((left, right) => left.name.compareTo(right.name));
-      return students;
+      return ParentReportStudentPage(
+        students: students,
+        hasMore: hasMore,
+        cursor: documents.isEmpty ? cursor : documents.last.id,
+      );
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تحميل الطلاب.');
     }

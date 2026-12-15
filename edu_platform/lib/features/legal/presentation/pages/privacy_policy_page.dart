@@ -1,10 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
-/// The contact address the policy points at.
-///
-/// TODO(owner): replace this with the real address before release. It is left
-/// visible as a bracketed placeholder on purpose, so it cannot ship unnoticed.
-const privacyContactEmail = '[البريد الإلكتروني للتواصل]';
+/// The contact address the policy points at: where a parent or a student asks
+/// about their data, or asks for the account to be deleted.
+const privacyContactEmail = '852yousef123987@gmail.com';
 
 /// The privacy policy, inside the app.
 ///
@@ -16,7 +15,7 @@ class PrivacyPolicyPage extends StatelessWidget {
   static const _sections = <(String, String)>[
     (
       'عن التطبيق',
-      'مدارك تطبيق تعليمي للمدارس والسناتر. المدرس يرفع المحاضرات والاختبارات، '
+      'برهان تطبيق تعليمي للمدارس والسناتر. المدرس يرفع المحاضرات والاختبارات، '
           'والطالب يشاهد المحاضرات ويؤدي الاختبارات ويشوف درجاته ونقاطه، '
           'وولي الأمر يتابع من خلال المدرس.',
     ),
@@ -86,13 +85,13 @@ class PrivacyPolicyPage extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
         children: [
           const Text(
-            'سياسة الخصوصية — تطبيق مدارك',
+            'سياسة الخصوصية — تطبيق برهان',
             style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
           ),
           const SizedBox(height: 4),
           Text(
-            'آخر تحديث: 6 ديسمبر 2026',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            'آخر تحديث: 13 ديسمبر 2026',
+            style: TextStyle(fontSize: 12, color: BorhanColors.of(context).muted),
           ),
           const SizedBox(height: 16),
           for (final section in _sections) ...[

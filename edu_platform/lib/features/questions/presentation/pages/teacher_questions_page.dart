@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/lecture_provider.dart';
@@ -89,7 +90,7 @@ class _TeacherQuestionsPageState extends ConsumerState<TeacherQuestionsPage> {
                     Icon(
                       Icons.question_answer_outlined,
                       size: 42,
-                      color: Colors.grey.shade400,
+                      color: BorhanColors.of(context).faint,
                     ),
                     const SizedBox(height: 10),
                     const Text(
@@ -100,7 +101,7 @@ class _TeacherQuestionsPageState extends ConsumerState<TeacherQuestionsPage> {
                     Text(
                       'أسئلة الطلاب من شاشة الفيديو تصل هنا.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                      style: TextStyle(color: BorhanColors.of(context).muted, fontSize: 12),
                     ),
                   ],
                 ),
@@ -119,7 +120,7 @@ class _TeacherQuestionsPageState extends ConsumerState<TeacherQuestionsPage> {
               const SizedBox(height: 4),
               Text(
                 'اسأل المدرس يرسل السؤال هنا، وردك يرجع للطالب.',
-                style: TextStyle(color: Colors.grey.shade600),
+                style: TextStyle(color: BorhanColors.of(context).muted),
               ),
               const SizedBox(height: 12),
               if (open.isNotEmpty) ...[
@@ -166,7 +167,7 @@ class _SectionLabel extends StatelessWidget {
         style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w700,
-          color: Colors.grey.shade600,
+          color: BorhanColors.of(context).muted,
         ),
       ),
     );
@@ -209,7 +210,7 @@ class _QuestionCard extends StatelessWidget {
                 ),
                 Text(
                   formatDateTimeAr(question.createdAt),
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                  style: TextStyle(fontSize: 11, color: BorhanColors.of(context).muted),
                 ),
               ],
             ),
@@ -275,7 +276,7 @@ class _AnswerDialogState extends State<_AnswerDialog> {
           children: [
             Text(
               widget.question.message,
-              style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+              style: TextStyle(color: BorhanColors.of(context).muted, fontSize: 13),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -286,7 +287,6 @@ class _AnswerDialogState extends State<_AnswerDialog> {
               maxLength: 2000,
               decoration: const InputDecoration(
                 hintText: 'اكتب ردك للطالب...',
-                border: OutlineInputBorder(),
               ),
             ),
           ],

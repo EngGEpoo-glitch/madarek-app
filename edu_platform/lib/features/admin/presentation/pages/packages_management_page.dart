@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -22,7 +24,7 @@ class PackagesManagementPage extends ConsumerWidget {
         onRetry: () => ref.invalidate(packagesProvider),
       ),
       data: (items) => ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         children: [
           AppButton.primary(
             label: 'إنشاء باقة جديدة',
@@ -85,7 +87,7 @@ class _PackageCard extends StatelessWidget {
         trailing: Text(
           '${package.price.toStringAsFixed(0)} ج.م',
           style: const TextStyle(
-            color: Color(0xFF5B4FE9),
+            color: AppTheme.primary,
             fontWeight: FontWeight.w800,
           ),
         ),

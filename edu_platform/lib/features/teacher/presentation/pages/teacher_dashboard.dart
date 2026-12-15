@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/lecture_provider.dart';
@@ -20,7 +23,7 @@ class TeacherDashboard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final lectures = ref.watch(lecturesProvider);
     final pending =
-        ref.watch(gradingQueueProvider).asData?.value ??
+        ref.watch(gradingQueueProvider).asData?.value.submissions ??
         const <GradingSubmission>[];
     final pendingCount = pending
         .where((submission) => !submission.isGraded)
@@ -61,6 +64,14 @@ class TeacherDashboard extends ConsumerWidget {
               label: 'تقارير أولياء الأمور',
               icon: Icons.chat_outlined,
               onPressed: () => context.push('/teacher/reports'),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: AppButton.secondary(
+              label: 'طلابي وأجهزتهم',
+              icon: Icons.phonelink_lock_rounded,
+              onPressed: () => context.push('/teacher/students'),
             ),
           ),
           Padding(
@@ -130,8 +141,8 @@ class _TeacherLectureCard extends StatelessWidget {
       child: ListTile(
         onTap: () => context.push('/lectures/${lecture.id}'),
         leading: const CircleAvatar(
-          backgroundColor: Color(0xFFEDEBFF),
-          child: Icon(Icons.play_lesson_rounded, color: Color(0xFF5B4FE9)),
+          backgroundColor: AppTheme.primaryTint,
+          child: Icon(Icons.play_lesson_rounded, color: AppTheme.primary),
         ),
         title: Text(
           lecture.title,
@@ -167,7 +178,7 @@ class _EmptyTeacherLectures extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             'أنشئ محاضرتك الأولى وارفع ملفاتها.',
-            style: TextStyle(color: Colors.grey.shade600),
+            style: TextStyle(color: BorhanColors.of(context).muted),
           ),
         ],
       ),

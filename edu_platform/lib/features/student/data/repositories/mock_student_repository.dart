@@ -10,8 +10,13 @@ class MockStudentRepository implements StudentRepository {
     required String code,
     required String name,
     required String parentPhone,
+    required String recoveryEmail,
     required int grade,
   }) async => 'student-001';
+
+  @override
+  Future<DateTime> renewPlan({required String code}) async =>
+      DateTime.now().add(const Duration(days: 30));
 
   @override
   Future<StudentProfile> getCurrentStudent() async => const StudentProfile(

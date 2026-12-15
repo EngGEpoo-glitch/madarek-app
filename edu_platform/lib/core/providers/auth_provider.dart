@@ -25,6 +25,15 @@ class AuthController extends StateNotifier<AppUser?> {
     );
   }
 
+  /// Signs a student in with their activation code alone.
+  Future<void> loginWithCode(String code) async {
+    final result = await _repository.loginWithCode(code);
+    result.fold<void>(
+      onSuccess: (user) => state = user,
+      onFailure: (failure) => throw failure,
+    );
+  }
+
   Future<void> logout() async {
     await _repository.logout();
     // The next session must not read the previous account's role or student id.

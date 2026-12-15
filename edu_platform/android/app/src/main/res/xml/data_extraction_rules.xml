@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and later. The draft of an exam in progress is not copied to the
+     cloud and not carried over to another device. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="exam_drafts" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="exam_drafts" />
+    </device-transfer>
+</data-extraction-rules>
