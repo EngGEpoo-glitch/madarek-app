@@ -24,7 +24,7 @@ class FirestoreLectureRepository implements LectureRepository {
   /// make every lecture list fail with "The query requires an index"; the
   /// fallback below turns it into an honest full read instead, but the ordering
   /// is only correct page by page, so the switch is the real gate.
-  static const pagingEnabled = false;
+  static const pagingEnabled = true;
 
   @override
   Future<AppResult<LecturePage>> getLecturePage({
