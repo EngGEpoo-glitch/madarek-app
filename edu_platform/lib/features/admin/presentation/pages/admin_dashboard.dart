@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/widgets/app_button.dart';
@@ -37,7 +40,7 @@ class AdminDashboard extends ConsumerWidget {
                   const SizedBox(height: 4),
                   Text(
                     'تابع المدرسين والطلاب والاشتراكات من مكان واحد.',
-                    style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                    style: TextStyle(color: BorhanColors.of(context).muted, fontSize: 12),
                   ),
                   const SizedBox(height: 14),
                   stats.when(
@@ -47,7 +50,7 @@ class AdminDashboard extends ConsumerWidget {
                           title: 'إجمالي المدرسين',
                           value: '${value.totalTeachers}',
                           icon: Icons.school_rounded,
-                          tint: const Color(0xFF5B4FE9),
+                          tint: AppTheme.primary,
                         ),
                         const SizedBox(width: 10),
                         AdminStatCard(

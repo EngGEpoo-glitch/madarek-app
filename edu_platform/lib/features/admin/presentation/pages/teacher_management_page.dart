@@ -1,11 +1,15 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
+import '../../../../core/widgets/app_password_field.dart';
 import '../../domain/models/teacher_profile.dart';
 import '../providers/admin_providers.dart';
 
@@ -14,15 +18,15 @@ class TeacherManagementPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final teachers = ref.watch(teachersProvider);
+    final teachers = ref.watch(teacherPagesProvider);
     return teachers.when(
       loading: () => const LoadingView(),
       error: (error, stackTrace) => ErrorView(
         message: _errorMessage(error),
-        onRetry: () => ref.invalidate(teachersProvider),
+        onRetry: () => ref.invalidate(teacherPagesProvider),
       ),
-      data: (items) => ListView(
-        padding: const EdgeInsets.all(16),
+      data: (state) => ListView(
+        padding: const EdgeInsets.all(20),
         children: [
           AppButton.primary(
             label: 'إضافة مدرس',
@@ -30,14 +34,14 @@ class TeacherManagementPage extends ConsumerWidget {
             onPressed: () => _openTeacherForm(context, ref),
           ),
           const SizedBox(height: 14),
-          if (items.isEmpty)
+          if (state.teachers.isEmpty)
             const _EmptyPanel(
               icon: Icons.school_outlined,
               title: 'لا يوجد مدرسون بعد',
               subtitle: 'أضف أول مدرس لبدء إدارة المنصة.',
             )
           else
-            for (final teacher in items)
+            for (final teacher in state.teachers)
               Card(
                 margin: const EdgeInsets.only(bottom: 10),
                 child: ListTile(
@@ -46,13 +50,13 @@ class TeacherManagementPage extends ConsumerWidget {
                     vertical: 6,
                   ),
                   leading: CircleAvatar(
-                    backgroundColor: const Color(0xFFEDEBFF),
+                    backgroundColor: AppTheme.primaryTint,
                     child: Text(
                       teacher.name.isEmpty
                           ? 'م'
                           : teacher.name.characters.first,
                       style: const TextStyle(
-                        color: Color(0xFF5B4FE9),
+                        color: AppTheme.primary,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -73,6 +77,28 @@ class TeacherManagementPage extends ConsumerWidget {
                   ),
                 ),
               ),
+          if (state.hasMore)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: OutlinedButton.icon(
+                key: const Key('load-more-teachers'),
+                onPressed: state.loadingMore
+                    ? null
+                    : () => ref.read(teacherPagesProvider.notifier).loadMore(),
+                icon: state.loadingMore
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.expand_more_rounded),
+                label: Text(
+                  state.loadingMore
+                      ? 'جارٍ تحميل بقية المدرسين...'
+                      : 'عرض المزيد من المدرسين',
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -146,11 +172,20 @@ class _TeacherFormDialogState extends ConsumerState<_TeacherFormDialog> {
                 decoration: const InputDecoration(labelText: 'اسم المدرس'),
               ),
               const SizedBox(height: 10),
+              // The address a teacher signs in with is their Firebase account,
+              // not this document. Editing it here would say "saved" while the
+              // login stayed the old one, so it is shown and not edited.
               TextField(
+                key: const Key('teacher-email'),
                 controller: _emailController,
+                readOnly: widget.teacher != null,
+                enabled: widget.teacher == null,
                 keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'البريد الإلكتروني',
+                  helperText: widget.teacher == null
+                      ? null
+                      : 'إيميل الدخول مش بيتغير من هنا.',
                 ),
               ),
               const SizedBox(height: 10),
@@ -161,14 +196,11 @@ class _TeacherFormDialogState extends ConsumerState<_TeacherFormDialog> {
               ),
               if (widget.teacher == null) ...[
                 const SizedBox(height: 10),
-                TextField(
+                AppPasswordField(
                   controller: _passwordController,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'كلمة المرور الأولية',
-                    helperText:
-                        'أدخل 6 أحرف على الأقل، ثم شاركها مع المدرس بأمان.',
-                  ),
+                  labelText: 'كلمة المرور الأولية',
+                  helperText:
+                      'أدخل 6 أحرف على الأقل، ثم شاركها مع المدرس بأمان.',
                 ),
               ],
               const SizedBox(height: 16),
@@ -270,7 +302,7 @@ class _EmptyPanel extends StatelessWidget {
           const SizedBox(height: 10),
           Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
-          Text(subtitle, style: TextStyle(color: Colors.grey.shade600)),
+          Text(subtitle, style: TextStyle(color: BorhanColors.of(context).muted)),
         ],
       ),
     );

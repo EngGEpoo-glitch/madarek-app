@@ -36,11 +36,20 @@ service firebase.storage {
       let lecture = firestore.get(
         /databases/(default)/documents/lectures/$(lectureId)
       ).data;
+      // A file follows the same plan rule as its lecture: an ended plan keeps
+      // what the student already opened, and reaches nothing new. Without this
+      // the documents would be refused while the files stayed downloadable.
+      let planAllows = !student.keys().hasAny(['subscriptionEndsAt'])
+        || student.subscriptionEndsAt > request.time
+        || firestore.exists(
+             /databases/(default)/documents/students/$(studentId)/progress/$(lectureId)
+           );
       return signedIn()
         && profile.role == 'student'
         && student.authUid == request.auth.uid
         && student.teacherId == lecture.teacherId
-        && student.grade == lecture.grade;
+        && student.grade == lecture.grade
+        && planAllows;
     }
 
     match /lectures/{lectureId}/{fileName} {
@@ -53,8 +62,13 @@ service firebase.storage {
         && request.resource.size > 0
         && request.resource.size <= 25 * 1024 * 1024
         && (
-             request.resource.contentType == 'application/pdf' 
-             || request.resource.contentType.startsWith('image/')
+             request.resource.contentType == 'application/pdf'
+             // `matches` is the only string test this language has: startsWith
+             // is not a function in storage rules, and calling it refused every
+             // upload that reached this line with an evaluation error instead of
+             // a rule. The pattern is a full match, so it covers image/png,
+             // image/jpeg and every other image type.
+             || request.resource.contentType.matches('image/.*')
            );
       allow delete: if isAdmin() || teacherOwnsLecture(lectureId);
     }

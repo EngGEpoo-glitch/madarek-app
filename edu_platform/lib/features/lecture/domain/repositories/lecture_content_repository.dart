@@ -39,6 +39,7 @@ abstract interface class LectureContentRepository {
   Future<QuizSubmissionResult> submitQuiz({
     required String quizId,
     required Map<String, String> answers,
+    String? attemptId,
   });
 
   /// Every assessment the signed-in student has handed in, newest first.

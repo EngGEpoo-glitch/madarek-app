@@ -28,11 +28,11 @@ void main() {
       ),
     );
 
-    expect(find.text('مداركك تبدأ من هنا'), findsOneWidget);
+    expect(find.text('امتحانات ودرجات ومتابعة من مدرستك'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 1500));
     await tester.pumpAndSettle();
 
-    expect(find.text('مرحبًا بك في مدارك'), findsOneWidget);
+    expect(find.text('مرحبًا بك في برهان'), findsOneWidget);
     await tester.tap(find.text('إنشاء حساب طالب جديد'));
     await tester.pumpAndSettle();
     expect(find.text('تحقق من الكود'), findsOneWidget);
@@ -77,7 +77,7 @@ void main() {
 
       await tester.tap(find.byTooltip('تسجيل الخروج'));
       await tester.pumpAndSettle();
-      expect(find.text('مرحبًا بك في مدارك'), findsOneWidget);
+      expect(find.text('مرحبًا بك في برهان'), findsOneWidget);
     }
   });
 }

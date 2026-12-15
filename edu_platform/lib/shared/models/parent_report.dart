@@ -10,6 +10,7 @@ class ParentReportStudent {
     required this.name,
     required this.grade,
     required this.parentPhone,
+    this.deviceId = '',
   });
 
   final String id;
@@ -18,6 +19,13 @@ class ParentReportStudent {
 
   /// The phone exactly as it is stored on the student document.
   final String parentPhone;
+
+  /// The phone this student's code is bound to, or empty when the code has not
+  /// been used on a phone yet (or a teacher has just cleared it).
+  final String deviceId;
+
+  /// Whether the code is currently tied to a phone.
+  bool get deviceBound => deviceId.trim().isNotEmpty;
 
   /// The digits for WhatsApp, or null when the stored number is missing or not
   /// one we can message.
@@ -52,6 +60,9 @@ class ParentReport {
   static const maxListedResults = 10;
 
   String get text {
+    // Practice is training the student can retake as often as they like, so it
+    // never reaches a parent as a result and never enters the total.
+    final results = this.results.where((result) => !result.isPractice).toList();
     final lines = <String>[
       'السلام عليكم،',
       'تقرير درجات الطالب: $studentName',

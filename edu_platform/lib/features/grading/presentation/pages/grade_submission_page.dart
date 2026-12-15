@@ -1,4 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/borhan_theme.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -140,7 +143,7 @@ class _GradeSubmissionPageState extends ConsumerState<GradeSubmissionPage> {
                   decoration: BoxDecoration(
                     color: Theme.of(context).colorScheme.surface,
                     border: Border(
-                      top: BorderSide(color: Colors.grey.shade300),
+                      top: BorderSide(color: BorhanColors.of(context).hairline),
                     ),
                   ),
                   child: Column(
@@ -159,8 +162,8 @@ class _GradeSubmissionPageState extends ConsumerState<GradeSubmissionPage> {
                               fontWeight: FontWeight.w800,
                               fontSize: 18,
                               color: total == data.totalScore
-                                  ? const Color(0xFF18A874)
-                                  : const Color(0xFFE49828),
+                                  ? BorhanColors.of(context).success
+                                  : BorhanColors.of(context).gold,
                             ),
                           ),
                         ],
@@ -193,7 +196,7 @@ class _SubmissionHeader extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -215,7 +218,7 @@ class _SubmissionHeader extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         submission.quizTitle,
-                        style: TextStyle(color: Colors.grey.shade700),
+                        style: TextStyle(color: BorhanColors.of(context).muted),
                       ),
                     ],
                   ),
@@ -248,7 +251,7 @@ class _SubmissionHeader extends StatelessWidget {
                 Expanded(
                   child: Text(
                     'سُلّم في ${formatDateTimeAr(submission.submittedAt)}',
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                    style: TextStyle(fontSize: 11, color: BorhanColors.of(context).faint),
                   ),
                 ),
               ],
@@ -262,8 +265,8 @@ class _SubmissionHeader extends StatelessWidget {
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
                 color: submission.isGraded
-                    ? const Color(0xFF18A874)
-                    : const Color(0xFFE49828),
+                    ? BorhanColors.of(context).success
+                    : BorhanColors.of(context).gold,
               ),
             ),
           ],
@@ -296,7 +299,7 @@ class _QuestionCard extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -310,7 +313,7 @@ class _QuestionCard extends StatelessWidget {
                 ),
                 Text(
                   pointsLabel(question.points),
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  style: TextStyle(fontSize: 12, color: BorhanColors.of(context).faint),
                 ),
               ],
             ),
@@ -321,7 +324,10 @@ class _QuestionCard extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFFF4F3FF),
+                // The answer sits on the theme's tint and uses the theme's ink:
+                // the light-mode constant turned the box pale blue with
+                // near-white text in dark mode.
+                color: BorhanColors.of(context).blueSoft,
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Column(
@@ -329,14 +335,14 @@ class _QuestionCard extends StatelessWidget {
                 children: [
                   Text(
                     'إجابة الطالب',
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+                    style: TextStyle(fontSize: 11, color: BorhanColors.of(context).muted),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     answer.isEmpty ? 'لم يجب' : answer,
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
-                      color: answer.isEmpty ? Colors.grey.shade600 : null,
+                      color: answer.isEmpty ? BorhanColors.of(context).faint : null,
                     ),
                   ),
                 ],
@@ -346,9 +352,9 @@ class _QuestionCard extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 'الإجابة النموذجية: ${question.correctAnswer}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
-                  color: Color(0xFF18A874),
+                  color: BorhanColors.of(context).success,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -365,8 +371,8 @@ class _QuestionCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12,
                 color: automatic
-                    ? const Color(0xFF18A874)
-                    : const Color(0xFFE49828),
+                    ? BorhanColors.of(context).success
+                    : BorhanColors.of(context).gold,
               ),
             ),
             const Divider(height: 20),

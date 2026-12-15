@@ -6,14 +6,20 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../domain/app_update.dart';
 
-/// Where the newest `version.json` lives: an asset of the latest GitHub
-/// release, so publishing a release is all it takes to announce a build.
-const latestVersionUrl =
+/// Where the newest `version.json` lives, primary first.
+///
+/// The release asset is primary because every push to main publishes a release,
+/// and the version.json inside it was generated for that exact APK: its
+/// versionCode, sha256 and size belong to the file next to it. Nothing has to be
+/// committed back to main, so there is no step to forget and no rebuild loop.
+const releaseVersionUrl =
     'https://github.com/EngGEpoo-glitch/madarek-app/releases/latest/download/version.json';
 
-/// The one link the "update" button opens.
-const latestApkUrl =
-    'https://github.com/EngGEpoo-glitch/madarek-app/releases/latest/download/madarek.apk';
+/// The second try, a plain file in the repository on main. It is only a
+/// fallback: the release asset above is the one that always matches a published
+/// APK.
+const repositoryVersionUrl =
+    'https://raw.githubusercontent.com/EngGEpoo-glitch/madarek-app/main/version.json';
 
 abstract class UpdateSource {
   Future<InstalledBuild?> installedBuild();
@@ -35,13 +41,32 @@ class HttpUpdateSource implements UpdateSource {
     }
   }
 
+  /// The newest published build, or null when neither address answered with a
+  /// well-formed manifest. A null here means the check itself failed, and the
+  /// screens say exactly that: "up to date" is only ever said about a manifest
+  /// that actually arrived.
   @override
   Future<LatestBuild?> latestBuild() async {
+    for (final address in [releaseVersionUrl, repositoryVersionUrl]) {
+      final manifest = await _readManifest(address);
+      if (manifest != null) return manifest;
+    }
+    return null;
+  }
+
+  Future<LatestBuild?> _readManifest(String address) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 6);
     try {
+      // Both hosts cache for a few minutes; the stamp keeps a freshly published
+      // manifest from being missed right after a release.
+      final url = Uri.parse(address).replace(
+        queryParameters: {
+          't': '${DateTime.now().millisecondsSinceEpoch}',
+        },
+      );
       final request = await client
-          .getUrl(Uri.parse(latestVersionUrl))
+          .getUrl(url)
           .timeout(const Duration(seconds: 8));
       final response = await request.close().timeout(
         const Duration(seconds: 8),

@@ -222,6 +222,18 @@ async function seed() {
         createdAt: Timestamp.now(),
       });
     }
+    // Watching is now measured against the clock, so a legitimate ten minutes
+    // of watching is written here as a progress document whose last update was
+    // ten minutes ago. Only the server may write a past timestamp.
+    await setDoc(doc(db, 'students', SID1, 'progress', LECTURE), {
+      studentId: SID1,
+      lectureId: LECTURE,
+      watchedPercent: 0.0,
+      lastPositionSeconds: 0,
+      durationSeconds: 600,
+      completed: false,
+      updatedAt: Timestamp.fromDate(new Date(Date.now() - 10 * 60 * 1000)),
+    });
     await setDoc(doc(db, 'students', SID1, 'progress', LECTURE3), {
       studentId: SID1,
       lectureId: LECTURE3,
@@ -293,6 +305,9 @@ const regTx = async (overrides = {}, code = CODE) => {
       grade: 3,
       parentPhone: '0100000002',
       status: 'active',
+      // The phone the code is tied to. The app always sends it; the rules
+      // refuse a registration that would start unbound.
+      deviceId: 'a'.repeat(32),
       activationCode: code,
       createdAt: serverTimestamp(),
       totalScore: 0,
@@ -333,6 +348,46 @@ await check('registration with grade outside the code', regTx({ grade: 9 }), fal
 await check('registration pointing at another teacher', regTx({ teacherId: TEACHER2 }), false);
 await check('registration with an expired code', regTx({}, 'EXPIRED1'), false);
 await check('registration claiming another authUid', regTx({ authUid: STUDENT2_UID }), false);
+
+// The address a lost activation code is traced through. A registration from the
+// previous version has none, and still has to complete.
+const resetCode = () => testEnv.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'codes', CODE), {
+    code: CODE,
+    teacherId: TEACHER,
+    packageId: 'pkg-30',
+    allowedGrades: [3, 4],
+    isUsed: false,
+    expiresAt: future,
+    createdAt: Timestamp.now(),
+  });
+  await deleteDoc(doc(db, 'students', newSid));
+  await deleteDoc(doc(db, 'users', newUid));
+});
+
+await check(
+  'registration with a recovery email',
+  regTx({ recoveryEmail: 'student.parent@example.com' }),
+  true,
+);
+await resetCode();
+await check(
+  'registration with an address that is not an email',
+  regTx({ recoveryEmail: 'student.parent.example.com' }),
+  false,
+);
+await check(
+  'registration with an empty recovery email',
+  regTx({ recoveryEmail: '' }),
+  false,
+);
+await check(
+  'registration from the previous version, with no recovery email',
+  regTx(),
+  true,
+);
+await resetCode();
 
 // self-assigned roles
 await check(
@@ -399,6 +454,53 @@ await check(
   true,
 );
 await check('student reads the quiz document', getDoc(doc(student, 'quizzes', QUIZ)), true);
+
+// The plan: a student document without an end date is paid (the tests above
+// prove it), and one that has ended keeps what it already opened.
+const student2 = fresh(STUDENT2_UID);
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'students', SID2), {
+    studentId: SID2,
+    authUid: STUDENT2_UID,
+    name: 'طالب ٢',
+    teacherId: TEACHER,
+    grade: 3,
+    parentPhone: '0100000001',
+    status: 'active',
+    activationCode: CODE,
+    createdAt: Timestamp.now(),
+    totalScore: 0,
+    subscriptionEndsAt: Timestamp.fromDate(new Date(Date.now() - 24 * 3600 * 1000)),
+  });
+});
+await check(
+  'ended plan: reading a lecture never opened',
+  getDoc(doc(student2, 'lectures', LECTURE)),
+  false,
+);
+await check(
+  'ended plan: reading the questions of a quiz',
+  getDoc(doc(student2, 'quizzes', QUIZ)),
+  false,
+);
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'students', SID2, 'progress', LECTURE), {
+    studentId: SID2,
+    lectureId: LECTURE,
+    watchedPercent: 0.1,
+    lastPositionSeconds: 60,
+    durationSeconds: 600,
+    completed: false,
+    updatedAt: Timestamp.fromDate(new Date(Date.now() - 3600 * 1000)),
+  });
+});
+await check(
+  'ended plan: a lecture already opened stays readable',
+  getDoc(doc(student2, 'lectures', LECTURE)),
+  true,
+);
 await check('student reads the answer key', getDoc(doc(student, 'quizzes', QUIZ, 'answerKey', 'q1')), false);
 await check(
   'student lists the answer key',
@@ -473,16 +575,29 @@ await check(
   false,
 );
 await check(
-  'student hands in an exam without a score (app flow)',
-  addDoc(collection(student, 'submissions'), {
-    quizId: 'exam-1',
-    lectureId: LECTURE,
-    studentId: SID1,
-    teacherId: TEACHER,
-    answers: { q1: 'أ' },
-    totalScore: 5,
-    submittedAt: serverTimestamp(),
-  }),
+  'student hands in an exam and locks it in one batch (app flow)',
+  (async () => {
+    // The app opens the assessment first, which records the start, then hands
+    // in under the id that carries the student and the quiz, and locks the
+    // assessment in the same batch so its questions are final for everyone.
+    await setDoc(doc(student, 'students', SID1, 'examStarts', 'exam-1'), {
+      quizId: 'exam-1',
+      teacherId: TEACHER,
+      startedAt: serverTimestamp(),
+    });
+    const batch = writeBatch(student);
+    batch.set(doc(student, 'submissions', `${SID1}_exam-1`), {
+      quizId: 'exam-1',
+      lectureId: LECTURE,
+      studentId: SID1,
+      teacherId: TEACHER,
+      answers: { q1: 'أ' },
+      totalScore: 5,
+      submittedAt: serverTimestamp(),
+    });
+    batch.update(doc(student, 'quizzes', 'exam-1'), { locked: true });
+    return batch.commit();
+  })(),
   true,
 );
 await check(
@@ -532,20 +647,7 @@ await check(
   false,
 );
 await check(
-  'student writes progress for the first lecture',
-  setDoc(doc(student, 'students', SID1, 'progress', LECTURE), {
-    studentId: SID1,
-    lectureId: LECTURE,
-    watchedPercent: 0.5,
-    lastPositionSeconds: 300,
-    durationSeconds: 600,
-    completed: false,
-    updatedAt: serverTimestamp(),
-  }),
-  true,
-);
-await check(
-  'student raises progress to completed',
+  'student advances progress as far as the ten minutes it watched',
   setDoc(
     doc(student, 'students', SID1, 'progress', LECTURE),
     {
@@ -1000,17 +1102,10 @@ await check(
   }),
   false,
 );
+// A practice quiz pays nothing: it can be retaken, so points from it would
+// raise the standings with no work behind them.
 await check(
-  'student awards XP for its own handed-in quiz',
-  award(student, SID1, 'quiz_sub-1', {
-    source: 'quiz',
-    sourceId: 'sub-1',
-    points: 15,
-  }),
-  true,
-);
-await check(
-  'student awards the same submission twice',
+  'student awards XP for a practice attempt',
   award(student, SID1, 'quiz_sub-1', {
     source: 'quiz',
     sourceId: 'sub-1',
@@ -1019,11 +1114,20 @@ await check(
   false,
 );
 await check(
+  'student awards a practice attempt worth nothing',
+  award(student, SID1, 'quiz_sub-1', {
+    source: 'quiz',
+    sourceId: 'sub-1',
+    points: 0,
+  }),
+  false,
+);
+await check(
   'student awards XP for another student submission',
   award(student, SID1, 'quiz_sub-2', {
     source: 'quiz',
     sourceId: 'sub-2',
-    points: 15,
+    points: 20,
   }),
   false,
 );

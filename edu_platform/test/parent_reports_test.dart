@@ -42,6 +42,7 @@ Widget _page({
   required MockGradingRepository grading,
   required List<Uri> launched,
   String? teacherName,
+  List<ParentReportStudent>? students,
 }) => ProviderScope(
   overrides: [
     authRepositoryProvider.overrideWithValue(MockAuthRepository()),
@@ -58,7 +59,7 @@ Widget _page({
       ),
     gradingRepositoryProvider.overrideWithValue(grading),
     parentReportsRepositoryProvider.overrideWithValue(
-      MockParentReportsRepository(),
+      MockParentReportsRepository(students: students),
     ),
     externalLauncherProvider.overrideWithValue((uri) async {
       launched.add(uri);
@@ -206,6 +207,86 @@ void main() {
     });
   });
 
+  group('practice is training, not a result', () {
+    test('a practice quiz is recognised as practice, an exam is not', () {
+      expect(_result(type: QuizType.quiz).isPractice, isTrue);
+      expect(_result(type: QuizType.exam).isPractice, isFalse);
+      expect(_result(type: QuizType.homework).isPractice, isFalse);
+    });
+
+    test('a practice attempt never reaches the parent or the total', () {
+      final report = ParentReport(
+        studentName: 'سارة أحمد',
+        grade: 3,
+        results: [
+          _result(title: 'امتحان الوحدة الأولى', score: 6, totalScore: 10),
+          _result(
+            title: 'كويز تدريبي',
+            type: QuizType.quiz,
+            score: 3,
+            totalScore: 3,
+          ),
+        ],
+      );
+
+      expect(report.text, contains('امتحان الوحدة الأولى'));
+      expect(report.text, isNot(contains('كويز تدريبي')));
+      // 6 of 10, not 9 of 13.
+      expect(report.text, contains('المجموع في الاختبارات المصححة: 6 من 10'));
+      // And it is not counted as work still waiting to be graded either.
+      expect(report.text, isNot(contains('قيد التصحيح')));
+    });
+  });
+
+  group('a long class', () {
+    testWidgets('opens with one page and loads the rest on request', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      // Sixty students, more than one page of fifty.
+      final students = [
+        for (var index = 1; index <= 60; index++)
+          ParentReportStudent(
+            id: 'student-${index.toString().padLeft(3, '0')}',
+            name: 'طالب رقم $index',
+            grade: 3,
+            parentPhone: '01001234567',
+          ),
+      ];
+      final launched = <Uri>[];
+      await tester.pumpWidget(
+        _page(
+          grading: MockGradingRepository(),
+          launched: launched,
+          students: students,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // The first page is on screen and the rest is not read yet.
+      expect(find.text('طالب رقم 1'), findsOneWidget);
+      expect(find.text('طالب رقم 60'), findsNothing);
+
+      final list = find.byType(Scrollable).first;
+      final more = find.byKey(const Key('load-more-students'));
+      await tester.scrollUntilVisible(more, 400, scrollable: list);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+
+      // The second page arrived, and there is nothing left to ask for.
+      await tester.scrollUntilVisible(
+        find.text('طالب رقم 60'),
+        400,
+        scrollable: list,
+      );
+      expect(find.text('طالب رقم 60'), findsOneWidget);
+      expect(find.byKey(const Key('load-more-students')), findsNothing);
+    });
+  });
+
   group('the reports page', () {
     testWidgets('sends a student report and explains unusable numbers', (
       WidgetTester tester,
@@ -286,6 +367,40 @@ void main() {
       expect(launched, hasLength(1));
       final text = launched.single.queryParameters['text']!;
       expect(text, endsWith('شكرًا لتعاونكم.\nد. محمد أحمد'));
+    });
+
+    testWidgets('a practice attempt is left out of the report it sends', (
+      WidgetTester tester,
+    ) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      final launched = <Uri>[];
+      await tester.pumpWidget(
+        _page(
+          grading: MockGradingRepository(
+            submissions: [
+              _result(title: 'امتحان الوحدة الأولى', score: 6, totalScore: 10),
+              _result(
+                title: 'كويز تدريبي',
+                type: QuizType.quiz,
+                score: 3,
+                totalScore: 3,
+              ),
+            ],
+          ),
+          launched: launched,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('whatsapp-student-001')));
+      await tester.pumpAndSettle();
+
+      final text = launched.single.queryParameters['text']!;
+      expect(text, contains('امتحان الوحدة الأولى'));
+      expect(text, isNot(contains('كويز تدريبي')));
     });
 
     testWidgets('a student without a number never opens a link', (

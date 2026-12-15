@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/borhan_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -32,7 +34,8 @@ class GradingQueuePage extends ConsumerWidget {
               : 'تعذر تحميل التسليمات.',
           onRetry: () => ref.invalidate(gradingQueueProvider),
         ),
-        data: (items) {
+        data: (state) {
+          final items = state.submissions;
           if (items.isEmpty) return const _EmptyGradingQueue();
           final pending = items.where((item) => !item.isGraded).toList();
           final graded = items.where((item) => item.isGraded).toList();
@@ -46,13 +49,24 @@ class GradingQueuePage extends ConsumerWidget {
                   fontWeight: FontWeight.w800,
                 ),
               ),
+              // The numbers count what is loaded. While older hand-ins are
+              // still unread the screen says so instead of implying the queue
+              // is empty.
+              if (state.hasMore)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    'فيه تسليمات أقدم لسه ما اتحمّلتش.',
+                    style: TextStyle(color: BorhanColors.of(context).muted),
+                  ),
+                ),
               const SizedBox(height: 8),
               if (pending.isEmpty)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(
                     'لا توجد تسليمات بانتظار التصحيح.',
-                    style: TextStyle(color: Colors.grey.shade600),
+                    style: TextStyle(color: BorhanColors.of(context).muted),
                   ),
                 ),
               for (final submission in pending)
@@ -70,6 +84,29 @@ class GradingQueuePage extends ConsumerWidget {
                 for (final submission in graded)
                   _SubmissionTile(submission: submission),
               ],
+              if (state.hasMore) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const Key('load-more-submissions'),
+                  onPressed: state.loadingMore
+                      ? null
+                      : () => ref
+                            .read(gradingQueueProvider.notifier)
+                            .loadMore(),
+                  icon: state.loadingMore
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.expand_more_rounded),
+                  label: Text(
+                    state.loadingMore
+                        ? 'جارٍ تحميل بقية التسليمات...'
+                        : 'عرض المزيد من التسليمات',
+                  ),
+                ),
+              ],
             ],
           );
         },
@@ -86,14 +123,15 @@ class _SubmissionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pending = !submission.isGraded;
-    final tint = pending ? const Color(0xFFE49828) : const Color(0xFF18A874);
+    final tokens = BorhanColors.of(context);
+    final tint = pending ? tokens.gold : tokens.success;
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
         onTap: () => context.push('/teacher/grading/${submission.id}'),
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(16),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -123,7 +161,7 @@ class _SubmissionTile extends StatelessWidget {
                       submission.quizTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: Colors.grey.shade700),
+                      style: TextStyle(color: BorhanColors.of(context).muted),
                     ),
                     const SizedBox(height: 6),
                     _TypeChip(type: submission.type),
@@ -132,7 +170,7 @@ class _SubmissionTile extends StatelessWidget {
                       formatDateTimeAr(submission.submittedAt),
                       style: TextStyle(
                         fontSize: 11,
-                        color: Colors.grey.shade600,
+                        color: BorhanColors.of(context).faint,
                       ),
                     ),
                   ],
@@ -156,7 +194,7 @@ class _SubmissionTile extends StatelessWidget {
                       'من ${submission.totalScore}',
                       style: TextStyle(
                         fontSize: 11,
-                        color: Colors.grey.shade600,
+                        color: BorhanColors.of(context).faint,
                       ),
                     ),
                 ],
@@ -220,7 +258,7 @@ class _EmptyGradingQueue extends StatelessWidget {
           Text(
             'ستظهر هنا إجابات طلابك على الامتحانات والواجبات بمجرد تسليمها.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey.shade600),
+            style: TextStyle(color: BorhanColors.of(context).muted),
           ),
         ],
       ),

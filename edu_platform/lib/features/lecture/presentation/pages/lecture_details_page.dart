@@ -1,4 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/borhan_theme.dart';
+
 import '../../../../core/widgets/app_message.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -75,7 +78,10 @@ class _LectureDetails extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
               child: Row(
                 children: [
-                  const Icon(Icons.menu_book_rounded, color: Color(0xFF5B4FE9)),
+                  Icon(
+                  Icons.menu_book_rounded,
+                  color: BorhanColors.of(context).blue,
+                ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -90,7 +96,7 @@ class _LectureDetails extends StatelessWidget {
                         ),
                         Text(
                           'الصف ${lecture.grade}',
-                          style: TextStyle(color: Colors.grey.shade600),
+                          style: TextStyle(color: BorhanColors.of(context).muted),
                         ),
                       ],
                     ),
@@ -149,7 +155,7 @@ class _VideoTabState extends ConsumerState<_VideoTab> {
   Widget build(BuildContext context) {
     final videoUrl = widget.lecture.videoUrl?.trim() ?? '';
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(20),
       children: [
         if (widget.isTeacher) ...[
           TextField(
@@ -186,13 +192,13 @@ class _VideoTabState extends ConsumerState<_VideoTab> {
         else
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(18),
+              padding: const EdgeInsets.all(20),
               child: Column(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.play_circle_outline_rounded,
                     size: 52,
-                    color: Color(0xFF5B4FE9),
+                    color: BorhanColors.of(context).blue,
                   ),
                   const SizedBox(height: 10),
                   Text(
@@ -218,9 +224,12 @@ class _VideoTabState extends ConsumerState<_VideoTab> {
           ),
         const SizedBox(height: 12),
         FilledButton.icon(
-          onPressed: () => context.push('/lectures/${widget.lecture.id}/tutor'),
+          // Kept in place and disabled: the assistant needs a paid service that
+          // is not part of this version, so the button says so instead of
+          // opening a screen that cannot answer.
+          onPressed: null,
           icon: const Icon(Icons.psychology_outlined),
-          label: const Text('اسأل المدرس الذكي'),
+          label: const Text('اسأل المدرس الذكي · غير متاح'),
         ),
         const SizedBox(height: 8),
         OutlinedButton.icon(
@@ -386,9 +395,9 @@ class _LectureFileTile extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
-        leading: const Icon(
+        leading: Icon(
           Icons.picture_as_pdf_rounded,
-          color: Color(0xFFE24B4B),
+          color: BorhanColors.of(context).danger,
         ),
         title: Text(file.name),
         subtitle: Text('${sizeInMb.toStringAsFixed(1)} MB'),
@@ -489,9 +498,12 @@ class _QuizTile extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
-        leading: const CircleAvatar(
-          backgroundColor: Color(0xFFFFF3DF),
-          child: Icon(Icons.quiz_rounded, color: Color(0xFFE49828)),
+        leading: CircleAvatar(
+          backgroundColor: BorhanColors.of(context).inset,
+          child: Icon(
+            Icons.quiz_rounded,
+            color: BorhanColors.of(context).gold,
+          ),
         ),
         title: Text(
           quiz.title,
@@ -532,7 +544,7 @@ class _LectureEmptyState extends StatelessWidget {
           Text(
             subtitle,
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey.shade600),
+            style: TextStyle(color: BorhanColors.of(context).muted),
           ),
         ],
       ),

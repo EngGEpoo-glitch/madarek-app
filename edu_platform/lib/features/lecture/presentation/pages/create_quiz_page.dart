@@ -39,7 +39,7 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
     appBar: AppBar(title: const Text('إنشاء اختبار')),
     body: SafeArea(
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         children: [
           TextField(
             controller: _title,

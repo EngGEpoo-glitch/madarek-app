@@ -6,7 +6,8 @@ import 'package:madarek/core/error/failures.dart';
 import 'package:madarek/core/providers/repository_providers.dart';
 import 'package:madarek/core/theme/app_theme.dart';
 import 'package:madarek/features/auth/data/repositories/mock_auth_repository.dart';
-import 'package:madarek/features/chat/presentation/pages/chat_bot_page.dart';
+import 'package:madarek/features/legal/presentation/pages/privacy_policy_page.dart';
+import 'package:madarek/features/support/presentation/pages/support_contact_page.dart';
 import 'package:madarek/features/support/data/repositories/mock_support_repository.dart';
 import 'package:madarek/features/support/domain/models/support_report.dart';
 import 'package:madarek/features/support/presentation/pages/my_reports_page.dart';
@@ -49,7 +50,7 @@ Widget _queue(MockSupportRepository repository) => ProviderScope(
   ),
 );
 
-Widget _supportChat(MockSupportRepository repository) => ProviderScope(
+Widget _supportPage(MockSupportRepository repository) => ProviderScope(
   overrides: [
     authRepositoryProvider.overrideWithValue(MockAuthRepository()),
     supportRepositoryProvider.overrideWithValue(repository),
@@ -60,11 +61,7 @@ Widget _supportChat(MockSupportRepository repository) => ProviderScope(
       textDirection: TextDirection.rtl,
       child: child ?? const SizedBox.shrink(),
     ),
-    home: const ChatBotPage(
-      chatTitle: 'الدعم الفني',
-      systemPrompt: 'أنت مساعد دعم فني.',
-      enableEscalation: true,
-    ),
+    home: const SupportContactPage(),
   ),
 );
 
@@ -223,7 +220,7 @@ void main() {
     expect(find.text('لا توجد بلاغات'), findsOneWidget);
   });
 
-  testWidgets('the support chat files the conversation for the team', (
+  testWidgets('the support screen files a report for the team', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(1080, 2400);
@@ -231,17 +228,14 @@ void main() {
     addTearDown(tester.view.reset);
 
     final repository = MockSupportRepository(studentName: 'سارة أحمد');
-    await tester.pumpWidget(_supportChat(repository));
+    await tester.pumpWidget(_supportPage(repository));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('إبلاغ الفريق'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('سيصل البلاغ لفريق مدارك مع آخر رسائل هذه المحادثة.'), findsOneWidget);
-
-    await tester.enterText(find.byType(TextField).last, 'الامتحان لا يفتح عندي');
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('إرسال البلاغ'));
+    await tester.enterText(
+      find.byKey(const Key('support-summary')),
+      'الامتحان لا يفتح عندي',
+    );
+    await tester.tap(find.byKey(const Key('file-support-report')));
     await tester.pumpAndSettle();
 
     expect(repository.filed, 1);
@@ -249,8 +243,10 @@ void main() {
     expect(filed.summary, 'الامتحان لا يفتح عندي');
     expect(filed.status, SupportStatus.newReport);
     expect(filed.studentName, 'سارة أحمد');
-    expect(filed.transcript, isNotEmpty);
-    expect(find.text('تم إرسال البلاغ للفريق. سنتابع المشكلة من جهتنا.'), findsOneWidget);
+    expect(
+      find.text('تم إرسال البلاغ للفريق. سنتابع المشكلة من جهتنا.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a report that fails to send says so and files nothing', (
@@ -263,44 +259,35 @@ void main() {
     final repository = MockSupportRepository(
       failWith: const AppFailure('تعذر إرسال البلاغ للفريق.'),
     );
-    await tester.pumpWidget(_supportChat(repository));
+    await tester.pumpWidget(_supportPage(repository));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('إبلاغ الفريق'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).last, 'مشكلة');
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('إرسال البلاغ'));
+    await tester.enterText(find.byKey(const Key('support-summary')), 'مشكلة');
+    await tester.tap(find.byKey(const Key('file-support-report')));
     await tester.pumpAndSettle();
 
     expect(repository.filed, 0);
     expect(find.text('تعذر إرسال البلاغ للفريق.'), findsOneWidget);
   });
 
-  testWidgets('the tutor chat has no escalation action', (
+  testWidgets('the screen answers, reports, and gives a real address', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          authRepositoryProvider.overrideWithValue(MockAuthRepository()),
-          supportRepositoryProvider.overrideWithValue(MockSupportRepository()),
-        ],
-        child: MaterialApp(
-          theme: AppTheme.light,
-          home: const ChatBotPage(
-            chatTitle: 'اسأل المدرس الذكي',
-            systemPrompt: 'أنت مدرس خبير.',
-          ),
-        ),
-      ),
-    );
+    await tester.pumpWidget(_supportPage(MockSupportRepository()));
     await tester.pumpAndSettle();
 
+    // The answers are written, the report has a form, and the address is on
+    // screen. Nothing here asks a model anything.
+    expect(find.text('أسئلة متكررة'), findsOneWidget);
+    expect(find.text('مش قادر أدخل بحسابي'), findsOneWidget);
+    expect(find.text(privacyContactEmail), findsOneWidget);
+    expect(find.byKey(const Key('support-email')), findsOneWidget);
+    // The only field on the page describes a problem; there is no chat box.
+    expect(find.byType(TextField), findsOneWidget);
     expect(find.text('إبلاغ الفريق'), findsNothing);
   });
 

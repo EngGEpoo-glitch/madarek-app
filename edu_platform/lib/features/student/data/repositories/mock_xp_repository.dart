@@ -49,14 +49,18 @@ class MockXpRepository implements XpRepository {
     required String quizId,
     required QuizType quizType,
     required String submissionId,
-  }) async => _add(
-    XpAward(
-      id: XpAward.quizAwardId(submissionId),
-      source: XpSource.quiz,
-      sourceId: submissionId,
-      points: XpValues.forQuizType(quizType),
-    ),
-  );
+  }) async {
+    // Practice earns nothing, exactly as the real repository does.
+    if (quizType == QuizType.quiz) return null;
+    return _add(
+      XpAward(
+        id: XpAward.quizAwardId(submissionId),
+        source: XpSource.quiz,
+        sourceId: submissionId,
+        points: XpValues.forQuizType(quizType),
+      ),
+    );
+  }
 
   XpAward? _add(XpAward award) {
     if (_awards.containsKey(award.id)) return null;

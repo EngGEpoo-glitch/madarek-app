@@ -1,10 +1,14 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/widgets/app_button.dart';
+import '../../domain/registration_validation.dart';
 import '../providers/student_providers.dart';
 
 class StudentRegistrationPage extends ConsumerStatefulWidget {
@@ -20,6 +24,7 @@ class _StudentRegistrationPageState
   final _codeController = TextEditingController();
   final _nameController = TextEditingController();
   final _parentPhoneController = TextEditingController();
+  final _recoveryEmailController = TextEditingController();
   List<int> _allowedGrades = [];
   int? _selectedGrade;
   bool _isCheckingCode = false;
@@ -30,6 +35,7 @@ class _StudentRegistrationPageState
     _codeController.dispose();
     _nameController.dispose();
     _parentPhoneController.dispose();
+    _recoveryEmailController.dispose();
     super.dispose();
   }
 
@@ -52,11 +58,11 @@ class _StudentRegistrationPageState
                       const Icon(
                         Icons.school_rounded,
                         size: 46,
-                        color: Color(0xFF5B4FE9),
+                        color: AppTheme.primary,
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'ابدأ رحلتك في مدارك',
+                        'ابدأ رحلتك في برهان',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.titleLarge
                             ?.copyWith(fontWeight: FontWeight.w900),
@@ -65,7 +71,7 @@ class _StudentRegistrationPageState
                       Text(
                         'استخدم كود التفعيل الذي أعطاه لك مدرسك.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.grey.shade700),
+                        style: TextStyle(color: BorhanColors.of(context).muted),
                       ),
                       const SizedBox(height: 22),
                       TextField(
@@ -110,6 +116,18 @@ class _StudentRegistrationPageState
                           decoration: const InputDecoration(
                             labelText: 'رقم هاتف ولي الأمر',
                             prefixIcon: Icon(Icons.phone_outlined),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _recoveryEmailController,
+                          keyboardType: TextInputType.emailAddress,
+                          textDirection: TextDirection.ltr,
+                          decoration: const InputDecoration(
+                            labelText: 'إيميل للاستعادة (لك أو لولي الأمر)',
+                            helperText:
+                                'لو كود التفعيل ضاع، المدرس أو الأدمن يلاقي حسابك بالإيميل ده.',
+                            prefixIcon: Icon(Icons.alternate_email_rounded),
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -190,27 +208,44 @@ class _StudentRegistrationPageState
   Future<void> _register() async {
     final name = _nameController.text.trim();
     final parentPhone = _parentPhoneController.text.trim();
+    final recoveryEmail = _recoveryEmailController.text.trim();
     final grade = _selectedGrade;
-    if (name.isEmpty || parentPhone.isEmpty || grade == null) {
-      _showMessage('أدخل اسم الطالب ورقم ولي الأمر واختر الصف.');
+    // The same checks the server makes, so the message names the field that is
+    // wrong instead of the code.
+    final inputError = registrationInputError(
+      code: _codeController.text,
+      name: name,
+      parentPhone: parentPhone,
+      recoveryEmail: recoveryEmail,
+      grade: grade,
+      allowedGrades: _allowedGrades,
+    );
+    if (inputError != null) {
+      _showMessage(inputError);
       return;
     }
 
     setState(() => _isRegistering = true);
     try {
-      final studentId = await ref
+      await ref
           .read(studentRepositoryProvider)
           .register(
             code: _codeController.text,
             name: name,
             parentPhone: parentPhone,
-            grade: grade,
+            recoveryEmail: recoveryEmail,
+            // The check above already refused a null grade.
+            grade: grade!,
           );
       if (!mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          SnackBar(content: Text('تم إنشاء حسابك. رقم الطالب: $studentId')),
+          SnackBar(
+            content: Text(
+              'تم إنشاء حسابك. احفظ كودك: هو اللي هتدخل بيه تاني من الموبايل ده.',
+            ),
+          ),
         );
       context.go('/student');
     } on AppFailure catch (failure) {

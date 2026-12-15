@@ -83,7 +83,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('update-banner')), findsOneWidget);
-    expect(find.textContaining('يوجد إصدار أحدث من مدارك (1.1.0)'), findsOneWidget);
+    expect(find.textContaining('يوجد إصدار أحدث من برهان (1.1.0)'), findsOneWidget);
     expect(find.text('تحديث'), findsOneWidget);
     expect(find.text('الإصدار 1.0.0 (4)'), findsOneWidget);
   });

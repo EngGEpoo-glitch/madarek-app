@@ -2,10 +2,28 @@ import '../models/admin_stats.dart';
 import '../models/subscription_package.dart';
 import '../models/teacher_profile.dart';
 
+/// One page of teachers for the admin's list.
+class TeacherPage {
+  const TeacherPage({
+    required this.teachers,
+    required this.hasMore,
+    this.cursor,
+  });
+
+  final List<TeacherProfile> teachers;
+  final bool hasMore;
+  final String? cursor;
+}
+
 abstract interface class AdminRepository {
+  /// How many teachers one page holds unless a caller asks for another size.
+  static const pageSize = 50;
+
   Future<AdminStats> getStats();
 
-  Future<List<TeacherProfile>> getTeachers();
+  /// One page of teachers, with the number of students each one has. Pass the
+  /// [cursor] of the previous page to read the next one.
+  Future<TeacherPage> getTeachers({int pageSize, String? cursor});
 
   Future<TeacherProfile> saveTeacher({
     String? teacherId,

@@ -121,19 +121,20 @@ class HonorRoll {
       });
     return HonorRoll._(
       month: month,
-      entries: List.unmodifiable(ranked.take(maxEntries)),
+      entries: List.unmodifiable(ranked),
       studentsWithXp: ranked.length,
       classSize: classSize,
     );
   }
 
-  /// What the screen shows. The list is never padded with students who earned
-  /// nothing to reach five.
-  static const maxEntries = 5;
+  /// How many ranked students the screen opens with. The rest are one tap
+  /// away: the ranking itself is the month's whole list, so a total on screen
+  /// is never contradicted by the list under it.
+  static const pageSize = 5;
 
   final HonorRollMonth month;
 
-  /// The five (or fewer) ranked students, first place first.
+  /// Every ranked student, first place first.
   final List<HonorRollEntry> entries;
 
   /// Every student of this teacher who earned XP in the month, including the
@@ -146,8 +147,9 @@ class HonorRoll {
 
   bool get isEmpty => entries.isEmpty;
 
-  /// Students with XP who did not make the five shown.
-  int get hiddenWithXp => studentsWithXp - entries.length;
+  /// Students with XP who are below the part of the list on screen.
+  int hiddenWithXp(int shown) =>
+      studentsWithXp - (shown < entries.length ? shown : entries.length);
 }
 
 /// "طالب واحد", "طالبان", "7 طلاب", "12 طالبًا": the Arabic count of students.

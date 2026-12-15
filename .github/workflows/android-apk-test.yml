@@ -1,0 +1,71 @@
+name: Android arm64 test APK
+
+# Throwaway workflow for one test build: a single arm64 APK so the file is
+# small enough to hand over. It never analyzes, never tests, and never
+# publishes a release. android-apk.yml is untouched.
+#
+# workflow_dispatch alone cannot start a workflow that exists only on a
+# non-default branch (GitHub answers 404 / "Workflow not found" until the file
+# is on main), and pushing to main is out of scope here. So it also runs on a
+# push to this one branch, which is what actually starts the build.
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/app-before-rules]
+
+jobs:
+  android-arm64:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: edu_platform
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.2'
+          cache: true
+
+      - name: Install packages
+        run: flutter pub get
+
+      # Same signing key as the normal release build, so this APK installs over
+      # an already installed copy instead of demanding an uninstall first.
+      - name: Use the upload keystore when it is configured
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "No ANDROID_KEYSTORE_BASE64 secret is set; the APK will be debug signed."
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          {
+            echo "storeFile=upload-keystore.jks"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > android/key.properties
+
+      # No model key is passed any more: the app does not call Gemini, and a
+      # dart-define puts its value inside the signed APK where anyone holding
+      # the file can read it.
+      - name: Build arm64 release APK
+        run: flutter build apk --release --target-platform android-arm64 --split-per-abi --build-number=${{ github.run_number }}
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: madarek-apk-arm64
+          if-no-files-found: error
+          path: edu_platform/build/app/outputs/flutter-apk/*.apk

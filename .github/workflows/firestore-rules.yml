@@ -1,0 +1,51 @@
+name: Firestore rules
+
+# The rules are the only thing standing between a modified client and everyone
+# else's data, and nothing has been running their tests automatically: the APK
+# workflow runs `flutter analyze` and `flutter test`, which never touch the
+# emulator suite. This job runs it on every push and pull request, so a rule
+# that reopens a hole fails here instead of shipping.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: edu_platform/test_rules
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # The emulator needs Java 21; the APK build already pins the same version.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install the test tools
+        run: npm install --no-audit --no-fund
+
+      - name: Put the repository's rules under test
+        run: cp ../firestore.rules firestore.rules && cp ../storage.rules storage.rules
+
+      # Every *.test.mjs in the folder runs inside one emulator session, so a
+      # new attack test is picked up by being added and cannot be forgotten in
+      # this list. The loop lives in run-all-tests.sh because `npm test` runs
+      # the same script; running `node file.test.mjs` on its own has no emulator
+      # behind it and fails whatever the rules say, which is how this job was
+      # red every time.
+      - name: Run every rules test on the emulator
+        run: npx firebase emulators:exec --only firestore,storage --project madarek-rules-test "bash run-all-tests.sh"

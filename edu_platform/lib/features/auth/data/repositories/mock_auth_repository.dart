@@ -36,6 +36,26 @@ class MockAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<AppResult<AppUser>> loginWithCode(String code) async {
+    final normalized = code.trim().toUpperCase();
+    if (normalized.isEmpty) {
+      return const AppError(AppFailure('اكتب كودك الأول.'));
+    }
+    try {
+      final user = MockData.users.firstWhere(
+        (user) => user.role == UserRole.student,
+      );
+      _currentUser = user;
+      _authChanges.add(user);
+      return AppSuccess(user);
+    } on StateError {
+      return const AppError(
+        AppFailure('الكود ده مش موجود. راجع الكود، ولو مش متأكد كلم مدرسك.'),
+      );
+    }
+  }
+
+  @override
   Future<void> sendPasswordResetEmail(String email) async {
     if (!email.contains('@')) {
       throw const AppFailure('أدخل البريد الإلكتروني المسجّل لحسابك.');

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/auth_provider.dart';
@@ -7,7 +8,6 @@ import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
 import '../../../../core/widgets/role_dashboard.dart';
 import '../../../../shared/models/app_user.dart';
-import '../../../../shared/models/grading_submission.dart';
 import '../../../../shared/models/parent_report.dart';
 import '../../../grading/presentation/providers/grading_providers.dart';
 import '../providers/parent_reports_providers.dart';
@@ -23,10 +23,7 @@ class ParentReportsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final students = ref.watch(teacherStudentsProvider);
-    final submissions =
-        ref.watch(gradingQueueProvider).asData?.value ??
-        const <GradingSubmission>[];
+    final students = ref.watch(teacherStudentPagesProvider);
 
     return RoleDashboard(
       role: UserRole.teacher,
@@ -36,9 +33,9 @@ class ParentReportsPage extends ConsumerWidget {
           message: error is AppFailure
               ? error.message
               : 'تعذر تحميل الطلاب.',
-          onRetry: () => ref.invalidate(teacherStudentsProvider),
+          onRetry: () => ref.invalidate(teacherStudentPagesProvider),
         ),
-        data: (items) => items.isEmpty
+        data: (state) => state.students.isEmpty
             ? const _EmptyReports()
             : ListView(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
@@ -53,46 +50,46 @@ class ParentReportsPage extends ConsumerWidget {
                   const SizedBox(height: 4),
                   Text(
                     'اضغط واتساب لإرسال تقرير درجات الطالب إلى ولي الأمر.',
-                    style: TextStyle(color: Colors.grey.shade600),
+                    style: TextStyle(color: BorhanColors.of(context).muted),
                   ),
                   const SizedBox(height: 12),
-                  for (final student in items)
-                    _StudentReportCard(
-                      student: student,
-                      results: _resultsFor(submissions, student.id),
+                  for (final student in state.students)
+                    _StudentReportCard(student: student),
+                  if (state.hasMore) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      key: const Key('load-more-students'),
+                      onPressed: state.loadingMore
+                          ? null
+                          : () => ref
+                                .read(teacherStudentPagesProvider.notifier)
+                                .loadMore(),
+                      icon: state.loadingMore
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.expand_more_rounded),
+                      label: Text(
+                        state.loadingMore
+                            ? 'جارٍ تحميل بقية الطلاب...'
+                            : 'عرض المزيد من الطلاب',
+                      ),
                     ),
+                  ],
                 ],
               ),
       ),
     );
   }
 
-  /// The student's assessments, newest first, so the report reads like a
-  /// timeline of what the teacher has graded.
-  List<GradingSubmission> _resultsFor(
-    List<GradingSubmission> submissions,
-    String studentId,
-  ) {
-    final results = submissions
-        .where((submission) => submission.studentId == studentId)
-        .toList();
-    results.sort((left, right) {
-      final leftDate = left.submittedAt;
-      final rightDate = right.submittedAt;
-      if (leftDate == null && rightDate == null) return 0;
-      if (leftDate == null) return 1;
-      if (rightDate == null) return -1;
-      return rightDate.compareTo(leftDate);
-    });
-    return results;
-  }
 }
 
 class _StudentReportCard extends ConsumerStatefulWidget {
-  const _StudentReportCard({required this.student, required this.results});
+  const _StudentReportCard({required this.student});
 
   final ParentReportStudent student;
-  final List<GradingSubmission> results;
 
   @override
   ConsumerState<_StudentReportCard> createState() => _StudentReportCardState();
@@ -104,10 +101,16 @@ class _StudentReportCardState extends ConsumerState<_StudentReportCard> {
   Future<void> _send() async {
     final number = widget.student.whatsappNumber;
     if (number == null || _opening) return;
+    // One student's results, read when the report is sent, instead of the
+    // teacher's whole grading queue.
+    final results = await ref
+        .read(gradingRepositoryProvider)
+        .getStudentSubmissions(widget.student.id);
+    if (!mounted) return;
     final report = ParentReport(
       studentName: widget.student.name,
       grade: widget.student.grade,
-      results: widget.results,
+      results: results,
       // The teacher signs the report themselves, so the parent knows who wrote.
       teacherName: ref.read(authControllerProvider)?.name,
     );
@@ -134,7 +137,7 @@ class _StudentReportCardState extends ConsumerState<_StudentReportCard> {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -158,7 +161,7 @@ class _StudentReportCardState extends ConsumerState<_StudentReportCard> {
                         'الصف ${widget.student.grade}',
                         style: TextStyle(
                           fontSize: 12,
-                          color: Colors.grey.shade600,
+                          color: BorhanColors.of(context).muted,
                         ),
                       ),
                     ],
@@ -238,7 +241,7 @@ class _EmptyReports extends StatelessWidget {
           Text(
             'سيظهر هنا طلابك لإرسال تقارير درجاتهم إلى أولياء الأمور.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey.shade600),
+            style: TextStyle(color: BorhanColors.of(context).muted),
           ),
         ],
       ),

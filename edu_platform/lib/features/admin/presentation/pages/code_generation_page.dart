@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/widgets/app_button.dart';
@@ -27,11 +29,11 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
     final packages = ref.watch(packagesProvider);
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(20),
       children: [
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -42,7 +44,7 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
                 const SizedBox(height: 5),
                 Text(
                   'سيتم إنشاء 50 كودًا فريدًا، طول كل كود 8 أحرف، وربطها بالمدرس والباقة.',
-                  style: TextStyle(color: Colors.grey.shade600),
+                  style: TextStyle(color: BorhanColors.of(context).muted),
                 ),
                 const SizedBox(height: 18),
                 teachers.when(
@@ -96,14 +98,14 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
               ),
               Text(
                 '${_generatedCodes.length} كود',
-                style: const TextStyle(color: Color(0xFF5B4FE9)),
+                style: TextStyle(color: BorhanColors.of(context).blue),
               ),
             ],
           ),
           const SizedBox(height: 10),
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(16),
               child: SelectableText(
                 _generatedCodes.join('\n'),
                 textAlign: TextAlign.center,

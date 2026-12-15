@@ -25,7 +25,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('سياسة الخصوصية'), findsOneWidget);
-    expect(find.text('آخر تحديث: 6 ديسمبر 2026'), findsOneWidget);
+    expect(find.text('آخر تحديث: 13 ديسمبر 2026'), findsOneWidget);
     expect(find.text('عن التطبيق'), findsOneWidget);
     expect(find.textContaining('لا نجمع الموقع الجغرافي'), findsOneWidget);
 
@@ -38,7 +38,7 @@ void main() {
     expect(find.text('حقوقك'), findsOneWidget);
   });
 
-  testWidgets('the contact line is a marked placeholder, not an invented one', (
+  testWidgets('the contact line is the owner real address, not a placeholder', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(1080, 2400);
@@ -48,13 +48,14 @@ void main() {
     await tester.pumpWidget(_page());
     await tester.pumpAndSettle();
 
-    expect(privacyContactEmail, '[البريد الإلكتروني للتواصل]');
+    expect(privacyContactEmail, '852yousef123987@gmail.com');
     await tester.scrollUntilVisible(
       find.text(privacyContactEmail),
       400,
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text(privacyContactEmail), findsOneWidget);
-    expect(find.textContaining('@'), findsNothing);
+    // No bracketed placeholder is left anywhere on the page.
+    expect(find.textContaining('[البريد'), findsNothing);
   });
 }

@@ -11,6 +11,8 @@ import '../../../../core/widgets/loading_view.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 import '../../../../shared/models/xp_award.dart';
 import '../../../celebration/domain/full_marks.dart';
+import '../../../exam/data/answer_draft_store.dart';
+import '../../../exam/data/exam_start_repository.dart';
 import '../../../exam/presentation/widgets/exam_guard.dart';
 import '../../../celebration/presentation/widgets/full_marks_celebration.dart';
 import '../../../student/presentation/providers/xp_providers.dart';
@@ -26,14 +28,31 @@ class TakeQuizPage extends ConsumerStatefulWidget {
 
 class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
   final _answers = <String, String>{};
+
+  /// The id of this attempt. It is generated once, when the screen opens, and
+  /// sent with every hand-in of this attempt: a retry after a lost reply
+  /// rewrites the same document instead of handing the work in twice. A draft
+  /// found on the phone brings its own id back, so an attempt that survived the
+  /// app closing is still one attempt.
+  String _attemptId = DateTime.now().microsecondsSinceEpoch.toString();
   final _shortAnswers = <String, TextEditingController>{};
   Timer? _timer;
   int? _remainingSeconds;
+  bool _timerRunning = false;
+  bool _untimed = false;
   bool _submitting = false;
   bool _submitted = false;
-  String? _timerQuizId;
-  String? _questionOrderQuizId;
+  String? _preparedQuizId;
+  LectureQuiz? _quiz;
   List<QuizQuestion>? _orderedQuestions;
+
+  // A timed assessment is only solvable once its start is recorded on the
+  // server: the rules measure the time limit from that moment, so answers
+  // written without one could not be handed in.
+  bool _starting = false;
+  bool _startFailed = false;
+  bool _alreadySubmitted = false;
+  bool _timeUp = false;
 
   @override
   void dispose() {
@@ -62,7 +81,41 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
             onRetry: () => ref.invalidate(quizByIdProvider(widget.quizId)),
           ),
           data: (item) {
-            _startTimer(item);
+            _prepare(item);
+            if (_alreadySubmitted) {
+              return const _ClosedNotice(
+                icon: Icons.task_alt_rounded,
+                title: 'سلّمت هذا الاختبار بالفعل',
+                body:
+                    'وصلت إجاباتك إلى المدرس، والتسليم مرة واحدة. '
+                    'تظهر درجتك بعد التصحيح.',
+              );
+            }
+            if (_timeUp) {
+              return const _ClosedNotice(
+                icon: Icons.timer_off_outlined,
+                title: 'انتهى وقت الاختبار',
+                body:
+                    'الوقت المتاح لهذا الاختبار انتهى قبل أن تسلّم إجاباتك، '
+                    'فلا يمكن الحل الآن.',
+              );
+            }
+            if (_startFailed) {
+              return _ClosedNotice(
+                icon: Icons.wifi_off_rounded,
+                title: 'تعذر بدء الاختبار',
+                body:
+                    'لم نتمكن من تسجيل وقت بداية الاختبار، ومن غير تسجيله '
+                    'لا يمكن تسليم الإجابات. تحقق من اتصالك وحاول مرة أخرى.',
+                action: FilledButton(
+                  onPressed: _retryStart,
+                  child: const Text('حاول مرة أخرى'),
+                ),
+              );
+            }
+            if (_starting || (!_untimed && _remainingSeconds == null)) {
+              return const LoadingView();
+            }
             final questions = _questionsFor(item);
             if (questions.isEmpty) {
               return const Center(
@@ -76,9 +129,9 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
                   title: Text(item.title),
                   subtitle: Text(item.type.label),
                   trailing: Text(
-                    _formatTime(
-                      _remainingSeconds ?? item.timeLimitMinutes * 60,
-                    ),
+                    _remainingSeconds == null
+                        ? 'بدون وقت'
+                        : _formatTime(_remainingSeconds!),
                     style: TextStyle(
                       color: (_remainingSeconds ?? 60) <= 60
                           ? Theme.of(context).colorScheme.error
@@ -104,7 +157,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
                       child: FilledButton(
                         onPressed: _submitting || _submitted
                             ? null
-                            : () => _submit(item),
+                            : _submit,
                         child: Text(
                           _submitting ? 'جارٍ التسليم...' : 'تسليم الإجابات',
                         ),
@@ -123,7 +176,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
   Widget _questionCard(QuizQuestion question, int index) => Card(
     margin: const EdgeInsets.symmetric(vertical: 8),
     child: Padding(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -137,6 +190,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
               onChanged: (value) {
                 if (!_submitted && value != null) {
                   setState(() => _answers[question.id] = value);
+                  _saveDraft();
                 }
               },
               child: Column(
@@ -158,10 +212,12 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
                 TextEditingController.new,
               ),
               enabled: !_submitted,
-              onChanged: (value) => _answers[question.id] = value,
+              onChanged: (value) {
+                _answers[question.id] = value;
+                _saveDraft();
+              },
               decoration: const InputDecoration(
                 labelText: 'اكتب إجابتك',
-                border: OutlineInputBorder(),
               ),
             ),
         ],
@@ -169,40 +225,166 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
     ),
   );
 
-  void _startTimer(LectureQuiz quiz) {
-    if (_timerQuizId == quiz.id) return;
-    _timerQuizId = quiz.id;
-    _remainingSeconds = quiz.timeLimitMinutes * 60;
+  /// Everything that must happen once per quiz, done on the first build that
+  /// has the quiz: the question order, the recorded start, the clock.
+  void _prepare(LectureQuiz quiz) {
+    if (_preparedQuizId == quiz.id) return;
+    _preparedQuizId = quiz.id;
+    _quiz = quiz;
+    _orderedQuestions = List.of(quiz.questions);
+    if (quiz.randomizeQuestions) _orderedQuestions!.shuffle(math.Random());
+    unawaited(_restoreDraft(quiz));
+
+    if (quiz.type == QuizType.quiz) {
+      // A practice quiz is marked on the device and may be retaken, so it needs
+      // no recorded start and the phone's own clock is enough.
+      _startTimer(quiz.timeLimitMinutes * 60);
+      return;
+    }
+    _starting = true;
+    _recordStart(quiz);
+  }
+
+  /// Brings back what the student had written before the screen was closed.
+  ///
+  /// The answers and the attempt id are read together: the attempt continues, so
+  /// the hand-in that follows is the same submission. A draft that cannot be
+  /// read is treated as no draft at all.
+  Future<void> _restoreDraft(LectureQuiz quiz) async {
+    final owner = ref.read(draftOwnerProvider);
+    if (owner.isEmpty) return;
+    final draft = await ref
+        .read(answerDraftStoreProvider)
+        .read(owner: owner, quizId: quiz.id);
+    if (draft == null || !mounted || _submitted) return;
+    setState(() {
+      _attemptId = draft.attemptId;
+      _answers.addAll(draft.answers);
+      for (final entry in draft.answers.entries) {
+        if (entry.value.isEmpty) continue;
+        _shortAnswers
+            .putIfAbsent(entry.key, TextEditingController.new)
+            .text = entry.value;
+      }
+    });
+  }
+
+  /// Writes the answers down as they are typed. Failing to save is not worth
+  /// interrupting the student for: the screen still holds them.
+  void _saveDraft() {
+    final quiz = _quiz;
+    final owner = ref.read(draftOwnerProvider);
+    if (quiz == null || _submitted || owner.isEmpty) return;
+    final draft = QuizAnswerDraft(
+      quizId: quiz.id,
+      attemptId: _attemptId,
+      answers: Map.of(_answers),
+      savedAt: DateTime.now(),
+    );
+    unawaited(
+      ref
+          .read(answerDraftStoreProvider)
+          .save(owner: owner, draft: draft)
+          .catchError((Object _) {}),
+    );
+  }
+
+  Future<void> _recordStart(LectureQuiz quiz) async {
+    try {
+      final start = await ref
+          .read(examStartRepositoryProvider)
+          .startOrResume(quizId: quiz.id, teacherId: quiz.teacherId);
+      if (!mounted) return;
+      if (start.startedAt == null) {
+        // No recorded start means the hand-in would be refused later, so the
+        // assessment does not open on a clock the server knows nothing about.
+        setState(() {
+          _starting = false;
+          _startFailed = true;
+        });
+        return;
+      }
+      final remaining = start.remainingSeconds(
+        timeLimitMinutes: quiz.timeLimitMinutes,
+        now: DateTime.now(),
+      );
+      setState(() {
+        _starting = false;
+        _startFailed = false;
+        _alreadySubmitted = start.alreadySubmitted;
+        _timeUp = !start.alreadySubmitted && remaining == 0;
+        _untimed = !start.alreadySubmitted && remaining == null;
+      });
+      if (!start.alreadySubmitted && (remaining ?? 0) > 0) {
+        _startTimer(remaining!);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _starting = false;
+        _startFailed = true;
+      });
+    }
+  }
+
+  void _retryStart() {
+    final quiz = _quiz;
+    if (quiz == null) return;
+    setState(() {
+      _startFailed = false;
+      _starting = true;
+    });
+    _recordStart(quiz);
+  }
+
+  /// Starts the countdown at [seconds]. A non-positive limit means the
+  /// assessment has no clock, which must never turn into an instant hand-in.
+  void _startTimer(int seconds) {
+    if (_timerRunning) return;
+    if (seconds <= 0) {
+      _untimed = true;
+      return;
+    }
+    _timerRunning = true;
+    _remainingSeconds = seconds;
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted || _submitted || _submitting) return;
       final remaining = _remainingSeconds ?? 0;
       if (remaining <= 1) {
         timer.cancel();
         _remainingSeconds = 0;
-        _submit(quiz);
+        _submit();
       } else {
         setState(() => _remainingSeconds = remaining - 1);
       }
     });
   }
 
-  List<QuizQuestion> _questionsFor(LectureQuiz quiz) {
-    if (_questionOrderQuizId != quiz.id) {
-      _questionOrderQuizId = quiz.id;
-      _orderedQuestions = List.of(quiz.questions);
-      if (quiz.randomizeQuestions) _orderedQuestions!.shuffle(math.Random());
-    }
-    return _orderedQuestions ?? quiz.questions;
-  }
+  List<QuizQuestion> _questionsFor(LectureQuiz quiz) =>
+      _orderedQuestions ?? quiz.questions;
 
-  Future<void> _submit(LectureQuiz quiz) async {
-    if (_submitting || _submitted) return;
+  Future<void> _submit() async {
+    final quiz = _quiz;
+    if (quiz == null || _submitting || _submitted) return;
     _timer?.cancel();
     setState(() => _submitting = true);
     try {
       final result = await ref
           .read(lectureContentRepositoryProvider)
-          .submitQuiz(quizId: quiz.id, answers: Map.of(_answers));
+          .submitQuiz(
+            quizId: quiz.id,
+            answers: Map.of(_answers),
+            attemptId: _attemptId,
+          );
+      // The server has the hand-in: the answers on the phone are no longer the
+      // only copy of the student's work.
+      final draftOwner = ref.read(draftOwnerProvider);
+      unawaited(
+        ref
+            .read(answerDraftStoreProvider)
+            .clear(owner: draftOwner, quizId: quiz.id)
+            .catchError((Object _) {}),
+      );
       final awardedPoints = await _awardQuizXp(quiz, result.submissionId);
       if (!mounted) return;
       setState(() => _submitted = true);
@@ -241,9 +423,20 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
       );
     } on AppFailure catch (failure) {
       if (mounted) {
+        // The rules refuse a hand-in for several reasons and say none of them.
+        // The clock is the one this screen can answer for, so it names it.
+        final outOfTime = (_remainingSeconds ?? 1) <= 0;
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(failure.message)));
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                outOfTime
+                    ? 'انتهى وقت الاختبار قبل أن يصل تسليمك.'
+                    : failure.message,
+              ),
+            ),
+          );
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -274,5 +467,46 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
     final remainder = seconds % 60;
     return '${minutes.toString().padLeft(2, '0')}:'
         '${remainder.toString().padLeft(2, '0')}';
+  }
+}
+
+/// A screen that says why this assessment cannot be solved, instead of showing
+/// a form whose answers could not be handed in.
+class _ClosedNotice extends StatelessWidget {
+  const _ClosedNotice({
+    required this.icon,
+    required this.title,
+    required this.body,
+    this.action,
+  });
+
+  final IconData icon;
+  final String title;
+  final String body;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 48, color: theme.colorScheme.primary),
+            const SizedBox(height: 14),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+            ),
+            const SizedBox(height: 8),
+            Text(body, textAlign: TextAlign.center),
+            if (action != null) ...[const SizedBox(height: 18), action!],
+          ],
+        ),
+      ),
+    );
   }
 }

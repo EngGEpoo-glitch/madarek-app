@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -17,11 +18,18 @@ import '../providers/honor_roll_providers.dart';
 /// The screen names the month it is showing and says so when fewer than five
 /// students earned anything, instead of filling the list with students who have
 /// no XP and implying they placed.
-class HonorRollPage extends ConsumerWidget {
+class HonorRollPage extends ConsumerStatefulWidget {
   const HonorRollPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HonorRollPage> createState() => _HonorRollPageState();
+}
+
+class _HonorRollPageState extends ConsumerState<HonorRollPage> {
+  int _shown = HonorRoll.pageSize;
+
+  @override
+  Widget build(BuildContext context) {
     final honorRoll = ref.watch(honorRollProvider);
 
     return RoleDashboard(
@@ -54,17 +62,30 @@ class HonorRollPage extends ConsumerWidget {
             const SizedBox(height: 4),
             Text(
               'أعلى الطلاب في نقاط الخبرة خلال هذا الشهر.',
-              style: TextStyle(color: Colors.grey.shade600),
+              style: TextStyle(color: BorhanColors.of(context).muted),
             ),
             const SizedBox(height: 12),
             if (roll.isEmpty)
               _EmptyHonorRoll(roll: roll)
             else ...[
-              for (var index = 0; index < roll.entries.length; index++)
+              for (var index = 0;
+                  index < roll.entries.length && index < _shown;
+                  index++)
                 _RankedStudent(
                   rank: index + 1,
                   entry: roll.entries[index],
                 ),
+              if (roll.entries.length > _shown) ...[
+                const SizedBox(height: 4),
+                OutlinedButton.icon(
+                  key: const Key('load-more-honor-roll'),
+                  onPressed: () => setState(
+                    () => _shown = _shown + HonorRoll.pageSize,
+                  ),
+                  icon: const Icon(Icons.expand_more_rounded),
+                  label: const Text('عرض بقية الترتيب'),
+                ),
+              ],
               const SizedBox(height: 8),
               _Footnote(roll: roll),
             ],
@@ -122,7 +143,7 @@ class _RankedStudent extends StatelessWidget {
       key: Key('honor-rank-${entry.studentId}'),
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         child: Row(
           children: [
             Container(
@@ -159,7 +180,7 @@ class _RankedStudent extends StatelessWidget {
                     xpPointsLabel(entry.points),
                     style: TextStyle(
                       fontSize: 12,
-                      color: Colors.grey.shade600,
+                      color: BorhanColors.of(context).muted,
                     ),
                   ),
                 ],
@@ -168,7 +189,7 @@ class _RankedStudent extends StatelessWidget {
             if (rank == 1)
               const Icon(
                 Icons.emoji_events_rounded,
-                color: Color(0xFFFFB547),
+                color: AppTheme.accent,
                 size: 22,
               ),
           ],
@@ -178,10 +199,10 @@ class _RankedStudent extends StatelessWidget {
   }
 
   static Color _rankColor(int rank) => switch (rank) {
-    1 => const Color(0xFFFFB547),
+    1 => AppTheme.accent,
     2 => const Color(0xFFB9C0CE),
     3 => const Color(0xFFD08A57),
-    _ => const Color(0xFFEDEBFF),
+    _ => AppTheme.primaryTint,
   };
 }
 
@@ -200,13 +221,13 @@ class _Footnote extends StatelessWidget {
         Icon(
           Icons.info_outline_rounded,
           size: 16,
-          color: Colors.grey.shade500,
+          color: BorhanColors.of(context).muted,
         ),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
             honorRollFootnote(roll),
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            style: TextStyle(fontSize: 12, color: BorhanColors.of(context).muted),
           ),
         ),
       ],
@@ -224,10 +245,10 @@ String honorRollFootnote(HonorRoll roll) {
   if (shown == 2) {
     return 'طالبان فقط لديهما نقاط في $month، لذلك تظهر لوحة الشرف بطالبين.';
   }
-  if (shown < HonorRoll.maxEntries) {
+  if (shown <= HonorRoll.pageSize) {
     return '$shown طلاب فقط لديهم نقاط في $month، لذلك تظهر لوحة الشرف بهم.';
   }
-  return 'هذه أعلى خمسة من بين ${studentCountLabel(shown)} لديهم نقاط في $month.';
+  return 'ترتيب ${studentCountLabel(shown)} لديهم نقاط في $month، من الأعلى للأقل.';
 }
 
 class _EmptyHonorRoll extends StatelessWidget {
@@ -264,7 +285,7 @@ class _EmptyHonorRoll extends StatelessWidget {
                   ? 'ستظهر لوحة الشرف بمجرد أن يحصل طلابك على نقاط من المحاضرات والاختبارات.'
                   : 'سيظهر هنا ترتيب طلابك بنقاط الخبرة كل شهر.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey.shade600),
+              style: TextStyle(color: BorhanColors.of(context).muted),
             ),
           ],
         ),
