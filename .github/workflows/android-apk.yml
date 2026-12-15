@@ -44,27 +44,19 @@ jobs:
         run: |
           flutter analyze
           flutter test
+          bash tool/test_prepare_release_signing.sh
+          bash tool/test_verify_release_apk.sh
 
-      - name: Use the upload keystore when it is configured
+      # A release signed with the debug key can never install over the copy
+      # students already have, so a missing secret is a failure, not a note.
+      # tool/test_prepare_release_signing.sh covers the failure path.
+      - name: Write the release keystore, or stop
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "No ANDROID_KEYSTORE_BASE64 secret is set, so the release build"
-            echo "is signed with the debug key. It installs on a phone and it"
-            echo "cannot be uploaded to Play."
-            exit 0
-          fi
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
-          {
-            echo "storeFile=upload-keystore.jks"
-            echo "storePassword=$STORE_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "keyPassword=$KEY_PASSWORD"
-          } > android/key.properties
+        run: bash tool/prepare_release_signing.sh android
 
       # The build number is 2000 plus the run number. The run number alone
       # started again from 1 while his phone already carries 2006, so a build
@@ -77,6 +69,26 @@ jobs:
 
       - name: Build release APK
         run: flutter build apk --release --build-number=$((2000 + ${{ github.run_number }}))
+
+      # Stage the exact file that gets published, so the signature check below
+      # and the release itself are about the same bytes.
+      - name: Stage the release APK
+        run: |
+          mkdir -p release
+          cp build/app/outputs/flutter-apk/app-release.apk release/madarek.apk
+
+      # Nothing may be published unless it is signed with the release
+      # certificate. Three readers try to read it - apksigner, keytool on the
+      # APK as a signed JAR, and keytool on the signature block - and every one
+      # that fails says why. An unset RELEASE_CERT_SHA256 fails this step on
+      # purpose; read the value once with:
+      #   apksigner verify --print-certs app-release.apk
+      # or: keytool -list -v -keystore upload-keystore.jks -alias upload
+      # and copy the SHA-256 fingerprint.
+      - name: Check the release signature
+        env:
+          RELEASE_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}
+        run: bash tool/verify_release_apk.sh release/madarek.apk
 
       - name: Upload the APKs
         uses: actions/upload-artifact@v7
@@ -108,8 +120,9 @@ jobs:
           # the same number in the APK and in version.json.
           BUILD=$((2000 + ${{ github.run_number }}))
           VERSION=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
-          mkdir -p release
-          cp build/app/outputs/flutter-apk/app-release.apk release/madarek.apk
+          # release/madarek.apk was staged and its signature checked above; this
+          # step publishes those exact bytes.
+          test -f release/madarek.apk
           SHA=$(sha256sum release/madarek.apk | cut -d' ' -f1)
           SIZE=$(stat -c%s release/madarek.apk)
           APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/build-$BUILD/madarek.apk"
