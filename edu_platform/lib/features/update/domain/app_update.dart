@@ -70,3 +70,30 @@ class LatestBuild {
 /// is what the release process increments, so it alone decides.
 bool isUpdateAvailable(InstalledBuild installed, LatestBuild? latest) =>
     latest != null && latest.build > installed.build;
+
+/// What the manual check should tell the student.
+enum UpdateCheckOutcome {
+  /// A newer build is published.
+  newer,
+
+  /// The manifest arrived and this phone already runs it.
+  current,
+
+  /// The check itself failed: offline, or neither address answered with a
+  /// well-formed manifest. This is never reported as "up to date".
+  unreachable,
+}
+
+/// The one place that decides what a check came back with, so "you are up to
+/// date" can only ever be said about a manifest that actually arrived.
+UpdateCheckOutcome decideUpdateCheck({
+  required InstalledBuild? installed,
+  required LatestBuild? latest,
+}) {
+  if (installed == null || latest == null) {
+    return UpdateCheckOutcome.unreachable;
+  }
+  return latest.build > installed.build
+      ? UpdateCheckOutcome.newer
+      : UpdateCheckOutcome.current;
+}

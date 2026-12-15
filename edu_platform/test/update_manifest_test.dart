@@ -144,8 +144,52 @@ void main() {
     });
   });
 
-  test('the manifest is one https file in the repository on main', () {
-    expect(latestVersionUrl.startsWith('https://raw.githubusercontent.com/'), isTrue);
-    expect(latestVersionUrl, endsWith('/main/version.json'));
+  test('the manifest is the published release first, the repository second', () {
+    expect(
+      releaseVersionUrl,
+      'https://github.com/EngGEpoo-glitch/madarek-app/releases/latest/download/version.json',
+    );
+    expect(
+      repositoryVersionUrl.startsWith('https://raw.githubusercontent.com/'),
+      isTrue,
+    );
+    expect(repositoryVersionUrl, endsWith('/main/version.json'));
+  });
+
+  group('what the manual check says', () {
+    test('a failed check is never reported as up to date', () {
+      expect(
+        decideUpdateCheck(installed: installed, latest: null),
+        UpdateCheckOutcome.unreachable,
+      );
+      expect(
+        decideUpdateCheck(installed: null, latest: null),
+        UpdateCheckOutcome.unreachable,
+      );
+      expect(
+        decideUpdateCheck(
+          installed: null,
+          latest: const LatestBuild(version: '1.0.0', build: 3000),
+        ),
+        UpdateCheckOutcome.unreachable,
+      );
+    });
+
+    test('a manifest that arrived is compared to the installed build', () {
+      expect(
+        decideUpdateCheck(
+          installed: installed,
+          latest: const LatestBuild(version: '1.0.0', build: 2007),
+        ),
+        UpdateCheckOutcome.newer,
+      );
+      expect(
+        decideUpdateCheck(
+          installed: installed,
+          latest: const LatestBuild(version: '1.0.0', build: 2006),
+        ),
+        UpdateCheckOutcome.current,
+      );
+    });
   });
 }

@@ -128,31 +128,25 @@ Future<void> checkForUpdates(BuildContext context, WidgetRef ref) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   final installed = await ref.read(installedBuildProvider.future);
   if (!context.mounted) return;
-  if (installed == null) {
-    messenger?.showSnackBar(
-      const SnackBar(content: Text('مش قادر أقرأ إصدار التطبيق.')),
-    );
-    return;
-  }
   final latest = await ref.read(updateSourceProvider).latestBuild();
   if (!context.mounted) return;
-  if (latest == null) {
-    messenger?.showSnackBar(
-      const SnackBar(
-        content: Text(
-          'مش قادر أوصل لسيرفر التحديثات. اتأكد من الإنترنت وحاول تاني.',
+  switch (decideUpdateCheck(installed: installed, latest: latest)) {
+    case UpdateCheckOutcome.unreachable:
+      // A failed check says it failed. It never claims the app is current.
+      messenger?.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'مش قادر أتحقق من التحديثات. اتأكد من الإنترنت وحاول تاني.',
+          ),
         ),
-      ),
-    );
-    return;
+      );
+    case UpdateCheckOutcome.current:
+      messenger?.showSnackBar(
+        SnackBar(content: Text('إنت على آخر إصدار (${installed!.label}).')),
+      );
+    case UpdateCheckOutcome.newer:
+      await showUpdatePrompt(context, latest: latest!);
   }
-  if (!isUpdateAvailable(installed, latest)) {
-    messenger?.showSnackBar(
-      SnackBar(content: Text('إنت على آخر إصدار (${installed.label}).')),
-    );
-    return;
-  }
-  await showUpdatePrompt(context, latest: latest);
 }
 
 Future<void> _message(BuildContext context, String title, String body) =>
