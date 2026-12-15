@@ -73,10 +73,10 @@ jobs:
       # every build on main is higher than the last, and higher than 2006, so
       # an install over the app on his phone is accepted.
       - name: Build debug APK
-        run: flutter build apk --debug --build-number=${{ 2000 + github.run_number }}
+        run: flutter build apk --debug --build-number=$((2000 + ${{ github.run_number }}))
 
       - name: Build release APK
-        run: flutter build apk --release --build-number=${{ 2000 + github.run_number }}
+        run: flutter build apk --release --build-number=$((2000 + ${{ github.run_number }}))
 
       - name: Upload the APKs
         uses: actions/upload-artifact@v7
@@ -102,8 +102,11 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD: ${{ 2000 + github.run_number }}
         run: |
+          # GitHub Actions expressions have no arithmetic: 2000 + run_number is
+          # not a valid expression. The sum is done here, in the shell, and is
+          # the same number in the APK and in version.json.
+          BUILD=$((2000 + ${{ github.run_number }}))
           VERSION=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
           mkdir -p release
           cp build/app/outputs/flutter-apk/app-release.apk release/madarek.apk
