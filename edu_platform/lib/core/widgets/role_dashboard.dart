@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/providers/auth_provider.dart';
+import '../../features/update/presentation/update_flow.dart';
 import '../../features/update/presentation/widgets/update_widgets.dart';
 import '../../shared/models/app_user.dart';
 
@@ -36,8 +37,13 @@ class RoleDashboard extends ConsumerWidget {
             icon: const Icon(Icons.account_circle_outlined),
             onSelected: (value) {
               if (value == 'delete') context.push('/account/delete');
+              if (value == 'update') checkForUpdates(context, ref);
             },
             itemBuilder: (context) => [
+              const PopupMenuItem(
+                value: 'update',
+                child: Text('التحقق من التحديثات'),
+              ),
               const PopupMenuItem(
                 value: 'delete',
                 child: Text('حذف حسابي'),

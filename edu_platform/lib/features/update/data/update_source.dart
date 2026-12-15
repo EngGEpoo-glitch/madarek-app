@@ -6,14 +6,15 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../domain/app_update.dart';
 
-/// Where the newest `version.json` lives: an asset of the latest GitHub
-/// release, so publishing a release is all it takes to announce a build.
+/// Where the newest `version.json` lives.
+///
+/// It is a plain file in the repository on the main branch, not an asset of a
+/// release: releases stay drafts until he approves one, so a draft release must
+/// never be what the update check depends on. Bumping this file on main is the
+/// one step that announces a build, and the APK link inside it can point at a
+/// release asset once that release is actually published.
 const latestVersionUrl =
-    'https://github.com/EngGEpoo-glitch/madarek-app/releases/latest/download/version.json';
-
-/// The one link the "update" button opens.
-const latestApkUrl =
-    'https://github.com/EngGEpoo-glitch/madarek-app/releases/latest/download/madarek.apk';
+    'https://raw.githubusercontent.com/EngGEpoo-glitch/madarek-app/main/version.json';
 
 abstract class UpdateSource {
   Future<InstalledBuild?> installedBuild();
@@ -40,8 +41,15 @@ class HttpUpdateSource implements UpdateSource {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 6);
     try {
+      // raw.githubusercontent caches for a few minutes; the stamp keeps a
+      // freshly bumped manifest from being missed right after a release.
+      final url = Uri.parse(latestVersionUrl).replace(
+        queryParameters: {
+          't': '${DateTime.now().millisecondsSinceEpoch}',
+        },
+      );
       final request = await client
-          .getUrl(Uri.parse(latestVersionUrl))
+          .getUrl(url)
           .timeout(const Duration(seconds: 8));
       final response = await request.close().timeout(
         const Duration(seconds: 8),

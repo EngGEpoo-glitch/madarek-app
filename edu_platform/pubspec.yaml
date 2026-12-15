@@ -47,6 +47,9 @@ dependencies:
   url_launcher: ^6.3.3
   package_info_plus: ^10.2.2
   shared_preferences: ^2.5.6
+  # Already in the lock as a transitive dependency; used to check the sha256 of
+  # a downloaded APK before it is handed to the installer.
+  crypto: ^3.0.8
   youtube_player_iframe: ^6.0.4
 
 dev_dependencies:
