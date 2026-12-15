@@ -36,18 +36,62 @@ if [ -z "$real_digest" ]; then
 fi
 other_digest="ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
 
-# A fake apksigner, for the cases about what happens when that tool misbehaves.
-mkdir -p "$work/bin"
+# A file with no signature at all, used by the readers that must fail.
+printf 'this file is not signed at all\n' > "$work/unsigned.jar"
+
+# A fake apksigner, for the cases about what happens when that tool misbehaves,
+# and for the output shapes real build-tools print.
+mkdir -p "$work/bin" "$work/fixtures"
 cat > "$work/bin/apksigner-fails" <<'SIGNER'
 #!/usr/bin/env bash
 echo "ERROR: Failed to load signer from the apk" >&2
 exit 1
 SIGNER
-cat > "$work/bin/apksigner-good" <<SIGNER
+cat > "$work/bin/apksigner-fixture" <<'SIGNER'
 #!/usr/bin/env bash
-echo "Signer #1 certificate SHA-256 digest: $real_digest"
+cat "${APKSIGNER_FIXTURE:?}"
+exit "${APKSIGNER_EXIT:-0}"
 SIGNER
-chmod +x "$work/bin/apksigner-fails" "$work/bin/apksigner-good"
+chmod +x "$work/bin/apksigner-fails" "$work/bin/apksigner-fixture"
+
+# The shape build-tools 36 and older print.
+cat > "$work/fixtures/signer-1.txt" <<FIXTURE
+Signer #1 certificate DN: CN=Madarek, O=Madarek, C=EG
+Signer #1 certificate SHA-256 digest: $real_digest
+Signer #1 certificate SHA-1 digest: 0123456789abcdef0123456789abcdef01234567
+Signer #1 certificate MD5 digest: 0123456789abcdef0123456789abcdef
+FIXTURE
+
+# The shape build-tools 37 prints, which is what the CI runner produced and what
+# the first parser could not read.
+cat > "$work/fixtures/v2-signer.txt" <<FIXTURE
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Number of signers: 1
+V2 Signer: certificate DN: CN=Madarek, O=Madarek, C=EG
+V2 Signer: certificate SHA-256 digest: $real_digest
+V2 Signer: certificate SHA-1 digest: 0123456789abcdef0123456789abcdef01234567
+FIXTURE
+
+cat > "$work/fixtures/v3-signer.txt" <<FIXTURE
+V3 Signer: certificate DN: CN=Madarek, O=Madarek, C=EG
+V3 Signer: certificate SHA-256 digest: $real_digest
+FIXTURE
+
+# Two signers, and the expected certificate is the second one.
+cat > "$work/fixtures/two-signers.txt" <<FIXTURE
+V2 Signer: certificate DN: CN=Somebody else
+V2 Signer: certificate SHA-256 digest: $other_digest
+V2 Signer: certificate DN: CN=Madarek
+V2 Signer: certificate SHA-256 digest: $real_digest
+FIXTURE
+
+# A run that printed no digest at all.
+cat > "$work/fixtures/no-digest.txt" <<FIXTURE
+V2 Signer: certificate DN: CN=Madarek, O=Madarek, C=EG
+V2 Signer: certificate SHA-1 digest: 0123456789abcdef0123456789abcdef01234567
+FIXTURE
 
 failures=0
 last_output=""
@@ -96,16 +140,35 @@ APKSIGNER="$work/bin/apksigner-fails" expect 'a failing apksigner is reported wh
   bash "$verify" "$apk" "$other_digest"
 contains 'the apksigner error is printed, not swallowed' 'Failed to load signer from the apk'
 
-# 5. a good apksigner alone is enough
-APKSIGNER="$work/bin/apksigner-good" expect 'apksigner alone can satisfy the check' 0 \
-  bash "$verify" "$apk" "$real_digest"
+# 5. the output shapes real build-tools print. This is the regression that took
+# a build down: build-tools 37 moved the prefix from "Signer #1" to "V2 Signer".
+APKSIGNER="$work/bin/apksigner-fixture" APKSIGNER_FIXTURE="$work/fixtures/signer-1.txt" \
+  expect 'build-tools 36 and older (Signer #1) are read' 0 bash "$verify" "$apk" "$real_digest"
+
+APKSIGNER="$work/bin/apksigner-fixture" APKSIGNER_FIXTURE="$work/fixtures/v2-signer.txt" \
+  expect 'build-tools 37 (V2 Signer) is read' 0 bash "$verify" "$apk" "$real_digest"
+
+APKSIGNER="$work/bin/apksigner-fixture" APKSIGNER_FIXTURE="$work/fixtures/v3-signer.txt" \
+  expect 'a v3 signature (V3 Signer) is read' 0 bash "$verify" "$apk" "$real_digest"
+
+APKSIGNER="$work/bin/apksigner-fixture" APKSIGNER_FIXTURE="$work/fixtures/two-signers.txt" \
+  expect 'every digest found is compared, so the second signer can match' 0 bash "$verify" "$apk" "$real_digest"
+
+# No reader can answer here: the file carries no signature, and apksigner's
+# output has no digest line either. The refusal has to say both.
+APKSIGNER="$work/bin/apksigner-fixture" APKSIGNER_FIXTURE="$work/fixtures/no-digest.txt" \
+  expect 'a run with no digest line and no other reader is refused' 1 \
+  bash "$verify" "$work/unsigned.jar" "$real_digest"
+contains 'the refusal says apksigner printed no digest line' 'printed no certificate SHA-256 digest line'
+
+APKSIGNER="$work/bin/apksigner-fixture" APKSIGNER_FIXTURE="$work/fixtures/v2-signer.txt" \
+  expect 'the v2 shape is still refused when the certificate is wrong' 1 bash "$verify" "$apk" "$other_digest"
 
 # 6. the loud failures
 APKSIGNER="$work/bin/none" expect 'an unset expected digest is refused' 1 \
   bash "$verify" "$apk" ""
 APKSIGNER="$work/bin/none" expect 'a missing APK is refused' 1 \
   bash "$verify" "$work/nothing.apk" "$real_digest"
-printf 'this file is not signed at all\n' > "$work/unsigned.jar"
 APKSIGNER="$work/bin/apksigner-fails" expect 'an unsigned file is refused' 1 \
   bash "$verify" "$work/unsigned.jar" "$real_digest"
 contains 'the refusal explains that nothing could be read' 'no reader could read a certificate'

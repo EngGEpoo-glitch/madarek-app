@@ -57,11 +57,19 @@ else
   if [ "$status" -ne 0 ]; then
     note_problem "apksigner exited $status: $(printf '%s' "$output" | tr '\n' ' ' | cut -c1-400)"
   else
-    digest="$(printf '%s\n' "$output" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1 | normalise)"
-    if [ -n "$digest" ]; then
-      found="${found}${digest} apksigner"$'\n'
+    # The prefix moved: build-tools up to 36 print "Signer #1 certificate
+    # SHA-256 digest:", and build-tools 37 prints "V2 Signer: certificate
+    # SHA-256 digest:" (and "V3 Signer:" for a v3 signature). The prefix is not
+    # the contract - the digest is - so every line that carries one is read, and
+    # each digest found is compared.
+    digests="$(printf '%s\n' "$output" | sed -n 's/.*certificate SHA-256 digest: *//p')"
+    if [ -n "$digests" ]; then
+      while read -r line; do
+        line="$(printf '%s' "$line" | normalise)"
+        [ -n "$line" ] && found="${found}${line} apksigner"$'\n'
+      done <<< "$digests"
     else
-      note_problem "apksigner ran but printed no 'Signer #1 certificate SHA-256 digest' line: $(printf '%s' "$output" | tr '\n' ' ' | cut -c1-400)"
+      note_problem "apksigner ran but printed no certificate SHA-256 digest line: $(printf '%s' "$output" | tr '\n' ' ' | cut -c1-400)"
     fi
   fi
 fi
