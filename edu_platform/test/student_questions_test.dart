@@ -7,6 +7,7 @@ import 'package:madarek/core/providers/repository_providers.dart';
 import 'package:madarek/core/theme/app_theme.dart';
 import 'package:madarek/features/auth/data/repositories/mock_auth_repository.dart';
 import 'package:madarek/features/reports/presentation/providers/parent_reports_providers.dart';
+import 'package:madarek/core/data/paged_result.dart';
 import 'package:madarek/features/questions/domain/models/student_question.dart';
 import 'package:madarek/features/questions/domain/repositories/questions_repository.dart';
 import 'package:madarek/features/questions/presentation/pages/teacher_questions_page.dart';
@@ -20,6 +21,15 @@ class _FakeQuestions implements QuestionsRepository {
 
   @override
   Future<List<StudentQuestion>> teacherQuestions() async => questions;
+
+  @override
+  Future<PagedResult<StudentQuestion>> teacherQuestionsPage({
+    StudentQuestion? after,
+    int limit = 20,
+  }) async => PagedResult<StudentQuestion>(
+    items: List.unmodifiable(questions),
+    hasMore: false,
+  );
 
   @override
   Future<void> answer(String questionId, String answer) async {
