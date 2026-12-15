@@ -7,6 +7,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:open_filex/open_filex.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/lecture_content_provider.dart';
@@ -15,6 +16,7 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
 import '../../../../core/widgets/role_dashboard.dart';
+import '../../data/repositories/firestore_lecture_content_repository.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/lecture.dart';
 import '../../../../shared/models/lecture_file.dart';
@@ -286,10 +288,25 @@ class _LectureFilesTabState extends ConsumerState<_LectureFilesTab> {
         if (widget.isTeacher)
           Padding(
             padding: const EdgeInsets.all(16),
-            child: AppButton.primary(
-              label: _isUploading ? 'جارٍ رفع الملف...' : 'رفع ملف PDF',
-              icon: Icons.upload_file_rounded,
-              onPressed: _isUploading ? null : _uploadPdf,
+            child: Column(
+              children: [
+                // The pilot takes material as a link the teacher already keeps,
+                // so nothing is uploaded and Storage is not involved. The upload
+                // path is still here behind the switch.
+                AppButton.primary(
+                  label: 'إضافة لينك ملف (درايف)',
+                  icon: Icons.link_rounded,
+                  onPressed: _addFileLink,
+                ),
+                if (FirestoreLectureContentRepository.uploadsEnabled) ...[
+                  const SizedBox(height: 8),
+                  AppButton.secondary(
+                    label: _isUploading ? 'جارٍ رفع الملف...' : 'رفع ملف PDF',
+                    icon: Icons.upload_file_rounded,
+                    onPressed: _isUploading ? null : _uploadPdf,
+                  ),
+                ],
+              ],
             ),
           ),
         Expanded(
@@ -317,6 +334,7 @@ class _LectureFilesTabState extends ConsumerState<_LectureFilesTab> {
                       file: items[index],
                       isDownloading: _downloadingFileId == items[index].id,
                       onDownload: () => _download(items[index]),
+                      onOpenLink: () => _openLink(items[index]),
                     ),
                   ),
           ),
@@ -356,6 +374,77 @@ class _LectureFilesTabState extends ConsumerState<_LectureFilesTab> {
     }
   }
 
+  /// Asks for the file's name and its link, then saves the link only. Nothing
+  /// is uploaded: the teacher's file stays where it already is.
+  Future<void> _addFileLink() async {
+    final nameController = TextEditingController();
+    final urlController = TextEditingController();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('add-file-link'),
+        title: const Text('لينك ملف'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameController,
+              decoration: const InputDecoration(labelText: 'اسم الملف'),
+            ),
+            TextField(
+              controller: urlController,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(
+                labelText: 'لينك الملف',
+                hintText: 'https://drive.google.com/...',
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'الملف بيفضل على درايف، والتطبيق بيفتحه. اتأكد إن المشاركة '
+              '«أي حد معاه اللينك».',
+              style: TextStyle(fontSize: 12),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    if (saved != true) return;
+    try {
+      await ref
+          .read(lectureContentRepositoryProvider)
+          .addFileLink(
+            lectureId: widget.lectureId,
+            name: nameController.text,
+            url: urlController.text,
+          );
+      ref.invalidate(lectureFilesProvider(widget.lectureId));
+      _showMessage('اتحفظ اللينك.');
+    } on AppFailure catch (failure) {
+      _showMessage(failure.message);
+    }
+  }
+
+  Future<void> _openLink(LectureFile file) async {
+    final url = file.url;
+    if (url == null) return;
+    final opened = await launchUrl(
+      Uri.parse(url),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!opened) _showMessage('تعذر فتح اللينك.');
+  }
+
   Future<void> _download(LectureFile file) async {
     setState(() => _downloadingFileId = file.id);
     try {
@@ -383,15 +472,33 @@ class _LectureFileTile extends StatelessWidget {
     required this.file,
     required this.isDownloading,
     required this.onDownload,
+    this.onOpenLink,
   });
 
   final LectureFile file;
   final bool isDownloading;
   final VoidCallback onDownload;
+  final VoidCallback? onOpenLink;
 
   @override
   Widget build(BuildContext context) {
     final sizeInMb = file.size / (1024 * 1024);
+    if (file.isLink) {
+      return Card(
+        margin: const EdgeInsets.only(bottom: 10),
+        child: ListTile(
+          key: Key('file-link-${file.id}'),
+          onTap: onOpenLink,
+          leading: Icon(
+            Icons.link_rounded,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+          title: Text(file.name),
+          subtitle: const Text('لينك — بيفتح بره التطبيق'),
+          trailing: const Icon(Icons.open_in_new_rounded),
+        ),
+      );
+    }
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(

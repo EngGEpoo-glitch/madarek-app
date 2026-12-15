@@ -15,6 +15,14 @@ abstract interface class LectureContentRepository {
 
   Future<List<LectureFile>> getFiles(String lectureId);
 
+  /// Saves a link to material the teacher keeps elsewhere, so nothing is
+  /// uploaded and Storage is not involved.
+  Future<void> addFileLink({
+    required String lectureId,
+    required String name,
+    required String url,
+  });
+
   Future<LectureFile> uploadPdf({
     required String lectureId,
     required String filePath,
