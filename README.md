@@ -91,12 +91,22 @@ cd edu_platform
 firebase deploy --only firestore:rules,firestore:indexes,storage
 ```
 
-وبناء نسخة الأندرويد:
+وبناء نسخة الأندرويد يحتاج مفتاح الإصدار. النسخة الموقّعة بمفتاح debug مرفوضة
+بالقصد: هي تتركّب على موبايل فاضي ومستحيل تتركّب فوق النسخة اللي عند الطلبة.
 
 ```bash
 cd edu_platform
-flutter build apk --release
+# ضع android/key.properties و android/app/upload-keystore.jks أولًا، أو استخدم
+# نفس الطريقة اللي الـCI بيستخدمها:
+KEYSTORE_BASE64=... STORE_PASSWORD=... KEY_ALIAS=... KEY_PASSWORD=... \
+  bash tool/prepare_release_signing.sh android
+# رقم البناء = 2000 + رقم تشغيل الـCI، ومتزيدش عليه نسخة قديمة
+flutter build apk --release --build-number=2027
+bash tool/verify_release_apk.sh build/app/outputs/flutter-apk/app-release.apk
 ```
+
+من غير المفتاح، `flutter build apk --release` بيفشل برسالة واضحة بدل ما يطلع
+نسخة debug موقّعة.
 
 ## ملاحظات
 
