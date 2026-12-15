@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../../core/error/failures.dart';
+import '../../domain/award_batches.dart';
 import '../../domain/models/honor_roll.dart';
 import '../../domain/repositories/honor_roll_repository.dart';
 
@@ -25,6 +26,12 @@ class FirestoreHonorRollRepository implements HonorRollRepository {
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
 
+  /// The most students one honour-roll load will consider.
+  static const studentCap = 500;
+
+  /// How many per-student award queries run at the same time.
+  static const awardBatchSize = 20;
+
   @override
   Future<HonorRoll> getMonthlyHonorRoll({
     required HonorRollMonth month,
@@ -42,9 +49,14 @@ class FirestoreHonorRollRepository implements HonorRollRepository {
         throw const AppFailure('لوحة الشرف متاحة للمدرس فقط.');
       }
 
+      // A class is tens of students; a school-sized teacher is hundreds. The
+      // cap is a backstop so one account cannot ask the client for thousands of
+      // documents in one read, and the id order keeps it stable between loads.
       final snapshot = await _firestore
           .collection('students')
           .where('teacherId', isEqualTo: user.uid)
+          .orderBy(FieldPath.documentId)
+          .limit(studentCap)
           .get();
 
       final students = <({String id, String name})>[];
@@ -59,14 +71,20 @@ class FirestoreHonorRollRepository implements HonorRollRepository {
       }
 
       // One query per student: the awards are a subcollection, and the month
-      // filter is a range on a single field, so no index is needed.
-      final entries = await Future.wait(
-        students.map(
-          (student) => _pointsInMonth(
-            studentId: student.id,
-            name: student.name,
-            month: month,
-          ),
+      // filter is a range on a single field, so no index is needed. They run in
+      // batches of [awardBatchSize] instead of all at once, so a teacher with
+      // hundreds of students does not open hundreds of requests in one burst.
+      //
+      // The real fix is one query instead of N: an `xpAwards` collection-group
+      // query needs a teacherId on each award, which means changing the write
+      // path and backfilling the awards that already exist.
+      final entries = await inBatches(
+        students,
+        awardBatchSize,
+        (student) => _pointsInMonth(
+          studentId: student.id,
+          name: student.name,
+          month: month,
         ),
       );
 
