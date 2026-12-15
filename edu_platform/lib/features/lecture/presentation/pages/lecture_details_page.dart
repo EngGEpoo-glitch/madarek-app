@@ -225,15 +225,6 @@ class _VideoTabState extends ConsumerState<_VideoTab> {
             ),
           ),
         const SizedBox(height: 12),
-        FilledButton.icon(
-          // Kept in place and disabled: the assistant needs a paid service that
-          // is not part of this version, so the button says so instead of
-          // opening a screen that cannot answer.
-          onPressed: null,
-          icon: const Icon(Icons.psychology_outlined),
-          label: const Text('اسأل المدرس الذكي · غير متاح'),
-        ),
-        const SizedBox(height: 8),
         OutlinedButton.icon(
           onPressed: () => context.push('/chat/technical-support'),
           icon: const Icon(Icons.support_agent_outlined),

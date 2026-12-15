@@ -3,9 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/support/presentation/pages/support_contact_page.dart';
-import '../widgets/unavailable_feature_page.dart';
 import '../../features/account/presentation/pages/delete_account_page.dart';
-import '../../features/chat/presentation/pages/lecture_tutor_page.dart';
 import '../../features/admin/presentation/pages/admin_dashboard.dart';
 import '../../features/auth/presentation/pages/forgot_password_page.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
@@ -81,13 +79,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             TakeQuizPage(quizId: state.pathParameters['quizId']!),
       ),
       GoRoute(
-        path: '/chat/ai-tutor',
-        builder: (context, state) => const UnavailableFeaturePage(
-          title: 'اسأل المدرس الذكي',
-          note: 'المساعد الذكي مش متاح حاليًا. اسأل المدرس نفسه أو الدعم الفني.',
-        ),
-      ),
-      GoRoute(
         path: '/chat/technical-support',
         builder: (context, state) => const SupportContactPage(),
       ),
@@ -105,12 +96,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   ),
           );
         },
-      ),
-      GoRoute(
-        path: '/lectures/:lectureId/tutor',
-        builder: (context, state) => LectureTutorPage(
-          lectureId: state.pathParameters['lectureId']!,
-        ),
       ),
       GoRoute(
         path: '/lectures/:lectureId',
