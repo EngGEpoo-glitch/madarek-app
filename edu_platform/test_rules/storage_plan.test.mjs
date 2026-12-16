@@ -158,94 +158,46 @@ await read(
   true,
 );
 
-// Uploading is the teacher's job and nobody else's: a student cannot put a file
-// in a lecture folder, and a teacher cannot put one in somebody else's.
+// Writing to a lecture's folder is closed for everyone, the admin included. The
+// pilot keeps material as a link, so an upload rule that still said yes would
+// leave open the door the app stopped using. Every case below was an allowed
+// upload before that decision, and every one of them is here on purpose: a rule
+// that closed the door for a teacher but left it open for the admin, or for one
+// content type, would still be a door.
 await seed(false);
-await write(
-  'a student uploads a file to a lecture',
-  { uid: STUDENT_UID, lectureId: OPENED_LECTURE, path: 'notes.pdf' },
-  false,
-);
-await write(
-  "a teacher uploads a pdf to their own lecture",
-  { uid: TEACHER, lectureId: OPENED_LECTURE, path: 'notes.pdf' },
-  true,
-);
-await write(
-  "a teacher uploads to another teacher's lecture",
-  { uid: OTHER_TEACHER, lectureId: OPENED_LECTURE, path: 'notes.pdf' },
-  false,
-);
-await write(
-  'a teacher uploads a file type that is not a document or an image',
-  {
-    uid: TEACHER,
-    lectureId: OPENED_LECTURE,
-    path: 'tool.exe',
-    contentType: 'application/x-msdownload',
-  },
-  false,
-);
-
-// The allowed types have to be allowed. A negative case alone passes on a broken
-// matcher: an upload refused by an evaluation error looks exactly like an upload
-// refused by the rule, so a rule that rejects every image reads as green. These
-// are the cases that tell the two apart.
-await write(
-  'a teacher uploads a pdf to their own lecture (allowed type)',
-  { uid: TEACHER, lectureId: OPENED_LECTURE, path: 'handout.pdf' },
-  true,
-);
-await write(
-  'a teacher uploads a png image to their own lecture',
-  {
-    uid: TEACHER,
-    lectureId: OPENED_LECTURE,
-    path: 'slide.png',
-    contentType: 'image/png',
-  },
-  true,
-);
-await write(
-  'a teacher uploads a jpeg image to their own lecture',
-  {
-    uid: TEACHER,
-    lectureId: OPENED_LECTURE,
-    path: 'photo.jpg',
-    contentType: 'image/jpeg',
-  },
-  true,
-);
-await write(
-  'a teacher replaces an image already in their lecture',
-  {
-    uid: TEACHER,
-    lectureId: OPENED_LECTURE,
-    path: 'slide.png',
-    contentType: 'image/png',
-  },
-  true,
-);
-await write(
-  'a teacher uploads a type that only looks like an image',
-  {
-    uid: TEACHER,
-    lectureId: OPENED_LECTURE,
-    path: 'fake.png',
-    contentType: 'image',
-  },
-  false,
-);
-await write(
-  'an admin uploads an image to any lecture',
-  {
-    uid: ADMIN,
-    lectureId: NEW_LECTURE,
-    path: 'cover.png',
-    contentType: 'image/png',
-  },
-  true,
-);
+const closedUploads = [
+  [
+    'a teacher uploads a pdf to their own lecture',
+    { uid: TEACHER, path: 'notes.pdf' },
+  ],
+  [
+    'a teacher uploads a png image to their own lecture',
+    { uid: TEACHER, path: 'slide.png', contentType: 'image/png' },
+  ],
+  [
+    'a teacher uploads a jpeg image to their own lecture',
+    { uid: TEACHER, path: 'photo.jpg', contentType: 'image/jpeg' },
+  ],
+  [
+    'a teacher replaces an image already in their lecture',
+    { uid: TEACHER, path: 'slide.png', contentType: 'image/png' },
+  ],
+  [
+    'a student uploads a file to a lecture',
+    { uid: STUDENT_UID, path: 'notes.pdf' },
+  ],
+  [
+    "a teacher uploads to another teacher's lecture",
+    { uid: OTHER_TEACHER, path: 'notes.pdf' },
+  ],
+  [
+    'an admin uploads an image to any lecture',
+    { uid: ADMIN, path: 'cover.png', contentType: 'image/png' },
+  ],
+];
+for (const [name, who] of closedUploads) {
+  await write(name, { ...who, lectureId: OPENED_LECTURE }, false);
+}
 
 console.log(lines.join('\n'));
 console.log(

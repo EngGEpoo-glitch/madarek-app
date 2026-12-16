@@ -1,6 +1,7 @@
-// A lecture's material can be a file the teacher uploaded, or a link to a file
-// they already keep elsewhere. The link form exists so a pilot needs no Storage
-// at all; it must never become a way to attach something else to the record.
+// A lecture's material is a link to a file the teacher already keeps elsewhere,
+// so a pilot needs no Storage at all. Only the hosts the share buttons produce
+// are accepted, and the record must never become a way to attach something else
+// to the lecture.
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, serverTimestamp, setDoc, Timestamp } from 'firebase/firestore';
@@ -98,7 +99,32 @@ const upload = () => ({
 });
 
 await check('a teacher adds a Drive link to their lecture', TEACHER, link(), true);
-await check('a teacher still adds an uploaded file', TEACHER, upload(), true);
+// The pilot keeps material as a link, so the upload shape is gone from the
+// rules as well as from the app: a modified client must not be able to write a
+// file document the app no longer offers to create.
+await check('an uploaded file document, which the pilot no longer takes', TEACHER, upload(), false);
+
+// The hosts the share buttons actually produce.
+for (const url of [
+  'https://drive.google.com/file/d/abc/view?usp=sharing',
+  'https://docs.google.com/document/d/abc/edit',
+  'https://youtu.be/abc',
+  'https://www.youtube.com/watch?v=abc',
+  'https://m.youtube.com/watch?v=abc',
+  'https://youtube.com/watch?v=abc',
+]) {
+  await check(`a link to ${url.split('/')[2]}`, TEACHER, link(url), true);
+}
+
+// Anything else is not lecture material, and a lookalike host is not a host.
+for (const url of [
+  'https://evil.example/file/d/abc/view',
+  'https://drive.google.com.evil.example/file/d/abc/view',
+  'https://evil.example/redirect?to=https://drive.google.com/x',
+  'https://youtu.be.evil.example/abc',
+]) {
+  await check(`a link to ${url.split('/')[2]}`, TEACHER, link(url), false);
+}
 
 await check(
   'a link that is not https',
@@ -131,7 +157,7 @@ console.log(lines.join('\n'));
 console.log(
   failed
     ? '\nRESULT: FAILED.'
-    : '\nRESULT: PASSED. Material is either an uploaded file or a plain https link.',
+    : '\nRESULT: PASSED. Material is a link to one of the allowed hosts, and nothing else.',
 );
 await testEnv.cleanup();
 process.exit(failed ? 1 : 0);

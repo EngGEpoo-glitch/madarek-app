@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../data/apk_downloader.dart';
 import '../data/update_installer.dart';
+import '../domain/apk_signer.dart';
 import '../domain/app_update.dart';
 import 'providers/update_providers.dart';
 
@@ -105,6 +106,18 @@ Future<void> startUpdate(
   if (!context.mounted || outcome == null) return;
   if (outcome.error != null) {
     await _message(context, 'التحديث مكملش', outcome.error!);
+    return;
+  }
+  // Android answers "app not installed" only after the student has waited
+  // through the install screen, and the reason - a different signing key - is
+  // never in that dialog. The file's own certificate can be read before then,
+  // so the one case that needs a different action is named here instead.
+  final refusal = signerRefusal(
+    buildCertSha256: buildCertSha256,
+    apkCertSha256: await apkSignerSha256(outcome.download!.file),
+  );
+  if (refusal != null) {
+    if (context.mounted) await _message(context, 'محتاج تثبيت من جديد', refusal);
     return;
   }
   try {

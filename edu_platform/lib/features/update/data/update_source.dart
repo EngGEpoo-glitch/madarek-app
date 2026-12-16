@@ -30,6 +30,18 @@ abstract class UpdateSource {
 /// Reads the installed build from the app itself and the newest one over HTTP.
 /// Every failure (offline, timeout, bad file) is a quiet null.
 class HttpUpdateSource implements UpdateSource {
+  const HttpUpdateSource({
+    this.publicKey = trustedManifestPublicKey,
+    this.addresses = const [releaseVersionUrl, repositoryVersionUrl],
+  });
+
+  /// The key every manifest is checked against. A test passes its own; a build
+  /// passes the one pinned at compile time.
+  final String publicKey;
+
+  /// Where to look for the newest manifest, primary first.
+  final List<String> addresses;
+
   @override
   Future<InstalledBuild?> installedBuild() async {
     try {
@@ -48,7 +60,7 @@ class HttpUpdateSource implements UpdateSource {
   /// that actually arrived.
   @override
   Future<LatestBuild?> latestBuild() async {
-    for (final address in [releaseVersionUrl, repositoryVersionUrl]) {
+    for (final address in addresses) {
       final manifest = await _readManifest(address);
       if (manifest != null) return manifest;
     }
@@ -82,17 +94,17 @@ class HttpUpdateSource implements UpdateSource {
           .timeout(const Duration(seconds: 8));
       if (body.length > 8192) return null;
       final decoded = jsonDecode(body);
-      // A manifest that cannot be verified is not a manifest: once a public key
-      // is pinned, an unsigned or badly signed file is dropped exactly like an
-      // unreachable one, so the app never offers a build from an unknown signer.
-      if (manifestSignatureEnforced) {
-        if (decoded is! Map) return null;
-        final refusal = await verifyManifestSignature(
-          decoded.cast<String, Object?>(),
-          publicKey: trustedManifestPublicKey,
-        );
-        if (refusal != null) return null;
-      }
+      // A manifest that cannot be verified is not a manifest, and that includes
+      // a build with no pinned key: it refuses every manifest instead of
+      // trusting one. An update the app cannot check is a way in, so "no key"
+      // must never mean "any key". The build refuses to be published without
+      // the key at all; this is the second lock on the same door.
+      if (decoded is! Map) return null;
+      final refusal = await verifyManifestSignature(
+        decoded.cast<String, Object?>(),
+        publicKey: publicKey,
+      );
+      if (refusal != null) return null;
       return LatestBuild.tryParse(decoded);
     } catch (_) {
       return null;

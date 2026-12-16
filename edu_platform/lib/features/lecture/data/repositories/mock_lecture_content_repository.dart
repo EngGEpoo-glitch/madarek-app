@@ -39,18 +39,6 @@ class MockLectureContentRepository implements LectureContentRepository {
   Future<List<LectureFile>> getFiles(String lectureId) async => const [];
 
   @override
-  Future<LectureFile> uploadPdf({
-    required String lectureId,
-    required String filePath,
-    required String fileName,
-  }) async => LectureFile(
-    id: 'file-001',
-    name: fileName,
-    size: 0,
-    storagePath: filePath,
-  );
-
-  @override
   Future<String> downloadPdf(LectureFile lectureFile) async =>
       lectureFile.storagePath;
 

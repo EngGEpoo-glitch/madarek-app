@@ -1016,10 +1016,11 @@ await check(
       createdAt: serverTimestamp(),
       demoSeedId: 'phase6-demo',
     });
+    // Material is a link now, so the demo lecture carries one: the upload shape
+    // is refused by the rules for everyone, the admin included.
     batch.set(doc(admin, 'lectures', 'demo-lecture', 'files', 'demo-pdf'), {
       name: 'ملزمة.pdf',
-      size: 1024,
-      storagePath: 'lectures/demo-lecture/demo.pdf',
+      url: 'https://drive.google.com/file/d/demo/view',
       createdAt: serverTimestamp(),
     });
     return batch.commit();
