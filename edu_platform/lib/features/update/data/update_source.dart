@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../domain/app_update.dart';
+import '../domain/manifest_signature.dart';
 
 /// Where the newest `version.json` lives, primary first.
 ///
@@ -79,8 +80,20 @@ class HttpUpdateSource implements UpdateSource {
           .transform(utf8.decoder)
           .join()
           .timeout(const Duration(seconds: 8));
-      if (body.length > 4096) return null;
-      return LatestBuild.tryParse(jsonDecode(body));
+      if (body.length > 8192) return null;
+      final decoded = jsonDecode(body);
+      // A manifest that cannot be verified is not a manifest: once a public key
+      // is pinned, an unsigned or badly signed file is dropped exactly like an
+      // unreachable one, so the app never offers a build from an unknown signer.
+      if (manifestSignatureEnforced) {
+        if (decoded is! Map) return null;
+        final refusal = await verifyManifestSignature(
+          decoded.cast<String, Object?>(),
+          publicKey: trustedManifestPublicKey,
+        );
+        if (refusal != null) return null;
+      }
+      return LatestBuild.tryParse(decoded);
     } catch (_) {
       return null;
     } finally {
