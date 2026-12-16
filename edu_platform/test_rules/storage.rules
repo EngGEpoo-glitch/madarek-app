@@ -52,24 +52,19 @@ service firebase.storage {
         && planAllows;
     }
 
+    // Reading stays: a file uploaded before the pilot keeps playing, and a
+    // student who can reach the lecture can still download it.
+    //
+    // Writing is closed. The pilot keeps lecture material as a link, so the app
+    // no longer uploads anything, and a rule that still accepted an upload would
+    // leave the door the app stopped using open to a modified client. A build
+    // that predates this change still shows the upload button and will get a
+    // permission error: that is the intended cost of closing the path.
     match /lectures/{lectureId}/{fileName} {
       allow read: if isAdmin()
         || teacherOwnsLecture(lectureId)
         || studentCanReadLecture(lectureId);
-      allow create, update: if (
-          isAdmin() || teacherOwnsLecture(lectureId)
-        )
-        && request.resource.size > 0
-        && request.resource.size <= 25 * 1024 * 1024
-        && (
-             request.resource.contentType == 'application/pdf'
-             // `matches` is the only string test this language has: startsWith
-             // is not a function in storage rules, and calling it refused every
-             // upload that reached this line with an evaluation error instead of
-             // a rule. The pattern is a full match, so it covers image/png,
-             // image/jpeg and every other image type.
-             || request.resource.contentType.matches('image/.*')
-           );
+      allow create, update: if false;
       allow delete: if isAdmin() || teacherOwnsLecture(lectureId);
     }
 

@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/widgets/app_message.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:open_filex/open_filex.dart';
@@ -16,7 +15,6 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
 import '../../../../core/widgets/role_dashboard.dart';
-import '../../data/repositories/firestore_lecture_content_repository.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/lecture.dart';
 import '../../../../shared/models/lecture_file.dart';
@@ -268,7 +266,6 @@ class _LectureFilesTab extends ConsumerStatefulWidget {
 }
 
 class _LectureFilesTabState extends ConsumerState<_LectureFilesTab> {
-  bool _isUploading = false;
   String? _downloadingFileId;
 
   @override
@@ -281,22 +278,14 @@ class _LectureFilesTabState extends ConsumerState<_LectureFilesTab> {
             padding: const EdgeInsets.all(16),
             child: Column(
               children: [
-                // The pilot takes material as a link the teacher already keeps,
-                // so nothing is uploaded and Storage is not involved. The upload
-                // path is still here behind the switch.
+                // The pilot takes material as a link the teacher already keeps:
+                // nothing is uploaded, Storage is not involved, and the rules
+                // refuse an upload as well, so there is no button to show.
                 AppButton.primary(
                   label: 'إضافة لينك ملف (درايف)',
                   icon: Icons.link_rounded,
                   onPressed: _addFileLink,
                 ),
-                if (FirestoreLectureContentRepository.uploadsEnabled) ...[
-                  const SizedBox(height: 8),
-                  AppButton.secondary(
-                    label: _isUploading ? 'جارٍ رفع الملف...' : 'رفع ملف PDF',
-                    icon: Icons.upload_file_rounded,
-                    onPressed: _isUploading ? null : _uploadPdf,
-                  ),
-                ],
               ],
             ),
           ),
@@ -332,37 +321,6 @@ class _LectureFilesTabState extends ConsumerState<_LectureFilesTab> {
         ),
       ],
     );
-  }
-
-  Future<void> _uploadPdf() async {
-    final selection = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const ['pdf'],
-    );
-    if (selection.isEmpty) return;
-    final file = selection.single;
-    final filePath = file.path;
-    if (filePath == null) {
-      _showMessage('تعذر الوصول إلى الملف المحدد.');
-      return;
-    }
-
-    setState(() => _isUploading = true);
-    try {
-      await ref
-          .read(lectureContentRepositoryProvider)
-          .uploadPdf(
-            lectureId: widget.lectureId,
-            filePath: filePath,
-            fileName: file.name,
-          );
-      ref.invalidate(lectureFilesProvider(widget.lectureId));
-      _showMessage('تم رفع ملف PDF.');
-    } on AppFailure catch (failure) {
-      _showMessage(failure.message);
-    } finally {
-      if (mounted) setState(() => _isUploading = false);
-    }
   }
 
   /// Asks for the file's name and its link, then saves the link only. Nothing

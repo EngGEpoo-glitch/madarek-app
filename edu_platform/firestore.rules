@@ -201,6 +201,23 @@ service cloud.firestore {
            );
     }
 
+    // The pilot keeps lecture material as a link to something the teacher
+    // already hosts, so nothing is uploaded and Storage is not involved. Only
+    // the hosts the share buttons actually produce are accepted. There is no URL
+    // parser in this language, so the host is read as the third segment of a
+    // split on "/": a lookalike such as drive.google.com.evil.example is a
+    // different host and is refused, and a link that only mentions one of these
+    // hosts somewhere in its path is refused too.
+    function isLectureMaterialLink(url) {
+      let parts = url.split('/');
+      return parts.size() >= 4
+        && parts[0] == 'https:'
+        && parts[2] in [
+             'drive.google.com', 'docs.google.com', 'youtube.com',
+             'www.youtube.com', 'm.youtube.com', 'youtu.be'
+           ];
+    }
+
     // ------------------------------------------------------------------
     // Activation codes
     // ------------------------------------------------------------------
@@ -1139,35 +1156,22 @@ service cloud.firestore {
 
       match /files/{fileId} {
         allow read: if canReadLectureFile(lectureId);
+        // Material is a link and only a link: the upload shape is gone with the
+        // upload itself, so a modified client cannot write a file document the
+        // app no longer offers to create.
         allow create: if isAdmin()
           || (
             isTeacher()
             && get(lecturePath(lectureId)).data.teacherId == request.auth.uid
+            && request.resource.data.keys().hasOnly(['name', 'url', 'createdAt'])
             && request.resource.data.name is string
             && request.resource.data.name.size() > 0
             && request.resource.data.name.size() <= 200
             && request.resource.data.createdAt == request.time
-            && (
-              // A file the teacher uploaded: bytes live in Storage, and the
-              // document only points at them.
-              (
-                request.resource.data.keys().hasOnly(['name', 'size', 'storagePath', 'createdAt'])
-                && request.resource.data.size is int
-                && request.resource.data.size > 0
-                && request.resource.data.storagePath is string
-                && request.resource.data.storagePath.matches('lectures/' + lectureId + '/.*')
-              )
-              ||
-              // A link the teacher already keeps somewhere else - a Drive file,
-              // say - so nothing is uploaded and Storage is not involved. The
-              // link must be https and nothing else may ride along with it.
-              (
-                request.resource.data.keys().hasOnly(['name', 'url', 'createdAt'])
-                && request.resource.data.url is string
-                && request.resource.data.url.matches('^https://[^ ]+$')
-                && request.resource.data.url.size() <= 2000
-              )
-            )
+            && request.resource.data.url is string
+            && request.resource.data.url.size() <= 2000
+            && request.resource.data.url.matches('^https://[^ ]+$')
+            && isLectureMaterialLink(request.resource.data.url)
           );
         allow update: if false;
         allow delete: if isAdmin()

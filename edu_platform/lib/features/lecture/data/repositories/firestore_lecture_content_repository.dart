@@ -28,7 +28,6 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
        _firestore = firestore ?? FirebaseFirestore.instance,
        _storage = storage ?? FirebaseStorage.instance;
 
-  static const _maximumPdfBytes = 25 * 1024 * 1024;
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
   final FirebaseStorage _storage;
@@ -153,9 +152,6 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
 
   /// Whether the teacher can upload files to Storage from this build.
   ///
-  /// Off for the pilot: material is a link the teacher already keeps (a Drive
-  /// file), so nothing depends on Firebase Storage. The upload code stays.
-  static const uploadsEnabled = false;
 
   @override
   Future<void> addFileLink({
@@ -207,69 +203,6 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
           .toList(growable: false);
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تحميل ملفات المحاضرة.');
-    }
-  }
-
-  @override
-  Future<LectureFile> uploadPdf({
-    required String lectureId,
-    required String filePath,
-    required String fileName,
-  }) async {
-    final source = File(filePath);
-    if (!fileName.toLowerCase().endsWith('.pdf') ||
-        !await source.exists() ||
-        await source.length() == 0) {
-      throw const AppFailure('اختر ملف PDF صالحًا.');
-    }
-    if (await source.length() > _maximumPdfBytes) {
-      throw const AppFailure('حجم الملف يتجاوز الحد المسموح (25 ميجابايت).');
-    }
-
-    final fileHandle = await source.open();
-    final header = await fileHandle.read(5);
-    await fileHandle.close();
-    if (String.fromCharCodes(header) != '%PDF-') {
-      throw const AppFailure('محتوى الملف المحدد ليس ملف PDF صالحًا.');
-    }
-
-    final sanitizedName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-    final storagePath =
-        'lectures/$lectureId/${DateTime.now().microsecondsSinceEpoch}_$sanitizedName';
-    final storageReference = _storage.ref(storagePath);
-    try {
-      final upload = await storageReference.putFile(
-        source,
-        SettableMetadata(contentType: 'application/pdf'),
-      );
-      final fileReference = _firestore
-          .collection('lectures')
-          .doc(lectureId)
-          .collection('files')
-          .doc();
-      final data = {
-        'name': fileName,
-        'size': upload.totalBytes,
-        'storagePath': storagePath,
-        'createdAt': FieldValue.serverTimestamp(),
-      };
-      await fileReference.set(data);
-      return LectureFile(
-        id: fileReference.id,
-        name: fileName,
-        size: upload.totalBytes,
-        storagePath: storagePath,
-      );
-    } on FirebaseException catch (error) {
-      try {
-        await storageReference.delete();
-      } on FirebaseException catch (cleanupError) {
-        throw AppFailure(
-          'تعذر حفظ بيانات الملف (${error.message ?? error.code})، '
-          'كما تعذر حذف الملف المرفوع (${cleanupError.message ?? cleanupError.code}).',
-        );
-      }
-      throw AppFailure(error.message ?? 'تعذر رفع ملف PDF.');
     }
   }
 
