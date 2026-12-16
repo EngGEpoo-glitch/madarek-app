@@ -151,6 +151,40 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     }
   }
 
+  /// Whether the teacher can upload files to Storage from this build.
+  ///
+  /// Off for the pilot: material is a link the teacher already keeps (a Drive
+  /// file), so nothing depends on Firebase Storage. The upload code stays.
+  static const uploadsEnabled = false;
+
+  @override
+  Future<void> addFileLink({
+    required String lectureId,
+    required String name,
+    required String url,
+  }) async {
+    final trimmedName = name.trim();
+    final trimmedUrl = url.trim();
+    if (trimmedName.isEmpty) throw const AppFailure('اكتب اسم الملف.');
+    final parsed = Uri.tryParse(trimmedUrl);
+    if (parsed == null || parsed.scheme != 'https' || !parsed.hasAuthority) {
+      throw const AppFailure('اللينك لازم يبدأ بـ https ويكون رابط كامل.');
+    }
+    try {
+      await _firestore
+          .collection('lectures')
+          .doc(lectureId)
+          .collection('files')
+          .add({
+            'name': trimmedName,
+            'url': trimmedUrl,
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر حفظ اللينك.');
+    }
+  }
+
   @override
   Future<List<LectureFile>> getFiles(String lectureId) async {
     try {
@@ -167,6 +201,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
               name: data['name'] as String? ?? 'ملف PDF',
               size: (data['size'] as num?)?.toInt() ?? 0,
               storagePath: data['storagePath'] as String? ?? '',
+              url: data['url'] as String?,
             );
           })
           .toList(growable: false);

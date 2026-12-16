@@ -29,6 +29,13 @@ class MockLectureContentRepository implements LectureContentRepository {
   Future<void> saveVideoUrl(String lectureId, String videoUrl) async {}
 
   @override
+  Future<void> addFileLink({
+    required String lectureId,
+    required String name,
+    required String url,
+  }) async {}
+
+  @override
   Future<List<LectureFile>> getFiles(String lectureId) async => const [];
 
   @override
