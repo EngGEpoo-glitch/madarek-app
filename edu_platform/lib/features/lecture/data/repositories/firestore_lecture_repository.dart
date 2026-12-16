@@ -6,6 +6,7 @@ import '../../../../core/error/failures.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/lecture.dart';
 import '../../domain/lecture_page.dart';
+import '../../domain/lecture_title.dart';
 import '../../domain/repositories/lecture_repository.dart';
 import '../../../../core/data/user_profile_cache.dart';
 
@@ -25,6 +26,28 @@ class FirestoreLectureRepository implements LectureRepository {
   /// fallback below turns it into an honest full read instead, but the ordering
   /// is only correct page by page, so the switch is the real gate.
   static const pagingEnabled = false;
+
+  @override
+  Future<AppResult<void>> updateLectureTitle({
+    required String lectureId,
+    required String title,
+  }) async {
+    final refusal = lectureTitleRefusal(title);
+    if (refusal != null) return AppError(AppFailure(refusal));
+    try {
+      // Only the title and the stamp move. The rules allow exactly these keys,
+      // so a wider write would be refused rather than silently dropped.
+      await _firestore.collection('lectures').doc(lectureId).update({
+        'title': title.trim(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      return const AppSuccess(null);
+    } on FirebaseException catch (error) {
+      return AppError(
+        AppFailure(error.message ?? 'تعذر حفظ عنوان المحاضرة.'),
+      );
+    }
+  }
 
   @override
   Future<AppResult<LecturePage>> getLecturePage({

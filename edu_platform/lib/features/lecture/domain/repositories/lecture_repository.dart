@@ -12,4 +12,14 @@ abstract interface class LectureRepository {
     Lecture? after,
     int limit,
   });
+
+  /// Changes a lecture's title and nothing else.
+  ///
+  /// A typo in a title used to be permanent: the rules allowed only the video
+  /// link to change, so the way out was deleting the lecture and losing its
+  /// quizzes, files and progress with it.
+  Future<AppResult<void>> updateLectureTitle({
+    required String lectureId,
+    required String title,
+  });
 }
