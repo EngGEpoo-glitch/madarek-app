@@ -46,6 +46,7 @@ jobs:
           flutter test
           bash tool/test_prepare_release_signing.sh
           bash tool/test_verify_release_apk.sh
+          bash tool/test_publish_manifest_env.sh
 
       # A release signed with the debug key can never install over the copy
       # students already have, so a missing secret is a failure, not a note.
@@ -120,6 +121,12 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          # The step signs the manifest and then checks its own signature, so it
+          # needs the private seed and the public key in its own environment.
+          # Without them the signing tool refuses on purpose and no build is
+          # published; tool/test_publish_manifest_env.sh keeps both lines here.
+          MANIFEST_SIGNING_KEY: ${{ secrets.MANIFEST_SIGNING_KEY }}
+          MANIFEST_PUBLIC_KEY: ${{ vars.MANIFEST_PUBLIC_KEY }}
         run: |
           # GitHub Actions expressions have no arithmetic: 2000 + run_number is
           # not a valid expression. The sum is done here, in the shell, and is
