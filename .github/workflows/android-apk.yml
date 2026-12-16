@@ -65,17 +65,40 @@ jobs:
       # install and the updater never saw anything newer. With the 2000 base
       # every build on main is higher than the last, and higher than 2006, so
       # an install over the app on his phone is accepted.
+      # Two values decide whether an installed app can tell a real update from a
+      # planted one, and whether it knows which key signed it. A build without
+      # them is worse than no build: it either trusts anything or can never
+      # update, and nobody finds out until it is on a phone. So the build stops
+      # here, the same way it stops without the keystore.
+      # tool/test_publish_manifest_env.sh runs both paths of this step.
+      - name: Refuse a build without the pinned keys
+        env:
+          MANIFEST_PUBLIC_KEY: ${{ vars.MANIFEST_PUBLIC_KEY }}
+          RELEASE_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}
+        run: |
+          if [ -z "$MANIFEST_PUBLIC_KEY" ]; then
+            echo "MANIFEST_PUBLIC_KEY is not set: an app built without it cannot verify any update." >&2
+            exit 1
+          fi
+          if [ -z "$RELEASE_CERT_SHA256" ]; then
+            echo "RELEASE_CERT_SHA256 is not set: the app would not know which key signed it." >&2
+            exit 1
+          fi
+          echo "the pinned keys are present"
+
       - name: Build debug APK
         run: |
           flutter build apk --debug \
             --build-number=$((2000 + ${{ github.run_number }})) \
-            --dart-define=MANIFEST_PUBLIC_KEY=${{ vars.MANIFEST_PUBLIC_KEY }}
+            --dart-define=MANIFEST_PUBLIC_KEY=${{ vars.MANIFEST_PUBLIC_KEY }} \
+            --dart-define=BUILD_CERT_SHA256=${{ vars.RELEASE_CERT_SHA256 }}
 
       - name: Build release APK
         run: |
           flutter build apk --release \
             --build-number=$((2000 + ${{ github.run_number }})) \
-            --dart-define=MANIFEST_PUBLIC_KEY=${{ vars.MANIFEST_PUBLIC_KEY }}
+            --dart-define=MANIFEST_PUBLIC_KEY=${{ vars.MANIFEST_PUBLIC_KEY }} \
+            --dart-define=BUILD_CERT_SHA256=${{ vars.RELEASE_CERT_SHA256 }}
 
       # Stage the exact file that gets published, so the signature check below
       # and the release itself are about the same bytes.

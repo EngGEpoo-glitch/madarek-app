@@ -16,9 +16,6 @@ const trustedManifestPublicKey = String.fromEnvironment(
   defaultValue: '',
 );
 
-/// Whether a manifest carries a signature this build can check.
-bool get manifestSignatureEnforced => trustedManifestPublicKey.isNotEmpty;
-
 /// The bytes a signature covers: the manifest as JSON with sorted keys and the
 /// `signature` field removed, so signing the file twice gives the same bytes and
 /// a reordered or reformatted file cannot break verification.

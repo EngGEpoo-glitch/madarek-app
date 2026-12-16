@@ -46,6 +46,58 @@ check "the publish step gets the pinned key from the variable" \
 check "the publish step signs the manifest" 'tool/sign_manifest.dart'
 check "the publish step verifies the manifest before publishing" 'tool/verify_signed_manifest.dart'
 
+# Both builds record the certificate they were signed with, so the update flow
+# can tell a normal update from one Android will refuse to install over this
+# build.
+for flavour in debug release; do
+  build_block="$(awk -v name="Build $flavour APK" '
+    $0 == "      - name: " name { inside = 1 }
+    inside && /^      - name: / && $0 != "      - name: " name { inside = 0 }
+    inside { print }
+  ' "$workflow")"
+  if [ -z "$build_block" ]; then
+    printf 'WRONG       the workflow has no "Build %s APK" step\n' "$flavour"
+    fail=1
+  elif printf '%s\n' "$build_block" | grep -Fq -- '--dart-define=BUILD_CERT_SHA256=${{ vars.RELEASE_CERT_SHA256 }}'; then
+    printf 'OK          the %s build records the certificate it is signed with\n' "$flavour"
+  else
+    printf 'WRONG       the %s build does not pass BUILD_CERT_SHA256\n' "$flavour"
+    fail=1
+  fi
+done
+
+# The gate itself, run both ways: it must stop the build with a value missing,
+# and it must let it through when both are there.
+gate="$(awk '
+  /^      - name: Refuse a build without the pinned keys/ { inside = 1 }
+  inside && /^      - name: / && !/Refuse a build without the pinned keys/ { inside = 0 }
+  inside { print }
+' "$workflow" | sed -n '/^        run: |/,$p' | sed '1d' | sed 's/^          //')"
+
+if [ -z "$gate" ]; then
+  printf 'WRONG       the workflow has no "Refuse a build without the pinned keys" step\n'
+  fail=1
+else
+  if ( MANIFEST_PUBLIC_KEY="" RELEASE_CERT_SHA256="aa" bash -c "$gate" ) >/dev/null 2>&1; then
+    printf 'WRONG       the gate lets a build through with no MANIFEST_PUBLIC_KEY\n'
+    fail=1
+  else
+    printf 'OK          the gate stops a build with no MANIFEST_PUBLIC_KEY\n'
+  fi
+  if ( MANIFEST_PUBLIC_KEY="bb" RELEASE_CERT_SHA256="" bash -c "$gate" ) >/dev/null 2>&1; then
+    printf 'WRONG       the gate lets a build through with no RELEASE_CERT_SHA256\n'
+    fail=1
+  else
+    printf 'OK          the gate stops a build with no RELEASE_CERT_SHA256\n'
+  fi
+  if ( MANIFEST_PUBLIC_KEY="bb" RELEASE_CERT_SHA256="aa" bash -c "$gate" ) >/dev/null 2>&1; then
+    printf 'OK          the gate lets a build through when both values are there\n'
+  else
+    printf 'WRONG       the gate stops a build that has both values\n'
+    fail=1
+  fi
+fi
+
 if [ "$fail" -ne 0 ]; then
   printf '\nRESULT: FAILED.\n'
   exit 1
