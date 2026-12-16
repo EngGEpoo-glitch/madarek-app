@@ -54,14 +54,12 @@ class DefaultFirebaseOptions {
     appId: '1:254503644674:android:953053b0f7fb75aecd411b',
     messagingSenderId: '254503644674',
     projectId: 'madarek-app-abc43',
-    storageBucket: 'madarek-app-abc43.firebasestorage.app',
   );
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyD_CXDyWQfxc6m4pB7GsTcNxflaWOHavlQ',
     appId: '1:890680745873:ios:49679eaab713839f7ec430',
     messagingSenderId: '890680745873',
     projectId: 'madarek-a746d',
-    storageBucket: 'madarek-a746d.firebasestorage.app',
     iosBundleId: 'com.madarek.edu',
   );
 }

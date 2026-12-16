@@ -1,6 +1,6 @@
 # Privacy Policy — Madarek
 
-Last updated: 6 December 2026
+Last updated: 16 December 2026
 
 ## About the app
 
@@ -11,21 +11,21 @@ Madarek is a classroom app for schools and tutoring centres. A teacher publishes
 1. **Account data.** Email address and password. Passwords are stored hashed by Google and we cannot read them. A student account is created with an activation code the teacher gives out.
 2. **Student data.** Name, grade, the teacher responsible, the guardian's phone number (entered by the teacher), points and marks.
 3. **Coursework.** Lectures and files the teacher uploads, quiz questions, a student's answers, marks, and how many times a student left an exam.
-4. **Assistant chats.** Messages you type yourself in "Ask the smart teacher" or "Technical support". Nothing but what you type is sent.
+4. **No assistant and no chats.** Madarek has no AI assistant: nothing you type is sent to any AI service. A teacher adds their own lectures and links to their own material, and a student sees only their teacher's content and their own marks.
 5. **We do not collect** location, contacts, photos or files from your device, and we use no advertising or tracking tools.
 
 ## Why we collect it
 
 - To run your account and show the lectures and quizzes for your grade.
 - To mark quizzes and compute marks and points, and show them to you and your teacher.
-- To answer you in the assistant: the text of your message is sent to Google's Gemini service and the reply is returned to you.
+- There is no AI service in the path: what you see is what your teacher added themselves.
 
 ## Who can see it
 
 - **A student** sees only their own data and marks.
 - **A teacher** sees only their own students' data and marks.
 - **An administrator** sees the school they manage.
-- **Google** stores the data through Firebase (sign-in, database, files) and processes assistant messages through Gemini. Your data is not used for advertising.
+- **Google** stores the data through Firebase (sign-in, database). Your data is not used for advertising, and nothing you type is sent to an AI service.
 - **We do not sell your data or share it with anyone else**, except where a legal authority requires it.
 
 ## How long we keep it

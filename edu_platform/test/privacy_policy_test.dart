@@ -25,7 +25,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('سياسة الخصوصية'), findsOneWidget);
-    expect(find.text('آخر تحديث: 13 ديسمبر 2026'), findsOneWidget);
+    expect(find.text('آخر تحديث: 16 ديسمبر 2026'), findsOneWidget);
     expect(find.text('عن التطبيق'), findsOneWidget);
     expect(find.textContaining('لا نجمع الموقع الجغرافي'), findsOneWidget);
 

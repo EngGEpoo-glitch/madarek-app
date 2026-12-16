@@ -5,7 +5,6 @@ import '../../../../core/theme/borhan_theme.dart';
 import '../../../../core/widgets/app_message.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:open_filex/open_filex.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/error/failures.dart';
@@ -266,7 +265,6 @@ class _LectureFilesTab extends ConsumerStatefulWidget {
 }
 
 class _LectureFilesTabState extends ConsumerState<_LectureFilesTab> {
-  String? _downloadingFileId;
 
   @override
   Widget build(BuildContext context) {
@@ -312,8 +310,6 @@ class _LectureFilesTabState extends ConsumerState<_LectureFilesTab> {
                     itemCount: items.length,
                     itemBuilder: (context, index) => _LectureFileTile(
                       file: items[index],
-                      isDownloading: _downloadingFileId == items[index].id,
-                      onDownload: () => _download(items[index]),
                       onOpenLink: () => _openLink(items[index]),
                     ),
                   ),
@@ -394,39 +390,13 @@ class _LectureFilesTabState extends ConsumerState<_LectureFilesTab> {
     if (!opened) _showMessage('تعذر فتح اللينك.');
   }
 
-  Future<void> _download(LectureFile file) async {
-    setState(() => _downloadingFileId = file.id);
-    try {
-      final path = await ref
-          .read(lectureContentRepositoryProvider)
-          .downloadPdf(file);
-      final result = await OpenFilex.open(path);
-      if (result.type != ResultType.done) {
-        _showMessage('تم تنزيل الملف، لكن تعذر فتحه: ${result.message}');
-      } else {
-        _showMessage('تم تنزيل الملف وفتحه.');
-      }
-    } on AppFailure catch (failure) {
-      _showMessage(failure.message);
-    } finally {
-      if (mounted) setState(() => _downloadingFileId = null);
-    }
-  }
-
   void _showMessage(String message) => showAppMessage(context, message);
 }
 
 class _LectureFileTile extends StatelessWidget {
-  const _LectureFileTile({
-    required this.file,
-    required this.isDownloading,
-    required this.onDownload,
-    this.onOpenLink,
-  });
+  const _LectureFileTile({required this.file, this.onOpenLink});
 
   final LectureFile file;
-  final bool isDownloading;
-  final VoidCallback onDownload;
   final VoidCallback? onOpenLink;
 
   @override
@@ -448,26 +418,21 @@ class _LectureFileTile extends StatelessWidget {
         ),
       );
     }
+    // A file from the upload days: the app has no Storage to fetch it from, and
+    // the pilot takes material as a link, so it says so instead of offering a
+    // button that cannot work.
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         leading: Icon(
           Icons.picture_as_pdf_rounded,
-          color: BorhanColors.of(context).danger,
+          color: BorhanColors.of(context).muted,
         ),
         title: Text(file.name),
-        subtitle: Text('${sizeInMb.toStringAsFixed(1)} MB'),
-        trailing: isDownloading
-            ? const SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : IconButton(
-                tooltip: 'تنزيل وفتح PDF',
-                onPressed: onDownload,
-                icon: const Icon(Icons.download_rounded),
-              ),
+        subtitle: Text(
+          'ملف قديم (${sizeInMb.toStringAsFixed(1)} MB) — التحميل اتوقف، '
+          'اطلب من المدرس يحطه كلينك.',
+        ),
       ),
     );
   }

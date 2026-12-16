@@ -23,7 +23,6 @@ abstract interface class LectureContentRepository {
     required String url,
   });
 
-  Future<String> downloadPdf(LectureFile lectureFile);
 
   Future<List<LectureQuiz>> getQuizzes(String lectureId);
 

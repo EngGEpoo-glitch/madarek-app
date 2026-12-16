@@ -1,10 +1,7 @@
-import 'dart:io';
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_storage/firebase_storage.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../shared/models/app_user.dart';
@@ -23,14 +20,11 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
   FirestoreLectureContentRepository({
     FirebaseAuth? auth,
     FirebaseFirestore? firestore,
-    FirebaseStorage? storage,
   }) : _auth = auth ?? FirebaseAuth.instance,
-       _firestore = firestore ?? FirebaseFirestore.instance,
-       _storage = storage ?? FirebaseStorage.instance;
+       _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
-  final FirebaseStorage _storage;
 
   @override
   Future<List<int>> getAllowedGradesForTeacher() async {
@@ -196,41 +190,12 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
               id: document.id,
               name: data['name'] as String? ?? 'ملف PDF',
               size: (data['size'] as num?)?.toInt() ?? 0,
-              storagePath: data['storagePath'] as String? ?? '',
               url: data['url'] as String?,
             );
           })
           .toList(growable: false);
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تحميل ملفات المحاضرة.');
-    }
-  }
-
-  @override
-  Future<String> downloadPdf(LectureFile lectureFile) async {
-    if (lectureFile.storagePath.isEmpty) {
-      throw const AppFailure('مسار ملف PDF غير صالح.');
-    }
-    try {
-      final directory = await getApplicationDocumentsDirectory();
-      final downloads = Directory(
-        '${directory.path}${Platform.pathSeparator}madarek_files',
-      );
-      await downloads.create(recursive: true);
-      final safeName = lectureFile.name.replaceAll(
-        RegExp(r'[^a-zA-Z0-9._-]'),
-        '_',
-      );
-      final destination = File(
-        '${downloads.path}${Platform.pathSeparator}'
-        '${DateTime.now().millisecondsSinceEpoch}_$safeName',
-      );
-      await _storage.ref(lectureFile.storagePath).writeToFile(destination);
-      return destination.path;
-    } on FirebaseException catch (error) {
-      throw AppFailure(error.message ?? 'تعذر تنزيل ملف PDF.');
-    } on FileSystemException catch (error) {
-      throw AppFailure(error.message);
     }
   }
 
