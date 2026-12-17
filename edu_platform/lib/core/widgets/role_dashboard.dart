@@ -120,7 +120,7 @@ class RoleDashboard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authControllerProvider);
     final colors = BorhanColors.of(context);
-    final location = GoRouterState.of(context).matchedLocation;
+    final location = _matchedLocation(context);
     final destinations = _destinations;
     final selected = destinations.indexWhere(
       (destination) => destination.matches(location),
@@ -206,10 +206,22 @@ class RoleDashboard extends ConsumerWidget {
             return;
           }
           final route = destination.route;
-          if (route != null && route != location) context.go(route);
+          if (location.isNotEmpty && route != null && route != location) {
+            context.go(route);
+          }
         },
       ),
     );
+  }
+
+  String _matchedLocation(BuildContext context) {
+    try {
+      return GoRouterState.of(context).matchedLocation;
+    } on GoError {
+      // Widget tests and previews can mount a role page without a router.
+      // The shell should still render; navigation stays disabled there.
+      return '';
+    }
   }
 
   Future<void> _logout(BuildContext context, WidgetRef ref) async {
