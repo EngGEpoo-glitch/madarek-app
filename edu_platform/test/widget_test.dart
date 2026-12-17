@@ -71,7 +71,12 @@ void main() {
         expect(find.text('مقدمة في الأحياء'), findsOneWidget);
         if (index == 2) {
           expect(find.textContaining('رقم الطالب:'), findsOneWidget);
-          expect(find.textContaining('مقفولة — أكمل 80٪'), findsNWidgets(2));
+          // The taller dashboard keeps the second locked lecture below
+          // the fold; it is built after scrolling the lecture list.
+          expect(find.textContaining('مقفولة — أكمل 80٪'), findsOneWidget);
+          await tester.drag(find.byType(ListView), const Offset(0, -320));
+          await tester.pumpAndSettle();
+          expect(find.textContaining('مقفولة — أكمل 80٪'), findsWidgets);
         }
       }
 

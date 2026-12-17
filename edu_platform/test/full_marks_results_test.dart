@@ -195,7 +195,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('العلامة الكاملة'), findsNothing);
-      expect(find.text('نتائجي'), findsOneWidget);
+      // Page title plus the bottom-navigation destination.
+      expect(find.text('نتائجي'), findsNWidgets(2));
     });
 
     testWidgets('a mark short of full shows the list and nothing else', (
@@ -210,7 +211,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('العلامة الكاملة'), findsNothing);
-      expect(find.text('نتائجي'), findsOneWidget);
+      // Page title plus the bottom-navigation destination.
+      expect(find.text('نتائجي'), findsNWidgets(2));
       expect(find.text('9 من 10'), findsOneWidget);
     });
 

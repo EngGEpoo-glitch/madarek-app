@@ -91,8 +91,8 @@ void main() {
     await tester.tap(find.text('دخول'));
     await tester.pumpAndSettle();
 
-    expect(find.text('نتائجي ودرجاتي'), findsOneWidget);
-    await tester.tap(find.text('نتائجي ودرجاتي'));
+    expect(find.text('نتائجي'), findsOneWidget);
+    await tester.tap(find.text('نتائجي'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('لم تسلّم أي اختبار بعد'), findsOneWidget);
