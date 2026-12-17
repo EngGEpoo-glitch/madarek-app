@@ -55,12 +55,32 @@ jobs:
       # number alone this artifact carried a number below the 2006 already on
       # his phone, so it could not install over it - which is the only thing a
       # test APK handed to him is for.
+      # The same two values the release build needs, for the same reason: an APK
+      # that cannot verify an update, or does not know which key signed it, is
+      # worse on a phone than no build. The test artifact is handed to a real
+      # phone, so it gets the same gate.
+      - name: Refuse a build without the pinned keys
+        env:
+          MANIFEST_PUBLIC_KEY: ${{ vars.MANIFEST_PUBLIC_KEY }}
+          RELEASE_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}
+        run: |
+          if [ -z "$MANIFEST_PUBLIC_KEY" ]; then
+            echo "MANIFEST_PUBLIC_KEY is not set: an app built without it cannot verify any update." >&2
+            exit 1
+          fi
+          if [ -z "$RELEASE_CERT_SHA256" ]; then
+            echo "RELEASE_CERT_SHA256 is not set: the app would not know which key signed it." >&2
+            exit 1
+          fi
+          echo "the pinned keys are present"
+
       - name: Build arm64 release APK
         run: |
           flutter build apk --release \
             --target-platform android-arm64 --split-per-abi \
             --build-number=$((2000 + ${{ github.run_number }})) \
-            --dart-define=MANIFEST_PUBLIC_KEY=${{ vars.MANIFEST_PUBLIC_KEY }}
+            --dart-define=MANIFEST_PUBLIC_KEY=${{ vars.MANIFEST_PUBLIC_KEY }} \
+            --dart-define=BUILD_CERT_SHA256=${{ vars.RELEASE_CERT_SHA256 }}
 
       # The same gate as the release workflow: nothing leaves this job unless
       # every APK in the output folder carries the release certificate.
