@@ -7,21 +7,24 @@
 // clean them: the rules forbid the field entirely. This runs as an admin,
 // touches one field on one collection, and nothing else.
 //
+// A code document's id IS the activation code, so it is a credential. This
+// script never prints an id, a field value or a document: every line it writes
+// is a count. That is true in the dry run and in the run that writes.
+//
 //   cd edu_platform/tool/cleanup && npm install
 //   GOOGLE_APPLICATION_CREDENTIALS=/path/service-account.json \
-//     node clean_login_email.mjs --project madarek-app-abc43            # dry run
+//     node clean_login_email.mjs --project madarek-app-abc43            # count only
 //   ... --apply                                                          # writes
 //
 // It starts in dry-run mode on purpose: without --apply nothing is written.
-// Every document it plans to touch is printed with its id, and after an apply
-// run it reads each one back and reports whether the field is really gone.
 import { initializeApp, applicationDefault } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
-import { planCleanup } from './plan.mjs';
+import { carriesField, countWithField, summaryLines } from './plan.mjs';
 
 const COLLECTION = 'codes';
 const FIELD = 'loginEmail';
+const PAGE = 200;
 
 function parseArgs(argv) {
   const args = { apply: false, project: '' };
@@ -35,20 +38,50 @@ function parseArgs(argv) {
   return args;
 }
 
-async function readAll(db) {
-  const documents = [];
+// Only the field that matters is fetched: the rest of a code document has no
+// business in this process's memory.
+function pageQuery(db, cursor) {
+  let query = db.collection(COLLECTION).select(FIELD).orderBy('__name__').limit(PAGE);
+  if (cursor) query = query.startAfter(cursor);
+  return query;
+}
+
+async function countOnly(db) {
+  let scanned = 0;
+  let withField = 0;
   let cursor = null;
   for (;;) {
-    let query = db.collection(COLLECTION).orderBy('__name__').limit(200);
-    if (cursor) query = query.startAfter(cursor);
-    const snapshot = await query.get();
-    for (const document of snapshot.docs) {
-      documents.push({ id: document.id, data: document.data() });
-    }
-    if (snapshot.size < 200) break;
+    const snapshot = await pageQuery(db, cursor).get();
+    scanned += snapshot.size;
+    withField += countWithField(snapshot.docs.map((document) => ({ data: document.data() })));
+    if (snapshot.size < PAGE) break;
     cursor = snapshot.docs[snapshot.docs.length - 1];
   }
-  return documents;
+  return { scanned, withField };
+}
+
+async function removeFromAll(db) {
+  let touched = 0;
+  let scanned = 0;
+  for (;;) {
+    // No cursor: the field is the filter, so each pass picks up whatever is
+    // still carrying it and the loop ends when a pass finds nothing.
+    const snapshot = await db
+      .collection(COLLECTION)
+      .where(FIELD, '>=', '')
+      .select(FIELD)
+      .limit(PAGE)
+      .get();
+    if (snapshot.size === 0) break;
+    for (const document of snapshot.docs) {
+      if (!carriesField(document.data())) continue;
+      await document.ref.update({ [FIELD]: FieldValue.delete() });
+      touched += 1;
+    }
+    scanned += snapshot.size;
+    if (snapshot.size < PAGE) break;
+  }
+  return { scanned, touched };
 }
 
 async function main() {
@@ -60,14 +93,10 @@ async function main() {
   initializeApp({ credential: applicationDefault(), projectId: args.project });
   const db = getFirestore();
 
-  const documents = await readAll(db);
-  const targets = planCleanup(documents);
+  const found = await countOnly(db);
+  for (const line of summaryLines(found)) console.log(line);
 
-  console.log(`scanned   : ${documents.length} documents in ${COLLECTION}`);
-  console.log(`with ${FIELD}: ${targets.length}`);
-  for (const id of targets) console.log(`  ${id}`);
-
-  if (targets.length === 0) {
+  if (found.withField === 0) {
     console.log('\nnothing to clean.');
     return;
   }
@@ -76,28 +105,22 @@ async function main() {
     return;
   }
 
-  let touched = 0;
-  for (const id of targets) {
-    await db.collection(COLLECTION).doc(id).update({ [FIELD]: FieldValue.delete() });
-    touched += 1;
-  }
-  console.log(`\nremoved ${FIELD} from ${touched} documents`);
+  const { touched } = await removeFromAll(db);
+  console.log(`removed ${FIELD} from ${touched} documents`);
 
-  let left = 0;
-  for (const id of targets) {
-    const after = await db.collection(COLLECTION).doc(id).get();
-    if (Object.prototype.hasOwnProperty.call(after.data() ?? {}, FIELD)) left += 1;
-  }
-  console.log(left === 0
+  const after = await countOnly(db);
+  console.log(after.withField === 0
     ? 'verified: the field is gone from every document that had it.'
-    : `WARNING: the field is still on ${left} documents.`);
-  if (left !== 0) process.exit(1);
+    : `WARNING: the field is still on ${after.withField} documents.`);
+  if (after.withField !== 0) process.exit(1);
 }
 
 const invokedDirectly = process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop());
 if (invokedDirectly) {
   main().catch((error) => {
-    console.error(error);
+    // The message of a Firestore error can carry a document path, and a path
+    // here is a code. Only the error's code is printed.
+    console.error(`cleanup failed: ${error?.code ?? 'unknown error'}`);
     process.exit(1);
   });
 }
