@@ -33,7 +33,7 @@ const baseStudent = {
   name: 'طالب',
   teacherId: TEACHER,
   grade: 3,
-  parentPhone: '0100000000',
+  parentPhone: '01000000000',
   status: 'active',
   activationCode: 'CODE1234',
   createdAt: Timestamp.now(),
