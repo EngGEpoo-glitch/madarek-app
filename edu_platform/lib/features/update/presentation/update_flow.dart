@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../data/apk_downloader.dart';
+import '../data/update_memory.dart';
 import '../data/update_installer.dart';
 import '../domain/apk_signer.dart';
 import '../domain/app_update.dart';
@@ -117,11 +118,13 @@ Future<void> startUpdate(
     apkCertSha256: await apkSignerSha256(outcome.download!.file),
   );
   if (refusal != null) {
+    await UpdateMemory.markSignatureRefused();
     if (context.mounted) await _message(context, 'محتاج تثبيت من جديد', refusal);
     return;
   }
   try {
     await installer.install(outcome.download!.file.path);
+    await UpdateMemory.clearSignatureRefused();
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(

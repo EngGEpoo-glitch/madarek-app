@@ -32,6 +32,19 @@ DeviceBindingOutcome decideDeviceBinding({
 const String deviceRefusedMessage =
     'الكود ده متسجل على جهاز تاني. كلم مدرسك يصفر الجهاز، وبعدها ادخل من الجهاز ده.';
 
+/// The extra line a refused student sees, and only them.
+///
+/// A reinstall is one of the two ways to land here (the other is a new phone),
+/// and a reinstall is what a build signed with a new key forces: Android
+/// refuses to update an app in place when the signing certificate changed. So
+/// this is the one place inside the app where "your copy is old, install the new
+/// one" reaches the people it is meant for, and a healthy sign-in never sees it.
+const String legacyInstallHint =
+    'ولو التطبيق اللي على الموبايل نسخة قديمة، احذفه وثبّت النسخة الجديدة من رابط المدرسة.';
+
+/// What a refused student is shown: the refusal, then the reinstall line.
+String deviceRefusalNotice() => '$deviceRefusedMessage\n$legacyInstallHint';
+
 /// Applies the binding to one student document.
 ///
 /// The write is the same one the security rules allow: the student may set

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/device/device_binding.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/theme/borhan_theme.dart';
@@ -13,6 +14,7 @@ import '../../../../core/widgets/app_message.dart';
 import '../../../../core/widgets/app_password_field.dart';
 import '../../../../core/widgets/borhan_logo.dart';
 import '../../../../core/widgets/theme_toggle_button.dart';
+import '../../../update/data/update_memory.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../update/presentation/widgets/update_widgets.dart';
 
@@ -46,6 +48,18 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   int _failedAttempts = 0;
   DateTime? _lockedUntil;
   Timer? _debounce;
+  bool _signatureRefused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // A refused update signature is the one failure the student cannot retry:
+    // Android will not install a differently signed app over this one. The line
+    // appears here, once, and only when that actually happened.
+    UpdateMemory.signatureRefused().then((refused) {
+      if (mounted && refused) setState(() => _signatureRefused = true);
+    });
+  }
 
   @override
   void dispose() {
@@ -190,6 +204,30 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             onChanged: _onCodeChanged,
             onSubmitted: (_) => _loginWithCode(),
           ),
+        if (_signatureRefused) ...[
+          const SizedBox(height: 8),
+          Row(
+            key: const Key('legacy-install-line'),
+            children: [
+              Icon(
+                Icons.info_outline_rounded,
+                size: 16,
+                color: BorhanColors.of(context).muted,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  legacyInstallHint,
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.5,
+                    color: BorhanColors.of(context).muted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
         const SizedBox(height: 8),
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 300),
@@ -411,7 +449,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
-  void _showMessage(String message) => showAppMessage(context, message);
+  void _showMessage(String message) => showAppMessage(
+    context,
+    // A phone refused because its id changed is usually a reinstall, so it also
+    // gets the "your copy is old" line. Nothing else does.
+    message == deviceRefusedMessage ? deviceRefusalNotice() : message,
+  );
 }
 
 /// مفتاح منزلق أنيق طالب/مدرس: مؤشر بنفسجي بينزلق تحت الاختيار.
