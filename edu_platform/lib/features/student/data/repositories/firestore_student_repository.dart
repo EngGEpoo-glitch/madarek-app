@@ -223,26 +223,18 @@ class FirestoreStudentRepository implements StudentRepository {
             'isUsed': true,
             'studentId': studentId,
             'usedAt': FieldValue.serverTimestamp(),
-            // Where the account's sign-in email will live once the student
-            // verifies it, so signing in with the code keeps working after
-            // verification replaces the synthetic address.
-            'loginEmail': normalizedEmail,
+            // Nothing else: the code document is readable by anyone holding the
+            // code, so the student's own address stays in their own record.
           });
       });
       registrationCommitted = true;
 
-      // Prove the student's email is real: Firebase mails a verification
-      // link to it, and only clicking that link moves the account's sign-in
-      // address onto it. Until then the synthetic address (and code sign-in)
-      // keeps working, and recoveryEmailVerified stays false. A failure here
-      // (the address already belongs to a teacher, say) never undoes a
-      // registration that already committed.
-      try {
-        await createdUser.verifyBeforeUpdateEmail(normalizedEmail);
-      } on FirebaseAuthException {
-        // Verification can be re-sent from the account screen later; the
-        // account itself is complete without it.
-      }
+      // The sign-in identity does not move. A student signs in with their
+      // student number and the code, and that is the only way in: Firebase's
+      // "verify and move the address" would make a student who confirmed an
+      // email unable to sign in with the code afterwards, because code sign-in
+      // uses the synthetic address. The recovery address is kept on the
+      // student's own record and proving it is a separate path.
 
       try {
         await _auth.signInWithEmailAndPassword(

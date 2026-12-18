@@ -302,15 +302,13 @@ service cloud.firestore {
         && request.resource.data.teacherId == resource.data.teacherId
         && request.resource.data.packageId == resource.data.packageId
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['isUsed', 'studentId', 'usedAt', 'loginEmail'])
+             .hasOnly(['isUsed', 'studentId', 'usedAt'])
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasAll(['isUsed', 'studentId', 'usedAt'])
-        // The address code sign-in follows once the student verifies their
-        // email. It may only ever be that student's own recovery address.
-        && (
-          !('loginEmail' in request.resource.data.keys())
-          || request.resource.data.loginEmail == student.recoveryEmail
-        )
+        // No personal field rides along. The code document is readable by
+        // whoever holds the code, so an address written here would be readable
+        // with it; the student's own record is where their email belongs.
+        && !('loginEmail' in request.resource.data.keys())
         && student.activationCode == codeId
         // The student the code is spent on must be the caller's own record, so
         // nobody can burn a code against somebody else's account.
