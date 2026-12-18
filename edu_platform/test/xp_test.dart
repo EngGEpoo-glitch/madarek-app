@@ -175,6 +175,7 @@ void main() {
 
     await tester.enterText(find.byType(TextField).first, 'ABC12345');
     await tester.tap(find.text('دخول'));
+    await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
 
     expect(find.text('نقاط الخبرة'), findsOneWidget);
