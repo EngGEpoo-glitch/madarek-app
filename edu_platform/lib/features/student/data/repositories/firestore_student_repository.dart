@@ -6,6 +6,7 @@ import '../../../../core/data/user_profile_cache.dart';
 import '../../../../core/device/device_identity.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../shared/models/student_account.dart';
+import '../../../../shared/utils/phone_country.dart';
 import '../../domain/models/student_profile.dart';
 import '../../domain/registration_validation.dart';
 import '../../domain/repositories/student_repository.dart';
@@ -38,6 +39,15 @@ class FirestoreStudentRepository implements StudentRepository {
           !expiresAt.toDate().isAfter(DateTime.now())) {
         throw const AppFailure('انتهت صلاحية كود التفعيل.');
       }
+      // A code must be activated within seven days of being generated; after
+      // that it is dead even if the package length has not run out.
+      final activationExpiresAt = data['activationExpiresAt'];
+      if (activationExpiresAt is Timestamp &&
+          !activationExpiresAt.toDate().isAfter(DateTime.now())) {
+        throw const AppFailure(
+          'عدّى ٧ أيام على إصدار الكود وانتهت صلاحيته. كلم مدرسك يعملك كود جديد.',
+        );
+      }
 
       final grades =
           (data['allowedGrades'] as List<dynamic>? ?? [])
@@ -68,10 +78,15 @@ class FirestoreStudentRepository implements StudentRepository {
     required String parentPhone,
     required String recoveryEmail,
     required int grade,
+    String parentPhoneCountryIso = 'EG',
   }) async {
     final normalizedCode = code.trim().toUpperCase();
     final normalizedName = name.trim();
-    final normalizedPhone = parentPhone.trim();
+    final phoneCountry = phoneCountryByIso(parentPhoneCountryIso);
+    // Stored with its dial code (+2010...) so the country is never guessed.
+    final normalizedPhone =
+        internationalParentPhone(parentPhone, phoneCountry) ??
+        parentPhone.trim();
     final normalizedEmail = recoveryEmail.trim().toLowerCase();
     // The same bounds the rules enforce, checked here so the student reads the
     // real reason instead of a flat refusal. The code's own grades are read
@@ -83,6 +98,7 @@ class FirestoreStudentRepository implements StudentRepository {
       recoveryEmail: normalizedEmail,
       grade: grade,
       allowedGrades: const <int>[],
+      parentPhoneCountryIso: parentPhoneCountryIso,
     );
     if (inputError != null && !inputError.contains('مش مربوط')) {
       throw AppFailure(inputError);
@@ -141,11 +157,23 @@ class FirestoreStudentRepository implements StudentRepository {
             !expiresAt.toDate().isAfter(DateTime.now())) {
           throw const AppFailure('انتهت صلاحية كود التفعيل.');
         }
-        // The plan runs to the end the code itself carries. That date was
-        // written by the server when the code was generated, so a phone whose
-        // clock is wrong cannot move the plan, and the value can never land
-        // past the length the rules allow for the package.
-        final subscriptionEndsAt = expiresAt;
+        final activationExpiresAt = codeData['activationExpiresAt'];
+        if (activationExpiresAt is Timestamp &&
+            !activationExpiresAt.toDate().isAfter(DateTime.now())) {
+          throw const AppFailure(
+            'عدّى ٧ أيام على إصدار الكود وانتهت صلاحيته. كلم مدرسك يعملك كود جديد.',
+          );
+        }
+        // The plan starts when the student activates, not when the code was
+        // printed: a code activated on day six still buys the whole package.
+        // Codes generated before durationDays was stamped on them keep the
+        // end date they carry.
+        final durationDays = (codeData['durationDays'] as num?)?.toInt();
+        final subscriptionEndsAt = durationDays != null && durationDays > 0
+            ? Timestamp.fromDate(
+                DateTime.now().add(Duration(days: durationDays)),
+              )
+            : expiresAt;
 
         // The rules accept a registration only when the grade is one of the
         // code's own grades. Say which grades the code covers instead of
@@ -161,6 +189,7 @@ class FirestoreStudentRepository implements StudentRepository {
           recoveryEmail: normalizedEmail,
           grade: grade,
           allowedGrades: codeGrades,
+          parentPhoneCountryIso: parentPhoneCountryIso,
         );
         if (gradeError != null) {
           throw AppFailure(gradeError);
@@ -174,7 +203,9 @@ class FirestoreStudentRepository implements StudentRepository {
             'teacherId': codeData['teacherId'],
             'grade': grade,
             'parentPhone': normalizedPhone,
+            'parentPhoneCountry': phoneCountry.iso,
             'recoveryEmail': normalizedEmail,
+            'recoveryEmailVerified': false,
             'subscriptionEndsAt': subscriptionEndsAt,
             'status': 'active',
             'deviceId': deviceId,
@@ -192,9 +223,26 @@ class FirestoreStudentRepository implements StudentRepository {
             'isUsed': true,
             'studentId': studentId,
             'usedAt': FieldValue.serverTimestamp(),
+            // Where the account's sign-in email will live once the student
+            // verifies it, so signing in with the code keeps working after
+            // verification replaces the synthetic address.
+            'loginEmail': normalizedEmail,
           });
       });
       registrationCommitted = true;
+
+      // Prove the student's email is real: Firebase mails a verification
+      // link to it, and only clicking that link moves the account's sign-in
+      // address onto it. Until then the synthetic address (and code sign-in)
+      // keeps working, and recoveryEmailVerified stays false. A failure here
+      // (the address already belongs to a teacher, say) never undoes a
+      // registration that already committed.
+      try {
+        await createdUser.verifyBeforeUpdateEmail(normalizedEmail);
+      } on FirebaseAuthException {
+        // Verification can be re-sent from the account screen later; the
+        // account itself is complete without it.
+      }
 
       try {
         await _auth.signInWithEmailAndPassword(
@@ -253,10 +301,26 @@ class FirestoreStudentRepository implements StudentRepository {
         throw const AppFailure('حساب الطالب غير نشط حاليًا.');
       }
 
+      // The subject comes from the teacher's record, never the student's
+      // guess: it is what the welcome card shows under the lesson name.
+      var subject = '';
+      final teacherId = data['teacherId'] as String? ?? '';
+      if (teacherId.isNotEmpty) {
+        try {
+          final teacher = await _firestore
+              .collection('teachers')
+              .doc(teacherId)
+              .get();
+          subject = teacher.data()?['subject'] as String? ?? '';
+        } on FirebaseException {
+          subject = '';
+        }
+      }
       return StudentProfile(
         id: studentId,
         name: data['name'] as String? ?? '',
-        teacherId: data['teacherId'] as String? ?? '',
+        teacherId: teacherId,
+        subject: subject,
         grade: (data['grade'] as num?)?.toInt() ?? 0,
         parentPhone: data['parentPhone'] as String? ?? '',
         subscriptionEndsAt: (data['subscriptionEndsAt'] as Timestamp?)
@@ -286,53 +350,63 @@ class FirestoreStudentRepository implements StudentRepository {
       final studentRef = _firestore.collection('students').doc(studentId);
       final codeRef = _firestore.collection('codes').doc(normalizedCode);
 
-      return await _firestore.runTransaction<Timestamp>((transaction) async {
-        final codeSnapshot = await transaction.get(codeRef);
-        final codeData = codeSnapshot.data();
-        if (codeData == null) {
-          throw const AppFailure('كود التجديد غير صحيح.');
-        }
-        if (codeData['isUsed'] != false) {
-          throw const AppFailure('الكود ده مستخدم بالفعل.');
-        }
-        final codeExpiry = codeData['expiresAt'];
-        if (codeExpiry is! Timestamp ||
-            !codeExpiry.toDate().isAfter(DateTime.now())) {
-          throw const AppFailure('انتهت صلاحية الكود.');
-        }
-        final packageSnapshot = await transaction.get(
-          _firestore
-              .collection('packages')
-              .doc(codeData['packageId'] as String? ?? ''),
-        );
-        final durationDays =
-            (packageSnapshot.data()?['durationDays'] as num?)?.toInt() ?? 0;
-        if (durationDays < 1) {
-          throw const AppFailure('الباقة المرتبطة بالكود غير صالحة.');
-        }
-        final studentSnapshot = await transaction.get(studentRef);
-        final currentExpiry = studentSnapshot.data()?['subscriptionEndsAt'];
-        final now = DateTime.now();
-        final from = currentExpiry is Timestamp &&
-                currentExpiry.toDate().isAfter(now)
-            ? currentExpiry.toDate()
-            : now;
-        final nextExpiry = from.add(Duration(days: durationDays));
+      return await _firestore
+          .runTransaction<Timestamp>((transaction) async {
+            final codeSnapshot = await transaction.get(codeRef);
+            final codeData = codeSnapshot.data();
+            if (codeData == null) {
+              throw const AppFailure('كود التجديد غير صحيح.');
+            }
+            if (codeData['isUsed'] != false) {
+              throw const AppFailure('الكود ده مستخدم بالفعل.');
+            }
+            final codeExpiry = codeData['expiresAt'];
+            if (codeExpiry is! Timestamp ||
+                !codeExpiry.toDate().isAfter(DateTime.now())) {
+              throw const AppFailure('انتهت صلاحية الكود.');
+            }
+            final activationExpiry = codeData['activationExpiresAt'];
+            if (activationExpiry is Timestamp &&
+                !activationExpiry.toDate().isAfter(DateTime.now())) {
+              throw const AppFailure(
+                'عدّى ٧ أيام على إصدار الكود وانتهت صلاحيته. كلم مدرسك يعملك كود جديد.',
+              );
+            }
+            final packageSnapshot = await transaction.get(
+              _firestore
+                  .collection('packages')
+                  .doc(codeData['packageId'] as String? ?? ''),
+            );
+            final durationDays =
+                (packageSnapshot.data()?['durationDays'] as num?)?.toInt() ?? 0;
+            if (durationDays < 1) {
+              throw const AppFailure('الباقة المرتبطة بالكود غير صالحة.');
+            }
+            final studentSnapshot = await transaction.get(studentRef);
+            final currentExpiry = studentSnapshot.data()?['subscriptionEndsAt'];
+            final now = DateTime.now();
+            final from =
+                currentExpiry is Timestamp &&
+                    currentExpiry.toDate().isAfter(now)
+                ? currentExpiry.toDate()
+                : now;
+            final nextExpiry = from.add(Duration(days: durationDays));
 
-        transaction
-          ..update(studentRef, {
-            'subscriptionEndsAt': Timestamp.fromDate(nextExpiry),
-            'lastRenewalCode': normalizedCode,
+            transaction
+              ..update(studentRef, {
+                'subscriptionEndsAt': Timestamp.fromDate(nextExpiry),
+                'lastRenewalCode': normalizedCode,
+              })
+              // Nothing but the bookkeeping goes on the code document: it can be
+              // read before signing in, so it may never carry a secret.
+              ..update(codeRef, {
+                'isUsed': true,
+                'studentId': studentId,
+                'usedAt': FieldValue.serverTimestamp(),
+              });
+            return Timestamp.fromDate(nextExpiry);
           })
-          // Nothing but the bookkeeping goes on the code document: it can be
-          // read before signing in, so it may never carry a secret.
-          ..update(codeRef, {
-            'isUsed': true,
-            'studentId': studentId,
-            'usedAt': FieldValue.serverTimestamp(),
-          });
-        return Timestamp.fromDate(nextExpiry);
-      }).then((value) => value.toDate());
+          .then((value) => value.toDate());
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تجديد الباقة.');
     }

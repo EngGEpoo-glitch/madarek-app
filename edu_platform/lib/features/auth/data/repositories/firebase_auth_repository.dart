@@ -50,8 +50,11 @@ class FirebaseAuthRepository implements AuthRepository {
 
     try {
       final profile = await _readProfile(user);
+      // A student whose email is verified signs in with that email and their
+      // code as the password; teachers and admins use email as before. The
+      // bare-identifier form stays student-only.
       final roleMatches = isEmailLogin
-          ? profile.role == UserRole.admin || profile.role == UserRole.teacher
+          ? true
           : profile.role == UserRole.student;
       if (!roleMatches) {
         await _auth.signOut();
@@ -65,13 +68,18 @@ class FirebaseAuthRepository implements AuthRepository {
       // with the way out (the teacher clears it).
       if (profile.role == UserRole.student) {
         final studentId = await _studentIdFor(user.uid);
-        final outcome = await DeviceBindingService(
-          firestore: _firestore,
-        ).enforce(studentId: studentId, deviceId: await currentDeviceId());
+        final outcome = await DeviceBindingService(firestore: _firestore)
+            .enforce(studentId: studentId, deviceId: await currentDeviceId());
         if (outcome == DeviceBindingOutcome.refused) {
           await _auth.signOut();
           return const AppError(AppFailure(deviceRefusedMessage));
         }
+        final planError = await _planRefusal(studentId);
+        if (planError != null) {
+          await _auth.signOut();
+          return AppError(AppFailure(planError));
+        }
+        await _markEmailVerifiedIfNeeded(user, studentId);
       }
 
       return AppSuccess(profile);
@@ -161,10 +169,8 @@ class FirebaseAuthRepository implements AuthRepository {
       }
 
       // One phone per code, and the plan has to still be running.
-      final outcome = await DeviceBindingService(firestore: _firestore).enforce(
-        studentId: studentId,
-        deviceId: await currentDeviceId(),
-      );
+      final outcome = await DeviceBindingService(firestore: _firestore)
+          .enforce(studentId: studentId, deviceId: await currentDeviceId());
       if (outcome == DeviceBindingOutcome.refused) {
         await _auth.signOut();
         return const AppError(AppFailure(deviceRefusedMessage));
@@ -176,6 +182,7 @@ class FirebaseAuthRepository implements AuthRepository {
         return AppError(AppFailure(planError));
       }
 
+      await _markEmailVerifiedIfNeeded(user, studentId);
       return AppSuccess(profile);
     } on FirebaseException catch (exception) {
       await _auth.signOut();
@@ -188,10 +195,32 @@ class FirebaseAuthRepository implements AuthRepository {
     }
   }
 
+  /// Records that the student's email proved itself. Firebase only sets
+  /// emailVerified after the link mailed to that address is clicked, and the
+  /// rules only accept this write when the token carries that proof, so the
+  /// flag cannot be faked from a modified client. Best-effort: a failure here
+  /// never blocks a sign-in that already succeeded.
+  Future<void> _markEmailVerifiedIfNeeded(User user, String studentId) async {
+    try {
+      if (!user.emailVerified) return;
+      final ref = _firestore.collection('students').doc(studentId);
+      final snapshot = await ref.get();
+      final data = snapshot.data();
+      if (data == null || data['recoveryEmailVerified'] == true) return;
+      if (data['recoveryEmail'] != user.email) return;
+      await ref.update({'recoveryEmailVerified': true});
+    } on FirebaseException {
+      // The next sign-in tries again.
+    }
+  }
+
   /// The message to show when the plan or the code no longer lets the student
   /// in, or null when it does.
   Future<String?> _planRefusal(String studentId) async {
-    final snapshot = await _firestore.collection('students').doc(studentId).get();
+    final snapshot = await _firestore
+        .collection('students')
+        .doc(studentId)
+        .get();
     final data = snapshot.data();
     if (data == null) return 'تعذر العثور على حساب الطالب.';
 
@@ -202,7 +231,10 @@ class FirebaseAuthRepository implements AuthRepository {
     }
     final activationCode = data['activationCode'];
     if (activationCode is String && activationCode.isNotEmpty) {
-      final code = await _firestore.collection('codes').doc(activationCode).get();
+      final code = await _firestore
+          .collection('codes')
+          .doc(activationCode)
+          .get();
       final expiresAt = code.data()?['expiresAt'];
       if (expiresAt is Timestamp && !expiresAt.toDate().isAfter(now)) {
         return 'مدة الكود خلصت، كلم مدرسك يجددلك، وبعد التجديد ادخل بكودك الأصلي.';
@@ -233,8 +265,7 @@ class FirebaseAuthRepository implements AuthRepository {
           'محاولات كثيرة في وقت قصير. انتظر قليلًا ثم أعد المحاولة.',
         'network-request-failed' =>
           'تعذر الاتصال بالشبكة. تحقق من الإنترنت ثم أعد المحاولة.',
-        _ =>
-          exception.message ?? 'تعذر إرسال رابط إعادة تعيين كلمة المرور.',
+        _ => exception.message ?? 'تعذر إرسال رابط إعادة تعيين كلمة المرور.',
       };
 
   @override

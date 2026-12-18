@@ -28,12 +28,15 @@ void main() {
       ),
     );
 
-    expect(find.text('امتحانات ودرجات ومتابعة من مدرستك'), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 1500));
+    // Splash is the logo alone now, no wordmark or slogan.
+    expect(find.bySemanticsLabel('شعار برهان'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 5600));
     await tester.pumpAndSettle();
 
-    expect(find.text('مرحبًا بك في برهان'), findsOneWidget);
-    await tester.tap(find.text('إنشاء حساب طالب جديد'));
+    expect(find.text('أهلًا بيك في برهان'), findsOneWidget);
+    await tester.ensureVisible(find.text('إنشاء حساب جديد كطالب'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('إنشاء حساب جديد كطالب'));
     await tester.pumpAndSettle();
     expect(find.text('تحقق من الكود'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'ABC12345');
@@ -54,9 +57,25 @@ void main() {
     ];
 
     for (final (index, (identifier, userName)) in roles.indexed) {
-      await tester.enterText(find.byType(TextField).first, identifier);
-      await tester.enterText(find.byType(TextField).last, 'test-password');
+      if (index == 2) {
+        // The student gate takes the code alone.
+        await tester.tap(find.text('طالب'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).first, 'ABC12345');
+      } else {
+        // Staff (and the admin, secretly) use the teacher gate.
+        await tester.tap(find.text('مدرس'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byType(TextField).first,
+          '$identifier@madarek.com',
+        );
+        await tester.enterText(find.byType(TextField).last, 'test-password');
+      }
+      await tester.ensureVisible(find.text('دخول'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('دخول'));
+      await tester.pump(const Duration(seconds: 6));
       await tester.pumpAndSettle();
 
       expect(
@@ -82,7 +101,7 @@ void main() {
 
       await tester.tap(find.byTooltip('تسجيل الخروج'));
       await tester.pumpAndSettle();
-      expect(find.text('مرحبًا بك في برهان'), findsOneWidget);
+      expect(find.text('أهلًا بيك في برهان'), findsOneWidget);
     }
   });
 }

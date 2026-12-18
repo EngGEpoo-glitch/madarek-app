@@ -231,7 +231,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'code', 'teacherId', 'packageId', 'allowedGrades',
-          'isUsed', 'expiresAt', 'createdAt'
+          'isUsed', 'expiresAt', 'createdAt',
+          'activationExpiresAt', 'durationDays'
         ])
         && data.code == codeId
         && codeId.matches('^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$')
@@ -247,7 +248,43 @@ service cloud.firestore {
         && data.isUsed == false
         && data.expiresAt is timestamp
         && data.expiresAt > request.time
-        && data.createdAt == request.time;
+        && data.createdAt == request.time
+        // A code must be activated within seven days of generation (a day of
+        // slack for clock skew). Codes from older builds carry no such field
+        // and keep the expiry they were sold with.
+        && (
+          !('activationExpiresAt' in data.keys())
+          || (
+            data.activationExpiresAt is timestamp
+            && data.activationExpiresAt > request.time
+            && data.activationExpiresAt
+                <= request.time + duration.value(8 * 86400, 's')
+          )
+        )
+        && (
+          !('durationDays' in data.keys())
+          || data.durationDays == packageData.durationDays
+        )
+        // The outer expiry may cover the activation window plus the package,
+        // never more, so a code cannot be minted with an endless life.
+        && data.expiresAt
+            <= request.time + duration.value(
+                 (packageData.durationDays + 8) * 86400, 's'
+               );
+    }
+
+    // True while a code may still be activated: inside its seven-day window
+    // when it has one, and before its outer expiry either way.
+    function codeStillActivatable(code) {
+      return code.expiresAt is timestamp
+        && code.expiresAt > request.time
+        && (
+          !('activationExpiresAt' in code.keys())
+          || (
+            code.activationExpiresAt is timestamp
+            && code.activationExpiresAt > request.time
+          )
+        );
     }
 
     function canRedeemCode(codeId) {
@@ -258,15 +295,22 @@ service cloud.firestore {
         && resource.data.teacherId is string
         && resource.data.packageId is string
         && resource.data.isUsed == false
-        && resource.data.expiresAt is timestamp
-        && resource.data.expiresAt > request.time
+        && codeStillActivatable(resource.data)
         && request.resource.data.isUsed == true
         && request.resource.data.studentId is string
         && request.resource.data.usedAt == request.time
         && request.resource.data.teacherId == resource.data.teacherId
         && request.resource.data.packageId == resource.data.packageId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isUsed', 'studentId', 'usedAt'])
-        && request.resource.data.diff(resource.data).affectedKeys().hasAll(['isUsed', 'studentId', 'usedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['isUsed', 'studentId', 'usedAt', 'loginEmail'])
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasAll(['isUsed', 'studentId', 'usedAt'])
+        // The address code sign-in follows once the student verifies their
+        // email. It may only ever be that student's own recovery address.
+        && (
+          !('loginEmail' in request.resource.data.keys())
+          || request.resource.data.loginEmail == student.recoveryEmail
+        )
         && student.activationCode == codeId
         // The student the code is spent on must be the caller's own record, so
         // nobody can burn a code against somebody else's account.
@@ -293,8 +337,7 @@ service cloud.firestore {
         && resource.data.packageId is string
         && resource.data.allowedGrades is list
         && resource.data.isUsed == false
-        && resource.data.expiresAt is timestamp
-        && resource.data.expiresAt > request.time;
+        && codeStillActivatable(resource.data);
     }
 
     // ------------------------------------------------------------------
@@ -303,6 +346,59 @@ service cloud.firestore {
     // A brand-new account may create its own students document, but only while
     // redeeming an unused activation code for that code's teacher and grade,
     // and only in the same transaction that marks that code as used.
+    // A realistic parent number. New builds send the international form with
+    // its country (+201012345678, parentPhoneCountry EG) and each supported
+    // country has its exact length: Egypt is +20 and ten digits starting
+    // 1[0125], so an eleven-digit local number passes and ten digits never
+    // does. A bare local number from an older build is held to the same
+    // Egyptian shape, or is a plausible foreign number without a trunk zero.
+    function validParentPhone(data) {
+      let phone = data.parentPhone;
+      return phone is string
+        && (
+          (
+            phone.matches('^\\+201[0125][0-9]{8}$')
+            && (!('parentPhoneCountry' in data.keys())
+                || data.parentPhoneCountry == 'EG')
+          )
+          || phone.matches('^\\+9665[0-9]{8}$')
+          || phone.matches('^\\+9715[0-9]{8}$')
+          || phone.matches('^\\+965[569][0-9]{7}$')
+          || phone.matches('^\\+974[3567][0-9]{7}$')
+          || phone.matches('^\\+9627[789][0-9]{7}$')
+          || phone.matches('^\\+9705[69][0-9]{7}$')
+          || phone.matches('^\\+961[37][0-9]{6,7}$')
+          || phone.matches('^\\+9647[3-9][0-9]{8}$')
+          || phone.matches('^\\+9639[0-9]{8}$')
+          || phone.matches('^\\+9677[0-9]{8}$')
+          || phone.matches('^\\+2189[1-5][0-9]{7}$')
+          || phone.matches('^\\+213[567][0-9]{8}$')
+          || phone.matches('^\\+212[67][0-9]{8}$')
+          || phone.matches('^\\+216[24579][0-9]{7}$')
+          || phone.matches('^\\+2499[0-9]{8}$')
+          || phone.matches('^\\+968[79][0-9]{7}$')
+          || phone.matches('^\\+973[36][0-9]{7}$')
+          || phone.matches('^01[0125][0-9]{8}$')
+          || phone.matches('^[1-9][0-9]{7,14}$')
+        );
+    }
+
+    // The student records that their email proved itself. Only Firebase can
+    // put email_verified on the token, and only after the link mailed to
+    // that exact address is clicked, so this flag cannot be faked.
+    function validEmailVerificationMark(studentId) {
+      let current = resource.data;
+      let next = request.resource.data;
+      return isStudent()
+        && authenticatedStudentId() == studentId
+        && current.authUid == request.auth.uid
+        && next.diff(current).affectedKeys()
+             .hasOnly(['recoveryEmailVerified'])
+        && next.recoveryEmailVerified == true
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == current.recoveryEmail;
+    }
+
     function validStudentRegistration(studentId) {
       let data = request.resource.data;
       let code = get(codePath(data.activationCode)).data;
@@ -313,7 +409,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'studentId', 'authUid', 'name', 'teacherId', 'grade',
-          'parentPhone', 'recoveryEmail', 'subscriptionEndsAt', 'status',
+          'parentPhone', 'parentPhoneCountry', 'recoveryEmail',
+          'recoveryEmailVerified', 'subscriptionEndsAt', 'status',
           'deviceId', 'activationCode', 'createdAt', 'totalScore'
         ])
         // The phone the code is tied to. Optional, like recoveryEmail, so a
@@ -349,9 +446,14 @@ service cloud.firestore {
         && data.grade is int
         && data.grade >= 1
         && data.grade <= 12
-        && data.parentPhone is string
-        && data.parentPhone.size() >= 6
-        && data.parentPhone.size() <= 20
+        && validParentPhone(data)
+        // Nobody registers already verified: the flag only turns true after
+        // Firebase mails the address and the link is clicked (see
+        // validEmailVerificationMark).
+        && (
+          !('recoveryEmailVerified' in data.keys())
+          || data.recoveryEmailVerified == false
+        )
         && data.status == 'active'
         && data.totalScore == 0
         && data.activationCode is string
@@ -359,8 +461,7 @@ service cloud.firestore {
         && data.createdAt == request.time
         && code.teacherId == data.teacherId
         && code.isUsed == false
-        && code.expiresAt is timestamp
-        && code.expiresAt > request.time
+        && codeStillActivatable(code)
         && data.grade in code.allowedGrades
         // The plan ends when the package says it does: not in the past, and not
         // longer than the package the code was sold with (a day of slack for a
@@ -488,8 +589,7 @@ service cloud.firestore {
       return signedIn()
         && resource.data.code == codeId
         && resource.data.isUsed == false
-        && resource.data.expiresAt is timestamp
-        && resource.data.expiresAt > request.time
+        && codeStillActivatable(resource.data)
         && request.resource.data.isUsed == true
         && request.resource.data.usedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys()
@@ -605,7 +705,7 @@ service cloud.firestore {
              .hasAll(['subscriptionEndsAt', 'lastRenewalCode'])
         && codeId is string
         && code.isUsed == false
-        && code.expiresAt > request.time
+        && codeStillActivatable(code)
         && codeAfter.isUsed == true
         && codeAfter.studentId == studentId
         && next.subscriptionEndsAt is timestamp
@@ -1001,7 +1101,8 @@ service cloud.firestore {
       // administrator, which may only move the end date.
       allow update: if isAdmin() || validRenewal(studentId)
         || validDeviceBinding(studentId) || validDeviceReset(studentId)
-        || validStudentArchive(studentId) || validSubmissionCounter(studentId);
+        || validStudentArchive(studentId) || validSubmissionCounter(studentId)
+        || validEmailVerificationMark(studentId);
       // A teacher never deletes a student: the record is archived instead, so a
       // term's work cannot disappear because someone tapped the wrong thing.
       // An administrator keeps the delete, but not for a student who has work

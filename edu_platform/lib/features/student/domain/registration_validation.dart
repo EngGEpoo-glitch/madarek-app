@@ -11,8 +11,8 @@
 /// `firestore.rules`; if that function changes, this one has to change with it.
 library;
 
-const int _minPhoneLength = 6;
-const int _maxPhoneLength = 20;
+import '../../../shared/utils/phone_country.dart';
+
 const int _maxNameLength = 120;
 const int _codeLength = 8;
 
@@ -26,6 +26,7 @@ String? registrationInputError({
   required String recoveryEmail,
   required int? grade,
   required List<int> allowedGrades,
+  String parentPhoneCountryIso = 'EG',
 }) {
   final normalizedCode = code.trim();
   if (normalizedCode.length != _codeLength) {
@@ -40,11 +41,13 @@ String? registrationInputError({
     return 'اسم الطالب أطول من المسموح.';
   }
 
-  final normalizedPhone = parentPhone.trim();
-  if (normalizedPhone.length < _minPhoneLength ||
-      normalizedPhone.length > _maxPhoneLength) {
-    return 'رقم ولي الأمر لازم يكون بين ٦ و٢٠ رقم.';
-  }
+  // The parent number has to be a real number for the chosen country: Egypt
+  // is eleven digits, and ten is refused here and in the rules alike.
+  final phoneError = parentPhoneError(
+    parentPhone,
+    phoneCountryByIso(parentPhoneCountryIso),
+  );
+  if (phoneError != null) return phoneError;
 
   final normalizedEmail = recoveryEmail.trim();
   if (normalizedEmail.length < 5 ||

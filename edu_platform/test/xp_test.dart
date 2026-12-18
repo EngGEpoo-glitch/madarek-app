@@ -170,12 +170,12 @@ void main() {
         child: const MadarekApp(),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump(const Duration(milliseconds: 5600));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextField).first, 'student-001');
-    await tester.enterText(find.byType(TextField).last, 'test-password');
+    await tester.enterText(find.byType(TextField).first, 'ABC12345');
     await tester.tap(find.text('دخول'));
+    await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
 
     expect(find.text('نقاط الخبرة'), findsOneWidget);

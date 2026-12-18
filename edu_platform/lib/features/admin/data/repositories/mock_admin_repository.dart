@@ -21,6 +21,7 @@ class MockAdminRepository implements AdminRepository {
       allowedGrades: [3],
       isActive: true,
       studentCount: 128,
+      subject: 'رياضيات',
     ),
     TeacherProfile(
       id: 'teacher-002',
@@ -84,6 +85,7 @@ class MockAdminRepository implements AdminRepository {
     required String phone,
     required List<int> allowedGrades,
     String? initialPassword,
+    String subject = '',
   }) async {
     final index = _teachers.indexWhere((teacher) => teacher.id == teacherId);
     final previous = index < 0 ? null : _teachers[index];
@@ -92,6 +94,7 @@ class MockAdminRepository implements AdminRepository {
       name: name.trim(),
       email: email.trim(),
       phone: phone.trim(),
+      subject: subject.trim(),
       allowedGrades: List.unmodifiable(allowedGrades),
       isActive: previous?.isActive ?? true,
       studentCount: previous?.studentCount ?? 0,
@@ -130,6 +133,7 @@ class MockAdminRepository implements AdminRepository {
   Future<List<String>> generateCodes({
     required String teacherId,
     required String packageId,
+    int count = 50,
   }) async {
     if (!_teachers.any((teacher) => teacher.id == teacherId) ||
         !_packages.any((package) => package.id == packageId)) {
@@ -138,7 +142,7 @@ class MockAdminRepository implements AdminRepository {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final random = Random.secure();
     final codes = <String>{};
-    while (codes.length < 50) {
+    while (codes.length < count) {
       codes.add(
         List.generate(
           8,

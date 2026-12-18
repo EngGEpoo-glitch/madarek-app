@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_message.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
@@ -11,6 +13,7 @@ import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
 import '../../../../core/widgets/app_password_field.dart';
 import '../../domain/models/teacher_profile.dart';
+import '../../domain/teacher_email_suggestion.dart';
 import '../providers/admin_providers.dart';
 
 class TeacherManagementPage extends ConsumerWidget {
@@ -31,7 +34,13 @@ class TeacherManagementPage extends ConsumerWidget {
           AppButton.primary(
             label: 'إضافة مدرس',
             icon: Icons.person_add_alt_1_rounded,
-            onPressed: () => _openTeacherForm(context, ref),
+            onPressed: () => _openTeacherForm(
+              context,
+              ref,
+              existingEmails: {
+                for (final t in state.teachers) t.email.toLowerCase(),
+              },
+            ),
           ),
           const SizedBox(height: 14),
           if (state.teachers.isEmpty)
@@ -66,7 +75,7 @@ class TeacherManagementPage extends ConsumerWidget {
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   subtitle: Text(
-                    '${teacher.email}\n${teacher.studentCount} طالب • الصفوف ${teacher.allowedGrades.join('، ')}',
+                    '${teacher.email}${teacher.subject.isEmpty ? '' : ' • ${teacher.subject}'}\n${teacher.studentCount} طالب • الصفوف ${teacher.allowedGrades.join('، ')}',
                   ),
                   isThreeLine: true,
                   trailing: IconButton(
@@ -108,10 +117,12 @@ class TeacherManagementPage extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref, {
     TeacherProfile? teacher,
+    Set<String> existingEmails = const {},
   }) async {
     final saved = await showDialog<bool>(
       context: context,
-      builder: (context) => _TeacherFormDialog(teacher: teacher),
+      builder: (context) =>
+          _TeacherFormDialog(teacher: teacher, existingEmails: existingEmails),
     );
     if (saved == true) {
       ref.invalidate(teachersProvider);
@@ -124,9 +135,13 @@ class TeacherManagementPage extends ConsumerWidget {
 }
 
 class _TeacherFormDialog extends ConsumerStatefulWidget {
-  const _TeacherFormDialog({this.teacher});
+  const _TeacherFormDialog({this.teacher, this.existingEmails = const {}});
 
   final TeacherProfile? teacher;
+
+  /// Emails already taken, so a suggestion never collides with a teacher who
+  /// is already on the platform.
+  final Set<String> existingEmails;
 
   @override
   ConsumerState<_TeacherFormDialog> createState() => _TeacherFormDialogState();
@@ -142,15 +157,38 @@ class _TeacherFormDialogState extends ConsumerState<_TeacherFormDialog> {
   late final _phoneController = TextEditingController(
     text: widget.teacher?.phone ?? '',
   );
+  late final _subjectController = TextEditingController(
+    text: widget.teacher?.subject ?? '',
+  );
   final _passwordController = TextEditingController();
   late final Set<int> _selectedGrades = {...?widget.teacher?.allowedGrades};
   bool _isSaving = false;
+
+  /// True once the admin types an email by hand; suggestions stop overwriting
+  /// it from then on, the way Google's suggestions behave.
+  bool _emailEditedByHand = false;
+  List<String> _emailSuggestions = const [];
+
+  void _onNameChanged(String name) {
+    if (widget.teacher != null) return;
+    final suggestions = suggestTeacherEmails(
+      name,
+      takenEmails: widget.existingEmails,
+    );
+    setState(() {
+      _emailSuggestions = suggestions;
+      if (!_emailEditedByHand && suggestions.isNotEmpty) {
+        _emailController.text = suggestions.first;
+      }
+    });
+  }
 
   @override
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
     _phoneController.dispose();
+    _subjectController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -169,6 +207,7 @@ class _TeacherFormDialogState extends ConsumerState<_TeacherFormDialog> {
               TextField(
                 controller: _nameController,
                 textCapitalization: TextCapitalization.words,
+                onChanged: _onNameChanged,
                 decoration: const InputDecoration(labelText: 'اسم المدرس'),
               ),
               const SizedBox(height: 10),
@@ -181,18 +220,48 @@ class _TeacherFormDialogState extends ConsumerState<_TeacherFormDialog> {
                 readOnly: widget.teacher != null,
                 enabled: widget.teacher == null,
                 keyboardType: TextInputType.emailAddress,
+                textDirection: TextDirection.ltr,
+                onChanged: (_) => _emailEditedByHand = true,
                 decoration: InputDecoration(
                   labelText: 'البريد الإلكتروني',
                   helperText: widget.teacher == null
-                      ? null
+                      ? 'بنقترحه من اسم المدرس، وتقدر تعدّله براحتك.'
                       : 'إيميل الدخول مش بيتغير من هنا.',
                 ),
               ),
+              if (widget.teacher == null && _emailSuggestions.length > 1) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final suggestion in _emailSuggestions)
+                      ActionChip(
+                        label: Text(
+                          suggestion,
+                          textDirection: TextDirection.ltr,
+                        ),
+                        onPressed: () => setState(() {
+                          _emailController.text = suggestion;
+                          _emailEditedByHand = true;
+                        }),
+                      ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 10),
               TextField(
                 controller: _phoneController,
                 keyboardType: TextInputType.phone,
                 decoration: const InputDecoration(labelText: 'رقم الهاتف'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _subjectController,
+                decoration: const InputDecoration(
+                  labelText: 'المادة اللي بيدرّسها',
+                  helperText: 'بتظهر لطلابه تحت اسم الدرس، زي رياضيات.',
+                ),
               ),
               if (widget.teacher == null) ...[
                 const SizedBox(height: 10),
@@ -269,6 +338,7 @@ class _TeacherFormDialogState extends ConsumerState<_TeacherFormDialog> {
             phone: phone,
             allowedGrades: _selectedGrades.toList()..sort(),
             initialPassword: widget.teacher == null ? password : null,
+            subject: _subjectController.text.trim(),
           );
       if (mounted) Navigator.pop(context, true);
     } on AppFailure catch (failure) {
@@ -302,7 +372,10 @@ class _EmptyPanel extends StatelessWidget {
           const SizedBox(height: 10),
           Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
-          Text(subtitle, style: TextStyle(color: BorhanColors.of(context).muted)),
+          Text(
+            subtitle,
+            style: TextStyle(color: BorhanColors.of(context).muted),
+          ),
         ],
       ),
     );

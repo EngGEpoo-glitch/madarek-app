@@ -7,6 +7,7 @@ class TeacherProfile {
     required this.allowedGrades,
     required this.isActive,
     required this.studentCount,
+    this.subject = '',
   });
 
   final String id;
@@ -17,6 +18,9 @@ class TeacherProfile {
   final bool isActive;
   final int studentCount;
 
+  /// The subject this teacher teaches; shown to their students.
+  final String subject;
+
   TeacherProfile copyWith({int? studentCount}) => TeacherProfile(
     id: id,
     name: name,
@@ -25,5 +29,6 @@ class TeacherProfile {
     allowedGrades: allowedGrades,
     isActive: isActive,
     studentCount: studentCount ?? this.studentCount,
+    subject: subject,
   );
 }
