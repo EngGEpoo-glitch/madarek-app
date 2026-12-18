@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -38,6 +39,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _passwordController = TextEditingController();
   bool _isSubmitting = false;
   String? _greetingName;
+  String? _scanCode;
+  int _scanIndex = -1;
+  bool? _scanOk;
+  int _shakeTick = 0;
   int _failedAttempts = 0;
   DateTime? _lockedUntil;
   Timer? _debounce;
@@ -158,78 +163,88 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       key: const ValueKey('student'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          controller: _codeController,
-          textCapitalization: TextCapitalization.characters,
-          textDirection: TextDirection.ltr,
-          textAlign: TextAlign.center,
-          maxLength: 8,
-          style: const TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 3,
+        if (_scanCode != null)
+          _CodeScanView(
+            code: _scanCode!,
+            index: _scanIndex,
+            ok: _scanOk,
+            shakeTick: _shakeTick,
+          )
+        else
+          TextField(
+            controller: _codeController,
+            textCapitalization: TextCapitalization.characters,
+            textDirection: TextDirection.ltr,
+            textAlign: TextAlign.center,
+            maxLength: 8,
+            style: const TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 3,
+            ),
+            decoration: const InputDecoration(
+              labelText: 'كود الطالب',
+              counterText: '',
+              prefixIcon: Icon(Icons.confirmation_number_outlined),
+            ),
+            onChanged: _onCodeChanged,
+            onSubmitted: (_) => _loginWithCode(),
           ),
-          decoration: const InputDecoration(
-            labelText: 'كود الطالب',
-            counterText: '',
-            prefixIcon: Icon(Icons.confirmation_number_outlined),
-          ),
-          onChanged: _onCodeChanged,
-          onSubmitted: (_) => _loginWithCode(),
-        ),
         const SizedBox(height: 8),
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 300),
           child: _greetingName != null
-              ? Container(
-                  key: const ValueKey('greeting'),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.success.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: colors.success.withValues(alpha: 0.45),
+              ? _GoldBurst(
+                  child: Container(
+                    key: const ValueKey('greeting'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
                     ),
-                  ),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        backgroundColor: colors.success,
-                        child: Text(
-                          _greetingName!.characters.first,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w900,
+                    decoration: BoxDecoration(
+                      color: colors.success.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: colors.success.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          backgroundColor: colors.success,
+                          child: Text(
+                            _greetingName!.characters.first,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w900,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _greetingName!,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _greetingName!,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
-                            ),
-                            Text(
-                              'تم التعرف على حسابك',
-                              style: TextStyle(
-                                color: colors.success,
-                                fontSize: 12,
+                              Text(
+                                'تم التعرف على حسابك',
+                                style: TextStyle(
+                                  color: colors.success,
+                                  fontSize: 12,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                      Icon(Icons.verified_rounded, color: colors.success),
-                    ],
+                        Icon(Icons.verified_rounded, color: colors.success),
+                      ],
+                    ),
                   ),
                 )
               : Text(
@@ -298,16 +313,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   void _onCodeChanged(String value) {
+    // التعرف على الحساب بعد دوس «دخول» بس، مش أثناء الكتابة.
     setState(() => _greetingName = null);
-    _debounce?.cancel();
-    // أول ما الكود يكتمل يدخل لوحده، بعد لحظة هدوء عشان الكتابة تخلص.
-    if (value.trim().length == 8 && !_isSubmitting && !_locked) {
-      _debounce = Timer(const Duration(milliseconds: 450), _loginWithCode);
-    }
   }
 
   Future<void> _loginWithCode() async {
-    _debounce?.cancel();
     final code = _codeController.text.trim().toUpperCase();
     if (code.length != 8) {
       _showMessage('كود الطالب ٨ حروف، راجعه وكتبه كامل.');
@@ -317,25 +327,69 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       _showMessage('محاولات كتير غلط، استنى شوية وحاول تاني.');
       return;
     }
-    setState(() => _isSubmitting = true);
-    try {
-      await ref.read(authControllerProvider.notifier).loginWithCode(code);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    setState(() {
+      _isSubmitting = true;
+      _greetingName = null;
+      _scanCode = code;
+      _scanIndex = -1;
+      _scanOk = null;
+    });
+    // الفحص البصري ماشي بالتوازي مع التحقق الحقيقي، والنتيجة
+    // (ختم صح/احمرار) ما تظهرش إلا بعد رد التحقق نفسه.
+    final auth = ref
+        .read(authControllerProvider.notifier)
+        .loginWithCode(code)
+        .then<Object?>((_) => null)
+        .catchError((Object e) => e);
+    if (!reduceMotion) {
+      await Future<void>.delayed(const Duration(milliseconds: 380));
+      for (var i = 0; i < code.length; i++) {
+        if (!mounted) return;
+        setState(() => _scanIndex = i);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+    }
+    final error = await auth;
+    if (!mounted) return;
+    if (error == null) {
       final user = ref.read(authControllerProvider);
-      if (!mounted || user == null) return;
+      if (user == null) return;
       _failedAttempts = 0;
-      setState(() => _greetingName = user.name);
-      await Future<void>.delayed(const Duration(milliseconds: 700));
+      setState(() {
+        _scanOk = true;
+        _scanIndex = code.length;
+      });
+      await Future<void>.delayed(
+        Duration(milliseconds: reduceMotion ? 100 : 650),
+      );
+      if (!mounted) return;
+      setState(() {
+        _scanCode = null;
+        _greetingName = user.name;
+      });
+      await Future<void>.delayed(
+        Duration(milliseconds: reduceMotion ? 150 : 950),
+      );
       if (mounted) context.go(user.role.route);
-    } on AppFailure catch (failure) {
+    } else {
       _failedAttempts++;
       if (_failedAttempts >= 5) {
         _lockedUntil = DateTime.now().add(const Duration(seconds: 60));
         _failedAttempts = 0;
       }
-      _showMessage(failure.message);
-    } finally {
-      if (mounted) setState(() => _isSubmitting = false);
+      setState(() {
+        _scanOk = false;
+        _shakeTick++;
+      });
+      await Future<void>.delayed(
+        Duration(milliseconds: reduceMotion ? 100 : 700),
+      );
+      if (!mounted) return;
+      setState(() => _scanCode = null);
+      if (error is AppFailure) _showMessage(error.message);
     }
+    if (mounted) setState(() => _isSubmitting = false);
   }
 
   Future<void> _loginTeacher() async {
@@ -434,6 +488,220 @@ class _GateSegmented extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// فحص الكود: المستطيل يكبر، خط ليزر دهبي يمسح كل حرف، الحرف يتقلب،
+/// وبعد نجاح التحقق الحقيقي كل حرف يتختم بصح؛ الغلط احمرار واهتزاز.
+class _CodeScanView extends StatelessWidget {
+  const _CodeScanView({
+    required this.code,
+    required this.index,
+    required this.ok,
+    required this.shakeTick,
+  });
+
+  final String code;
+  final int index;
+  final bool? ok;
+  final int shakeTick;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = BorhanColors.of(context);
+    final cells = Row(
+      textDirection: TextDirection.ltr,
+      children: [
+        for (var i = 0; i < code.length; i++) ...[
+          if (i > 0) const SizedBox(width: 6),
+          Expanded(
+            child: _ScanCell(
+              char: code[i],
+              active: i == index && ok == null,
+              stamped: ok == true,
+              bad: ok == false,
+            ),
+          ),
+        ],
+      ],
+    );
+    return TweenAnimationBuilder<double>(
+      key: ValueKey('shake-$shakeTick'),
+      tween: Tween(begin: 0, end: ok == false ? 1 : 0),
+      duration: const Duration(milliseconds: 450),
+      builder: (context, value, child) => Transform.translate(
+        offset: Offset(math.sin(value * math.pi * 4) * 7 * (1 - value), 0),
+        child: child,
+      ),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
+        decoration: BoxDecoration(
+          color: colors.inset,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: ok == false
+                ? colors.danger
+                : colors.gold.withValues(alpha: 0.55),
+            width: 1.4,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: (ok == false ? colors.danger : colors.gold).withValues(
+                alpha: 0.25,
+              ),
+              blurRadius: 22,
+            ),
+          ],
+        ),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            cells,
+            if (ok == null && index >= 0)
+              Positioned.fill(
+                child: AnimatedAlign(
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeInOut,
+                  alignment: Alignment(-1 + 2 * (index + 0.5) / code.length, 0),
+                  child: Container(
+                    width: 3,
+                    height: 62,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.transparent,
+                          Color(0xFFFFC53D),
+                          Colors.transparent,
+                        ],
+                      ),
+                      boxShadow: const [
+                        BoxShadow(color: Color(0xFFFFC53D), blurRadius: 14),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ScanCell extends StatelessWidget {
+  const _ScanCell({
+    required this.char,
+    required this.active,
+    required this.stamped,
+    required this.bad,
+  });
+
+  final String char;
+  final bool active;
+  final bool stamped;
+  final bool bad;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = BorhanColors.of(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: active || stamped ? 1 : 0),
+      duration: const Duration(milliseconds: 300),
+      builder: (context, value, child) {
+        final flip = math.sin(value * math.pi) * 0.9;
+        return Transform(
+          alignment: Alignment.center,
+          transform: Matrix4.identity()
+            ..setEntry(3, 2, 0.004)
+            ..rotateY(flip)
+            ..translateByDouble(0, -4 * value, 0, 1)
+            ..scaleByDouble(1 + 0.07 * value, 1 + 0.07 * value, 1, 1),
+          child: child,
+        );
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        height: 42,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: stamped
+              ? colors.success.withValues(alpha: 0.18)
+              : bad
+              ? colors.danger.withValues(alpha: 0.16)
+              : active
+              ? colors.gold.withValues(alpha: 0.2)
+              : colors.card,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(
+            color: stamped
+                ? colors.success
+                : bad
+                ? colors.danger
+                : active
+                ? colors.gold
+                : colors.hairline,
+          ),
+        ),
+        child: Text(
+          stamped ? '✓' : char,
+          style: TextStyle(
+            fontSize: 19,
+            fontWeight: FontWeight.w900,
+            color: stamped
+                ? colors.success
+                : bad
+                ? colors.danger
+                : colors.ink,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// انفجار دهبي صغير حوالين كارت الترحيب لحظة التعرف على الطالب.
+class _GoldBurst extends StatelessWidget {
+  const _GoldBurst({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 900),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, child) => Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.center,
+        children: [
+          child!,
+          for (var i = 0; i < 14; i++)
+            Transform.translate(
+              offset: Offset(
+                math.cos(i * 2.4) * 130 * value,
+                math.sin(i * 2.4) * 70 * value - 30 * value,
+              ),
+              child: Opacity(
+                opacity: (1 - value).clamp(0, 1),
+                child: Text(
+                  '✦',
+                  style: TextStyle(
+                    color: const Color(0xFFFFC53D),
+                    fontSize: 9 + (i % 4) * 3,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+      child: child,
     );
   }
 }
