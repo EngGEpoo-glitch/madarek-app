@@ -8,6 +8,8 @@ import '../../features/update/presentation/widgets/update_widgets.dart';
 import '../../shared/models/app_user.dart';
 import '../theme/app_theme.dart';
 import '../theme/borhan_theme.dart';
+import 'borhan_logo.dart';
+import 'theme_toggle_button.dart';
 
 class _Destination {
   const _Destination({
@@ -89,11 +91,7 @@ class RoleDashboard extends ConsumerWidget {
       _Destination(
         label: 'المزيد',
         icon: Icons.grid_view_rounded,
-        routes: [
-          '/teacher/reports',
-          '/teacher/honor-roll',
-          '/teacher/support',
-        ],
+        routes: ['/teacher/reports', '/teacher/honor-roll', '/teacher/support'],
         opensMore: true,
       ),
     ],
@@ -140,13 +138,7 @@ class RoleDashboard extends ConsumerWidget {
                 color: AppTheme.primary,
                 borderRadius: BorderRadius.circular(14),
               ),
-              child: Image.asset(
-                'assets/brand/mark.png',
-                width: 26,
-                height: 26,
-                filterQuality: FilterQuality.high,
-                semanticLabel: 'برهان',
-              ),
+              child: BorhanLogo(size: 26),
             ),
             const SizedBox(width: 11),
             Expanded(
@@ -170,6 +162,7 @@ class RoleDashboard extends ConsumerWidget {
           ],
         ),
         actions: [
+          const ThemeToggleButton(),
           IconButton(
             tooltip: 'الحساب',
             onPressed: () => _showAccountSheet(context, ref, user),

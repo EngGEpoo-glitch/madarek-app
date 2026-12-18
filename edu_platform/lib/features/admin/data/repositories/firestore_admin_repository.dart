@@ -18,7 +18,9 @@ class FirestoreAdminRepository implements AdminRepository {
   final FirebaseFirestore _firestore;
   final FirebaseAuth _auth;
   static const _codeAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  static const _codeBatchSize = 50;
+
+  /// Days a generated code stays activatable.
+  static const codeActivationDays = 7;
 
   @override
   Future<AdminStats> getStats() async {
@@ -61,6 +63,7 @@ class FirestoreAdminRepository implements AdminRepository {
               name: data['name'] as String? ?? '',
               email: data['email'] as String? ?? '',
               phone: data['phone'] as String? ?? '',
+              subject: data['subject'] as String? ?? '',
               allowedGrades: (data['allowedGrades'] as List<dynamic>? ?? [])
                   .whereType<num>()
                   .map((grade) => grade.toInt())
@@ -113,6 +116,7 @@ class FirestoreAdminRepository implements AdminRepository {
     required String phone,
     required List<int> allowedGrades,
     String? initialPassword,
+    String subject = '',
   }) async {
     final teachers = _firestore.collection('teachers');
     final isNewTeacher = teacherId == null || teacherId.isEmpty;
@@ -127,6 +131,7 @@ class FirestoreAdminRepository implements AdminRepository {
       'name': name.trim(),
       'email': email.trim(),
       'phone': phone.trim(),
+      'subject': subject.trim(),
       'allowedGrades': allowedGrades,
       'status': 'active',
     };
@@ -178,6 +183,7 @@ class FirestoreAdminRepository implements AdminRepository {
         name: name.trim(),
         email: email.trim(),
         phone: phone.trim(),
+        subject: subject.trim(),
         allowedGrades: List.unmodifiable(allowedGrades),
         isActive: true,
         studentCount: (existing.data()?['studentCount'] as num?)?.toInt() ?? 0,
@@ -265,7 +271,13 @@ class FirestoreAdminRepository implements AdminRepository {
   Future<List<String>> generateCodes({
     required String teacherId,
     required String packageId,
+    int count = 50,
   }) async {
+    if (count < 1 || count > AdminRepository.maxCodeBatch) {
+      throw AppFailure(
+        'عدد الأكواد لازم يكون بين ١ و${AdminRepository.maxCodeBatch} في المرة الواحدة.',
+      );
+    }
     try {
       final teacherRef = _firestore.collection('teachers').doc(teacherId);
       final packageRef = _firestore.collection('packages').doc(packageId);
@@ -290,11 +302,21 @@ class FirestoreAdminRepository implements AdminRepository {
       }
 
       for (var attempt = 0; attempt < 5; attempt++) {
-        final codes = _createUniqueCodes(_codeBatchSize);
+        final codes = _createUniqueCodes(count);
         final references = codes
             .map((code) => _firestore.collection('codes').doc(code))
             .toList(growable: false);
-        final expiresAt = DateTime.now().add(Duration(days: durationDays));
+        final now = DateTime.now();
+        // Two different clocks: the code must be activated within seven
+        // days of generation, and the package itself runs for durationDays
+        // from activation. expiresAt stays as the outer bound older builds
+        // already check.
+        final expiresAt = now.add(
+          Duration(days: durationDays + codeActivationDays),
+        );
+        final activationExpiresAt = now.add(
+          const Duration(days: codeActivationDays),
+        );
         final collision = await _firestore.runTransaction<bool>((
           transaction,
         ) async {
@@ -313,6 +335,8 @@ class FirestoreAdminRepository implements AdminRepository {
               'allowedGrades': allowedGrades,
               'isUsed': false,
               'expiresAt': Timestamp.fromDate(expiresAt),
+              'activationExpiresAt': Timestamp.fromDate(activationExpiresAt),
+              'durationDays': durationDays,
               'createdAt': createdAt,
             });
           }

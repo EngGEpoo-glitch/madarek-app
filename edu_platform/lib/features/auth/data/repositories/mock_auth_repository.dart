@@ -24,7 +24,9 @@ class MockAuthRepository implements AuthRepository {
 
     try {
       final user = MockData.users.firstWhere(
-        (user) => user.id == identifier.trim(),
+        (user) =>
+            user.id == identifier.trim() ||
+            '${user.id}@madarek.com' == identifier.trim().toLowerCase(),
       );
       _currentUser = user;
       _authChanges.add(user);

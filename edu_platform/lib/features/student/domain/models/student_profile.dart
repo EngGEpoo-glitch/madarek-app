@@ -6,6 +6,7 @@ class StudentProfile {
     required this.grade,
     required this.parentPhone,
     this.subscriptionEndsAt,
+    this.subject = '',
   });
 
   final String id;
@@ -13,6 +14,10 @@ class StudentProfile {
   final String teacherId;
   final int grade;
   final String parentPhone;
+
+  /// The subject the student's teacher teaches (رياضيات، فيزياء...), from the
+  /// teacher's own record. Empty until the admin sets it.
+  final String subject;
 
   /// The date the plan was paid through. Null on an account that predates
   /// plans, which the rules treat as paid.

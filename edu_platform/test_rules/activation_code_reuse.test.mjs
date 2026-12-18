@@ -90,7 +90,7 @@ const studentFields = (sid, uid, code) => ({
   name: 'طالب',
   teacherId: TEACHER,
   grade: 3,
-  parentPhone: '0100000002',
+  parentPhone: '01000000002',
   status: 'active',
   deviceId: 'a'.repeat(32),
   activationCode: code,

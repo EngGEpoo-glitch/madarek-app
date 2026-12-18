@@ -13,6 +13,7 @@ abstract interface class StudentRepository {
     required String parentPhone,
     required String recoveryEmail,
     required int grade,
+    String parentPhoneCountryIso = 'EG',
   });
 
   Future<StudentProfile> getCurrentStudent();

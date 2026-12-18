@@ -32,6 +32,7 @@ abstract interface class AdminRepository {
     required String phone,
     required List<int> allowedGrades,
     String? initialPassword,
+    String subject = '',
   });
 
   Future<List<SubscriptionPackage>> getPackages();
@@ -43,8 +44,13 @@ abstract interface class AdminRepository {
     required double price,
   });
 
+  /// Generates exactly [count] activation codes (1..[maxCodeBatch]) for a
+  /// teacher and package. Each code must be activated within seven days.
+  static const maxCodeBatch = 200;
+
   Future<List<String>> generateCodes({
     required String teacherId,
     required String packageId,
+    int count = 50,
   });
 }

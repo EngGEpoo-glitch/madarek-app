@@ -6,6 +6,7 @@ import '../../../../core/error/failures.dart';
 import '../../../../core/providers/lecture_content_provider.dart';
 import '../../../../core/providers/lecture_provider.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/borhan_logo.dart';
 import '../../../../core/theme/borhan_theme.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
@@ -134,13 +135,7 @@ class _StudentHero extends StatelessWidget {
               borderRadius: BorderRadius.circular(18),
               border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
             ),
-            child: Image.asset(
-              'assets/brand/mark.png',
-              width: 34,
-              height: 34,
-              filterQuality: FilterQuality.high,
-              semanticLabel: 'برهان',
-            ),
+            child: BorhanLogo(size: 34),
           ),
         ],
       ),
