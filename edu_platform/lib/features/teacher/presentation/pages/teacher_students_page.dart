@@ -247,7 +247,8 @@ class _StudentDeviceCard extends StatelessWidget {
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.archive_outlined),
+                  // A tray with an arrow, not a box: the box read as a checkbox.
+                  : const Icon(Icons.move_to_inbox_outlined),
               label: Text(archiving ? 'جارٍ الأرشفة...' : 'أرشفة الطالب'),
             ),
           ],
