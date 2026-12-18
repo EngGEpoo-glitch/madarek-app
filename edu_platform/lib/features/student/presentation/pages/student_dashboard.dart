@@ -281,7 +281,13 @@ class _StudentLectureList extends StatelessWidget {
                             const SizedBox(height: 3),
                             Text(
                               isUnlocked
-                                  ? 'الصف ${lecture.grade} • ${ownProgress == null ? 'لم تبدأ بعد' : '${(watched * 100).round()}% مكتمل'}'
+                                  ? [
+                                      if (lecture.grade > 0)
+                                        'الصف ${lecture.grade}',
+                                      ownProgress == null
+                                          ? 'لم تبدأ بعد'
+                                          : '${(watched * 100).round()}% مكتمل',
+                                    ].join(' • ')
                                   : 'مقفولة — أكمل 80٪ من المحاضرة السابقة',
                               style: BorhanType.secondary.copyWith(
                                 color: colors.muted,

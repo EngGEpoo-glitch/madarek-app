@@ -191,7 +191,7 @@ class _SubmissionTile extends StatelessWidget {
                   ),
                   if (pending)
                     Text(
-                      'من ${submission.totalScore}',
+                      'من ${submission.totalScore} درجة',
                       style: TextStyle(
                         fontSize: 11,
                         color: BorhanColors.of(context).faint,

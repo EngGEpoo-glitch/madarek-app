@@ -152,7 +152,7 @@ class _GradeSubmissionPageState extends ConsumerState<GradeSubmissionPage> {
                       Row(
                         children: [
                           const Text(
-                            'المجموع',
+                            'المجموع المقترح',
                             style: TextStyle(fontWeight: FontWeight.w700),
                           ),
                           const Spacer(),

@@ -96,14 +96,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             colors: [Color(0xFF2B2F6E), Color(0xFF171C42)],
                           ),
                           borderRadius: BorderRadius.circular(28),
-                          border: Border.all(
-                            color: colors.gold.withValues(alpha: 0.45),
-                          ),
+                          // A hairline edge and a soft lift: the khaki outline
+                          // and the hard shadow read as a sticker, not a mark.
+                          border: Border.all(color: colors.hairline),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.28),
-                              blurRadius: 28,
-                              offset: const Offset(0, 14),
+                              color: Colors.black.withValues(alpha: 0.10),
+                              blurRadius: 18,
+                              offset: const Offset(0, 6),
                             ),
                           ],
                         ),
