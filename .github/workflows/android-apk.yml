@@ -44,6 +44,11 @@ jobs:
         run: |
           flutter analyze
           flutter test
+          # The dark previews are only drawn with this define, so a plain
+          # `flutter test` never touches them: a whole set of dark baselines went
+          # stale that way. They run here, in the same job, so it cannot happen
+          # again without a red build.
+          flutter test test/brand_preview_test.dart --dart-define=BORHAN_DARK=true
           bash tool/test_prepare_release_signing.sh
           bash tool/test_verify_release_apk.sh
           bash tool/test_publish_manifest_env.sh
