@@ -32,18 +32,19 @@ DeviceBindingOutcome decideDeviceBinding({
 const String deviceRefusedMessage =
     'الكود ده متسجل على جهاز تاني. كلم مدرسك يصفر الجهاز، وبعدها ادخل من الجهاز ده.';
 
-/// The extra line a refused student sees, and only them.
+/// The line the sign-in screen shows when an update was refused for its
+/// signature, and nowhere else.
 ///
-/// A reinstall is one of the two ways to land here (the other is a new phone),
-/// and a reinstall is what a build signed with a new key forces: Android
-/// refuses to update an app in place when the signing certificate changed. So
-/// this is the one place inside the app where "your copy is old, install the new
-/// one" reaches the people it is meant for, and a healthy sign-in never sees it.
+/// A refused signature is the one update failure a student cannot retry: Android
+/// will not put a differently signed app over this one. It is NOT the line a
+/// refused phone gets: the phone id lives in the app's storage and does not
+/// survive a reinstall, so uninstalling would give the student a new id and a new
+/// refusal — the teacher's reset is the only way out of that one.
 const String legacyInstallHint =
     'ولو التطبيق اللي على الموبايل نسخة قديمة، احذفه وثبّت النسخة الجديدة من رابط المدرسة.';
 
-/// What a refused student is shown: the refusal, then the reinstall line.
-String deviceRefusalNotice() => '$deviceRefusedMessage\n$legacyInstallHint';
+/// What a refused phone is shown: the refusal alone.
+String deviceRefusalNotice() => deviceRefusedMessage;
 
 /// Applies the binding to one student document.
 ///

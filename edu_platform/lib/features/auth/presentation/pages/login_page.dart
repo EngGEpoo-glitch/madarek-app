@@ -204,30 +204,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             onChanged: _onCodeChanged,
             onSubmitted: (_) => _loginWithCode(),
           ),
-        if (_signatureRefused) ...[
-          const SizedBox(height: 8),
-          Row(
-            key: const Key('legacy-install-line'),
-            children: [
-              Icon(
-                Icons.info_outline_rounded,
-                size: 16,
-                color: BorhanColors.of(context).muted,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  legacyInstallHint,
-                  style: TextStyle(
-                    fontSize: 11,
-                    height: 1.5,
-                    color: BorhanColors.of(context).muted,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
         const SizedBox(height: 8),
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 300),
@@ -306,6 +282,32 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           icon: const Icon(Icons.person_add_alt_1_rounded),
           label: const Text('إنشاء حساب جديد كطالب'),
         ),
+        // After the buttons, so the card still reads field → hint → action. A
+        // note about the installed copy is not part of signing in.
+        if (_signatureRefused) ...[
+          const SizedBox(height: 12),
+          Row(
+            key: const Key('legacy-install-line'),
+            children: [
+              Icon(
+                Icons.info_outline_rounded,
+                size: 16,
+                color: colors.muted,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  legacyInstallHint,
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.5,
+                    color: colors.muted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }
@@ -449,12 +451,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
-  void _showMessage(String message) => showAppMessage(
-    context,
-    // A phone refused because its id changed is usually a reinstall, so it also
-    // gets the "your copy is old" line. Nothing else does.
-    message == deviceRefusedMessage ? deviceRefusalNotice() : message,
-  );
+  void _showMessage(String message) => showAppMessage(context, message);
 }
 
 /// مفتاح منزلق أنيق طالب/مدرس: مؤشر بنفسجي بينزلق تحت الاختيار.

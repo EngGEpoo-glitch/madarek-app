@@ -145,6 +145,9 @@ Future<void> checkForUpdates(BuildContext context, WidgetRef ref) async {
   final installed = await ref.read(installedBuildProvider.future);
   if (!context.mounted) return;
   final latest = await ref.read(updateSourceProvider).latestBuild();
+  // The check reached the release source, so this copy is current enough to
+  // talk to it: whatever refusal was remembered belongs to a copy that is gone.
+  if (latest != null) await UpdateMemory.clearSignatureRefused();
   if (!context.mounted) return;
   switch (decideUpdateCheck(installed: installed, latest: latest)) {
     case UpdateCheckOutcome.unreachable:
