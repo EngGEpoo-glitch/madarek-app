@@ -445,7 +445,7 @@ class _GateSegmented extends StatelessWidget {
                 height: 48,
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    colors: [Color(0xFF5B4DFF), Color(0xFF4030C9)],
+                    colors: [Color(0xFF123A75), Color(0xFF0B2A5A)],
                   ),
                   borderRadius: BorderRadius.circular(14),
                   boxShadow: [

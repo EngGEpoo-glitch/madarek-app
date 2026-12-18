@@ -163,7 +163,7 @@ class _GradeSubmissionPageState extends ConsumerState<GradeSubmissionPage> {
                               fontSize: 18,
                               color: total == data.totalScore
                                   ? BorhanColors.of(context).success
-                                  : BorhanColors.of(context).gold,
+                                  : BorhanColors.of(context).goldText,
                             ),
                           ),
                         ],
@@ -266,7 +266,7 @@ class _SubmissionHeader extends StatelessWidget {
                 fontWeight: FontWeight.w700,
                 color: submission.isGraded
                     ? BorhanColors.of(context).success
-                    : BorhanColors.of(context).gold,
+                    : BorhanColors.of(context).goldText,
               ),
             ),
           ],

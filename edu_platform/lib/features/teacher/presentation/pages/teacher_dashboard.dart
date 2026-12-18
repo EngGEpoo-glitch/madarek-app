@@ -321,12 +321,14 @@ class _TeacherLectureCard extends StatelessWidget {
                       style: BorhanType.cardTitle.copyWith(color: colors.ink),
                     ),
                     const SizedBox(height: 3),
-                    Text(
-                      'الصف ${lecture.grade}',
-                      style: BorhanType.secondary.copyWith(
-                        color: colors.muted,
+                    // A lecture with no grade is not "الصف 0": it says nothing.
+                    if (lecture.grade > 0)
+                      Text(
+                        'الصف ${lecture.grade}',
+                        style: BorhanType.secondary.copyWith(
+                          color: colors.muted,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),

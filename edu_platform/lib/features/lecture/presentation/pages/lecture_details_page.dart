@@ -93,10 +93,13 @@ class _LectureDetails extends StatelessWidget {
                             fontSize: 17,
                           ),
                         ),
-                        Text(
-                          'الصف ${lecture.grade}',
-                          style: TextStyle(color: BorhanColors.of(context).muted),
-                        ),
+                        if (lecture.grade > 0)
+                          Text(
+                            'الصف ${lecture.grade}',
+                            style: TextStyle(
+                              color: BorhanColors.of(context).muted,
+                            ),
+                          ),
                       ],
                     ),
                   ),
