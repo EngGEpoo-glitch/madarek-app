@@ -213,7 +213,8 @@ class _StudentDeviceCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               bound
-                  ? 'الكود متسجل على موبايل: ${student.deviceLabel}.'
+                  ? 'الكود متسجل على موبايل. لو الطالب غيّر موبايله، صفّر الجهاز '
+                      'وهيدخل من الجديد.'
                   : 'الكود لسه متسجلش على أي موبايل.',
               style: TextStyle(
                 color: BorhanColors.of(context).muted,

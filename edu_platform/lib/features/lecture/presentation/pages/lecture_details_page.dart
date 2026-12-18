@@ -526,7 +526,7 @@ class _QuizTile extends StatelessWidget {
           backgroundColor: BorhanColors.of(context).inset,
           child: Icon(
             Icons.quiz_rounded,
-            color: BorhanColors.of(context).gold,
+            color: BorhanColors.of(context).goldText,
           ),
         ),
         title: Text(

@@ -27,13 +27,6 @@ class ParentReportStudent {
   /// Whether the code is currently tied to a phone.
   bool get deviceBound => deviceId.trim().isNotEmpty;
 
-  /// Enough of the bound device to tell two phones apart on screen. The whole
-  /// id is a random string nobody reads; its tail is what a teacher can compare.
-  String get deviceLabel {
-    final id = deviceId.trim();
-    if (id.isEmpty) return '';
-    return id.length <= 8 ? id : '…${id.substring(id.length - 6)}';
-  }
 
   /// The digits for WhatsApp, or null when the stored number is missing or not
   /// one we can message.

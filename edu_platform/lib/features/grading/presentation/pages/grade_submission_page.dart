@@ -372,7 +372,7 @@ class _QuestionCard extends StatelessWidget {
                 fontSize: 12,
                 color: automatic
                     ? BorhanColors.of(context).success
-                    : BorhanColors.of(context).gold,
+                    : BorhanColors.of(context).goldText,
               ),
             ),
             const Divider(height: 20),

@@ -124,7 +124,9 @@ class _SubmissionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final pending = !submission.isGraded;
     final tokens = BorhanColors.of(context);
+    // The icon can carry the gold; the words next to it cannot (2.2:1).
     final tint = pending ? tokens.gold : tokens.success;
+    final tintText = pending ? tokens.goldText : tokens.success;
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: InkWell(
@@ -187,7 +189,7 @@ class _SubmissionTile extends StatelessWidget {
                             submission.score!,
                             submission.totalScore,
                           ),
-                    style: TextStyle(fontWeight: FontWeight.w800, color: tint),
+                    style: TextStyle(fontWeight: FontWeight.w800, color: tintText),
                   ),
                   if (pending)
                     Text(

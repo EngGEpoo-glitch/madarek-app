@@ -118,9 +118,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('سارة أحمد'), findsOneWidget);
-      // The card names the phone it is bound to, so a teacher can tell two
-      // devices apart instead of reading a bare "registered".
-      expect(find.text('الكود متسجل على موبايل: phone-a.'), findsOneWidget);
+      expect(
+        find.textContaining('الكود متسجل على موبايل.'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byKey(const Key('reset-device-student-bound')));
       await tester.pumpAndSettle();

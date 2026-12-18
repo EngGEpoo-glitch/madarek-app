@@ -450,7 +450,7 @@ class _GateSegmented extends StatelessWidget {
                   borderRadius: BorderRadius.circular(14),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFF4030C9).withValues(alpha: 0.4),
+                      color: const Color(0xFF0B2A5A).withValues(alpha: 0.35),
                       blurRadius: 16,
                       offset: const Offset(0, 6),
                     ),
