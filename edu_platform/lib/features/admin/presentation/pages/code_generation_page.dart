@@ -1,12 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/widgets/app_message.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../domain/models/subscription_package.dart';
+import '../../domain/repositories/admin_repository.dart';
 import '../../domain/models/teacher_profile.dart';
 import '../providers/admin_providers.dart';
 
@@ -22,6 +25,15 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
   String? _packageId;
   List<String> _generatedCodes = const [];
   bool _isGenerating = false;
+  final _countController = TextEditingController(text: '50');
+
+  @override
+  void dispose() {
+    _countController.dispose();
+    super.dispose();
+  }
+
+  int? get _count => int.tryParse(_countController.text.trim());
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +55,7 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  'سيتم إنشاء 50 كودًا فريدًا، طول كل كود 8 أحرف، وربطها بالمدرس والباقة.',
+                  'حدد عدد الأكواد، وكل كود طوله 8 أحرف وصلاحية تفعيله ٧ أيام من إصداره، وبعد التفعيل الباقة بتشتغل بمدتها كاملة.',
                   style: TextStyle(color: BorhanColors.of(context).muted),
                 ),
                 const SizedBox(height: 18),
@@ -74,11 +86,24 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
                     onChanged: (value) => setState(() => _packageId = value),
                   ),
                 ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _countController,
+                  keyboardType: TextInputType.number,
+                  textDirection: TextDirection.ltr,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'عدد الأكواد',
+                    helperText:
+                        'من ١ إلى ${AdminRepository.maxCodeBatch} كود في المرة الواحدة',
+                    prefixIcon: Icon(Icons.confirmation_number_outlined),
+                  ),
+                ),
                 const SizedBox(height: 16),
                 AppButton.primary(
                   label: _isGenerating
                       ? 'جارٍ توليد الأكواد...'
-                      : 'توليد 50 كودًا',
+                      : 'توليد ${_count ?? ''} كودًا',
                   icon: Icons.auto_awesome_rounded,
                   onPressed: _isGenerating ? null : _generate,
                 ),
@@ -127,12 +152,23 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
       _showMessage('اختر المدرس والباقة أولًا.');
       return;
     }
+    final count = _count;
+    if (count == null || count < 1 || count > AdminRepository.maxCodeBatch) {
+      _showMessage(
+        'عدد الأكواد لازم يكون بين ١ و${AdminRepository.maxCodeBatch}.',
+      );
+      return;
+    }
 
     setState(() => _isGenerating = true);
     try {
       final codes = await ref
           .read(adminRepositoryProvider)
-          .generateCodes(teacherId: _teacherId!, packageId: _packageId!);
+          .generateCodes(
+            teacherId: _teacherId!,
+            packageId: _packageId!,
+            count: count,
+          );
       if (mounted) setState(() => _generatedCodes = codes);
     } on AppFailure catch (failure) {
       _showMessage(failure.message);

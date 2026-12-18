@@ -27,7 +27,7 @@ Widget _app() => ProviderScope(
 
 Future<void> _openLogin(WidgetTester tester) async {
   await tester.pumpWidget(_app());
-  await tester.pump(const Duration(milliseconds: 1500));
+  await tester.pump(const Duration(milliseconds: 5600));
   await tester.pumpAndSettle();
 }
 
@@ -37,6 +37,10 @@ void main() {
   ) async {
     await _openLogin(tester);
 
+    await tester.tap(find.text('مدرس'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('نسيت كلمة المرور؟'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('نسيت كلمة المرور؟'));
     await tester.pumpAndSettle();
 

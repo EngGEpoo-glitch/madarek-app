@@ -2,12 +2,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_message.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/widgets/app_button.dart';
+import '../../../../shared/utils/phone_country.dart';
 import '../../domain/registration_validation.dart';
 import '../providers/student_providers.dart';
 
@@ -25,6 +28,7 @@ class _StudentRegistrationPageState
   final _nameController = TextEditingController();
   final _parentPhoneController = TextEditingController();
   final _recoveryEmailController = TextEditingController();
+  PhoneCountry _phoneCountry = phoneCountries.first;
   List<int> _allowedGrades = [];
   int? _selectedGrade;
   bool _isCheckingCode = false;
@@ -110,12 +114,36 @@ class _StudentRegistrationPageState
                           ),
                         ),
                         const SizedBox(height: 12),
+                        DropdownButtonFormField<PhoneCountry>(
+                          initialValue: _phoneCountry,
+                          decoration: const InputDecoration(
+                            labelText: 'دولة رقم ولي الأمر',
+                            prefixIcon: Icon(Icons.public_rounded),
+                          ),
+                          items: [
+                            for (final country in phoneCountries)
+                              DropdownMenuItem(
+                                value: country,
+                                child: Text(country.label),
+                              ),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) {
+                              setState(() => _phoneCountry = value);
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 12),
                         TextField(
                           controller: _parentPhoneController,
                           keyboardType: TextInputType.phone,
-                          decoration: const InputDecoration(
+                          textDirection: TextDirection.ltr,
+                          decoration: InputDecoration(
                             labelText: 'رقم هاتف ولي الأمر',
-                            prefixIcon: Icon(Icons.phone_outlined),
+                            helperText:
+                                'لازم يكون ${_phoneCountry.nationalLength} رقم'
+                                '${_phoneCountry.example == null ? '' : '، زي ${_phoneCountry.example}'}',
+                            prefixIcon: const Icon(Icons.phone_outlined),
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -125,8 +153,7 @@ class _StudentRegistrationPageState
                           textDirection: TextDirection.ltr,
                           decoration: const InputDecoration(
                             labelText: 'إيميل للاستعادة (لك أو لولي الأمر)',
-                            helperText:
-                                'لو كود التفعيل ضاع، المدرس أو الأدمن يلاقي حسابك بالإيميل ده.',
+                            helperText: 'هنبعتلك رابط تحقق على الإيميل ده عشان نتأكد إنه بتاعك، وهو كمان اللي يلاقي حسابك لو الكود ضاع.',
                             prefixIcon: Icon(Icons.alternate_email_rounded),
                           ),
                         ),
@@ -219,6 +246,7 @@ class _StudentRegistrationPageState
       recoveryEmail: recoveryEmail,
       grade: grade,
       allowedGrades: _allowedGrades,
+      parentPhoneCountryIso: _phoneCountry.iso,
     );
     if (inputError != null) {
       _showMessage(inputError);
@@ -236,6 +264,7 @@ class _StudentRegistrationPageState
             recoveryEmail: recoveryEmail,
             // The check above already refused a null grade.
             grade: grade!,
+            parentPhoneCountryIso: _phoneCountry.iso,
           );
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -243,7 +272,7 @@ class _StudentRegistrationPageState
         ..showSnackBar(
           SnackBar(
             content: Text(
-              'تم إنشاء حسابك. احفظ كودك: هو اللي هتدخل بيه تاني من الموبايل ده.',
+              'تم إنشاء حسابك. احفظ كودك: هو اللي هتدخل بيه تاني. وبعتنالك رابط تحقق على إيميلك، افتحه عشان توثّق حسابك.',
             ),
           ),
         );

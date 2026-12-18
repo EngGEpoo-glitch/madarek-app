@@ -12,6 +12,7 @@ class MockStudentRepository implements StudentRepository {
     required String parentPhone,
     required String recoveryEmail,
     required int grade,
+    String parentPhoneCountryIso = 'EG',
   }) async => 'student-001';
 
   @override
@@ -25,5 +26,6 @@ class MockStudentRepository implements StudentRepository {
     teacherId: 'teacher-001',
     grade: 3,
     parentPhone: '01000000000',
+    subject: 'رياضيات',
   );
 }

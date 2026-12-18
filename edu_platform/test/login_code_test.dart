@@ -64,7 +64,7 @@ void main() {
     await tester.tap(find.text('دخول'));
     await tester.pumpAndSettle();
 
-    expect(find.text('أدخل بيانات الدخول للمتابعة.'), findsOneWidget);
+    expect(find.text('كود الطالب ٨ حروف، راجعه وكتبه كامل.'), findsOneWidget);
   });
 
   testWidgets('staff still sign in with an identifier and a password', (
@@ -73,7 +73,13 @@ void main() {
     await tester.pumpWidget(page());
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextField).first, 'admin-001');
+    // The admin has no visible gate: staff enter through the teacher gate.
+    await tester.tap(find.text('مدرس'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField).first,
+      'admin-001@madarek.com',
+    );
     await tester.enterText(find.byType(TextField).last, 'test-password');
     await tester.tap(find.text('دخول'));
     await tester.pumpAndSettle();

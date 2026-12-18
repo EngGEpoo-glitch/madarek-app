@@ -104,11 +104,11 @@ void main() {
         tester.element(find.byType(MaterialApp)),
       );
     });
-    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump(const Duration(milliseconds: 5600));
     await tester.pumpAndSettle();
     await _shot(tester, '01_login');
 
-    await tester.tap(find.text('إنشاء حساب طالب جديد'));
+    await tester.tap(find.text('إنشاء حساب جديد كطالب'));
     await tester.pumpAndSettle();
     await _shot(tester, '02_registration');
 
