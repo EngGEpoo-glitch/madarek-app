@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/device/device_binding.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/theme/borhan_theme.dart';
@@ -13,6 +14,7 @@ import '../../../../core/widgets/app_message.dart';
 import '../../../../core/widgets/app_password_field.dart';
 import '../../../../core/widgets/borhan_logo.dart';
 import '../../../../core/widgets/theme_toggle_button.dart';
+import '../../../update/data/update_memory.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../update/presentation/widgets/update_widgets.dart';
 
@@ -46,6 +48,18 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   int _failedAttempts = 0;
   DateTime? _lockedUntil;
   Timer? _debounce;
+  bool _signatureRefused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // A refused update signature is the one failure the student cannot retry:
+    // Android will not install a differently signed app over this one. The line
+    // appears here, once, and only when that actually happened.
+    UpdateMemory.signatureRefused().then((refused) {
+      if (mounted && refused) setState(() => _signatureRefused = true);
+    });
+  }
 
   @override
   void dispose() {
@@ -268,6 +282,32 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           icon: const Icon(Icons.person_add_alt_1_rounded),
           label: const Text('إنشاء حساب جديد كطالب'),
         ),
+        // After the buttons, so the card still reads field → hint → action. A
+        // note about the installed copy is not part of signing in.
+        if (_signatureRefused) ...[
+          const SizedBox(height: 12),
+          Row(
+            key: const Key('legacy-install-line'),
+            children: [
+              Icon(
+                Icons.info_outline_rounded,
+                size: 16,
+                color: colors.muted,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  legacyInstallHint,
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.5,
+                    color: colors.muted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }

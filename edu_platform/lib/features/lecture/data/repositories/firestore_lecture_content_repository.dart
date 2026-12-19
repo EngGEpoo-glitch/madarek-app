@@ -144,9 +144,6 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     }
   }
 
-  /// Whether the teacher can upload files to Storage from this build.
-  ///
-
   @override
   Future<void> addFileLink({
     required String lectureId,

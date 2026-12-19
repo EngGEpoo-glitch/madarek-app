@@ -321,10 +321,13 @@ class _LectureFilesTabState extends ConsumerState<_LectureFilesTab> {
             ),
             data: (items) => items.isEmpty
                 ? _LectureEmptyState(
-                    icon: Icons.picture_as_pdf_outlined,
+                    // The pilot takes material as a link the teacher already
+                    // keeps. Nothing is uploaded, so the empty state asks for a
+                    // link instead of promising an upload the app cannot do.
+                    icon: Icons.link_rounded,
                     title: 'لا توجد ملفات بعد',
                     subtitle: widget.isTeacher
-                        ? 'ارفع ملف PDF لمشاركته مع طلابك.'
+                        ? 'ضيف لينك ملف من درايف، وطلابك هيلاقوه هنا.'
                         : 'ستظهر ملفات المحاضرة هنا.',
                   )
                 : ListView.builder(
