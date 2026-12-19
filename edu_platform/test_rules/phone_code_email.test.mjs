@@ -81,7 +81,7 @@ const register = ({
   parentPhone = '+201012345678',
   parentPhoneCountry = 'EG',
   recoveryEmailVerified = false,
-  loginEmail = 'student@example.com',
+  loginEmail = null,
 } = {}) => {
   const db = testEnv.authenticatedContext(STUDENT_UID).firestore();
   return runTransaction(db, async (tx) => {
@@ -112,7 +112,8 @@ const register = ({
       isUsed: true,
       studentId: SID,
       usedAt: serverTimestamp(),
-      loginEmail,
+      // Only when a test is deliberately trying to smuggle it in.
+      ...(loginEmail == null ? {} : { loginEmail }),
     });
   });
 };
@@ -141,9 +142,18 @@ await check(
   false,
 );
 
+// The code document is readable by whoever holds the code, so the student's
+// address must never land on it - not even their own.
 await seed();
 await check(
-  'loginEmail that is not the student recovery email is refused',
+  'a registration that writes the student email on the code document is refused',
+  () => register({ loginEmail: 'student@example.com' }),
+  false,
+);
+
+await seed();
+await check(
+  'a registration that writes someone else email on the code document is refused',
   () => register({ loginEmail: 'someone-else@example.com' }),
   false,
 );
