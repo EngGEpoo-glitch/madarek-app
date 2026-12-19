@@ -93,19 +93,32 @@ jobs:
             --dart-define=MANIFEST_PUBLIC_KEY=${{ vars.MANIFEST_PUBLIC_KEY }} \
             --dart-define=BUILD_CERT_SHA256=${{ vars.RELEASE_CERT_SHA256 }}
 
-      - name: Build release APK
+      # Three files, one build number: the universal APK for old builds that
+      # only know madarek.apk, and per-ABI APKs that newer builds pick from
+      # the abis map in version.json. --target-platform keeps the versionCode
+      # identical across all three, so any of them installs over the others.
+      # Stage the exact files that get published, so the signature check below
+      # and the release itself are about the same bytes.
+      - name: Build release APKs
         run: |
+          BUILD=$((2000 + ${{ github.run_number }}))
+          mkdir -p release
           flutter build apk --release \
-            --build-number=$((2000 + ${{ github.run_number }})) \
+            --build-number=$BUILD \
             --dart-define=MANIFEST_PUBLIC_KEY=${{ vars.MANIFEST_PUBLIC_KEY }} \
             --dart-define=BUILD_CERT_SHA256=${{ vars.RELEASE_CERT_SHA256 }}
-
-      # Stage the exact file that gets published, so the signature check below
-      # and the release itself are about the same bytes.
-      - name: Stage the release APK
-        run: |
-          mkdir -p release
           cp build/app/outputs/flutter-apk/app-release.apk release/madarek.apk
+          flutter build apk --release --target-platform android-arm64 \
+            --build-number=$BUILD \
+            --dart-define=MANIFEST_PUBLIC_KEY=${{ vars.MANIFEST_PUBLIC_KEY }} \
+            --dart-define=BUILD_CERT_SHA256=${{ vars.RELEASE_CERT_SHA256 }}
+          cp build/app/outputs/flutter-apk/app-release.apk release/madarek-arm64-v8a.apk
+          flutter build apk --release --target-platform android-arm \
+            --build-number=$BUILD \
+            --dart-define=MANIFEST_PUBLIC_KEY=${{ vars.MANIFEST_PUBLIC_KEY }} \
+            --dart-define=BUILD_CERT_SHA256=${{ vars.RELEASE_CERT_SHA256 }}
+          cp build/app/outputs/flutter-apk/app-release.apk release/madarek-armeabi-v7a.apk
+          ls -l release/
 
       # Nothing may be published unless it is signed with the release
       # certificate. Three readers try to read it - apksigner, keytool on the
@@ -118,7 +131,10 @@ jobs:
       - name: Check the release signature
         env:
           RELEASE_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}
-        run: bash tool/verify_release_apk.sh release/madarek.apk
+        run: |
+          bash tool/verify_release_apk.sh release/madarek.apk
+          bash tool/verify_release_apk.sh release/madarek-arm64-v8a.apk
+          bash tool/verify_release_apk.sh release/madarek-armeabi-v7a.apk
 
       - name: Upload the APKs
         uses: actions/upload-artifact@v7
@@ -159,11 +175,18 @@ jobs:
           # release/madarek.apk was staged and its signature checked above; this
           # step publishes those exact bytes.
           test -f release/madarek.apk
+          test -f release/madarek-arm64-v8a.apk
+          test -f release/madarek-armeabi-v7a.apk
           SHA=$(sha256sum release/madarek.apk | cut -d' ' -f1)
           SIZE=$(stat -c%s release/madarek.apk)
-          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/build-$BUILD/madarek.apk"
-          printf '{"versionCode":%s,"versionName":"%s","changelog":"%s","apkUrl":"%s","sha256":"%s","sizeBytes":%s}\n' \
-            "$BUILD" "$VERSION" "تحسينات وإصلاحات في برهان." "$APK_URL" "$SHA" "$SIZE" > release/version.json
+          SHA64=$(sha256sum release/madarek-arm64-v8a.apk | cut -d' ' -f1)
+          SIZE64=$(stat -c%s release/madarek-arm64-v8a.apk)
+          SHA32=$(sha256sum release/madarek-armeabi-v7a.apk | cut -d' ' -f1)
+          SIZE32=$(stat -c%s release/madarek-armeabi-v7a.apk)
+          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/build-$BUILD"
+          APK_URL="$BASE/madarek.apk"
+          printf '{"versionCode":%s,"versionName":"%s","changelog":"%s","apkUrl":"%s","sha256":"%s","sizeBytes":%s,"abis":{"arm64-v8a":{"apkUrl":"%s/madarek-arm64-v8a.apk","sha256":"%s","sizeBytes":%s},"armeabi-v7a":{"apkUrl":"%s/madarek-armeabi-v7a.apk","sha256":"%s","sizeBytes":%s}}}\n' \
+            "$BUILD" "$VERSION" "برهان أخف وأسرع: تحديث أصغر وفتح أسرع." "$APK_URL" "$SHA" "$SIZE" "$BASE" "$SHA64" "$SIZE64" "$BASE" "$SHA32" "$SIZE32" > release/version.json
           # The app refuses a manifest it cannot verify, so the release signs it
           # here and checks its own signature before anything is published. A
           # missing signing key stops the release instead of shipping a manifest
@@ -178,7 +201,7 @@ jobs:
             cat release/version.json
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          gh release create "build-$BUILD" release/madarek.apk release/version.json \
+          gh release create "build-$BUILD" release/madarek.apk release/madarek-arm64-v8a.apk release/madarek-armeabi-v7a.apk release/version.json \
             --draft --target "$GITHUB_SHA" \
             --title "مدارك $VERSION (بناء $BUILD)" \
             --notes "بناء تلقائي من main عند ${GITHUB_SHA::7}. للتثبيت: افتح https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/madarek.apk من متصفح الموبايل."
