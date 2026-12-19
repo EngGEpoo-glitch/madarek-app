@@ -276,11 +276,37 @@ class FirestoreGradingRepository implements GradingRepository {
       // `score` is the grade the student's results screen reads, and `gradedAt`
       // is what tells a graded submission from a waiting one. The rules allow a
       // teacher to change exactly these three fields on their own submissions.
-      await reference.update({
-        'questionScores': questionScores,
-        'score': score,
-        'gradedAt': FieldValue.serverTimestamp(),
-      });
+      final batch = _firestore.batch()
+        ..update(reference, {
+          'questionScores': questionScores,
+          'score': score,
+          'gradedAt': FieldValue.serverTimestamp(),
+        });
+      // Grading is what opens the next lecture when this assessment gates it:
+      // more than 70% passes, 70% or less keeps it locked. The receipt is
+      // written in the same batch, and the rules check it against the grade.
+      final studentId = data['studentId'];
+      final lectureId = data['lectureId'];
+      if (studentId is String && lectureId is String && lectureId.isNotEmpty) {
+        batch.set(
+          _firestore
+              .collection('students')
+              .doc(studentId)
+              .collection('quizGates')
+              .doc(lectureId),
+          {
+            'studentId': studentId,
+            'lectureId': lectureId,
+            'quizId': data['quizId'],
+            'submissionId': submissionId,
+            'score': score,
+            'totalScore': totalScore,
+            'passed': totalScore > 0 && score * 10 > totalScore * 7,
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+        );
+      }
+      await batch.commit();
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر حفظ الدرجات.');
     }

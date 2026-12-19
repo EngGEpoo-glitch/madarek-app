@@ -1,10 +1,19 @@
 package com.madarek.edu.madarek
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -24,6 +33,9 @@ import java.io.File
  */
 class MainActivity : FlutterActivity() {
 
+    private var pendingWelcome: Pair<String, String>? = null
+
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SECURE_CHANNEL)
@@ -37,6 +49,20 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            WELCOME_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "showWelcome" -> {
+                    val title = call.argument<String>("title") ?: "برهان"
+                    val body = call.argument<String>("body") ?: ""
+                    showWelcome(title, body)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, INSTALL_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -65,6 +91,73 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /** The one welcome notification after an update. Android 13+ needs the
+     *  user's permission; asking is the whole flow, a no just stays silent. */
+    private fun showWelcome(title: String, body: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingWelcome = title to body
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                WELCOME_PERMISSION_REQUEST,
+            )
+            return
+        }
+        postWelcome(title, body)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == WELCOME_PERMISSION_REQUEST) {
+            val pending = pendingWelcome
+            pendingWelcome = null
+            if (pending != null &&
+                grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+            ) {
+                postWelcome(pending.first, pending.second)
+            }
+        }
+    }
+
+    private fun postWelcome(title: String, body: String) {
+        val manager =
+            getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    WELCOME_CHANNEL_ID,
+                    "برهان",
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ),
+            )
+        }
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            launch,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(this, WELCOME_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(WELCOME_NOTIFICATION_ID, notification)
     }
 
     private fun setSecureScreen(enabled: Boolean) {
@@ -110,5 +203,9 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val SECURE_CHANNEL = "madarek/secure_screen"
         private const val INSTALL_CHANNEL = "madarek/apk_install"
+        private const val WELCOME_CHANNEL = "madarek/welcome_notification"
+        private const val WELCOME_CHANNEL_ID = "borhan_welcome"
+        private const val WELCOME_NOTIFICATION_ID = 2049
+        private const val WELCOME_PERMISSION_REQUEST = 71
     }
 }

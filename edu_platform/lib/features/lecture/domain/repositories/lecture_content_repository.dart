@@ -46,6 +46,9 @@ abstract interface class LectureContentRepository {
   /// Every assessment the signed-in student has handed in, newest first.
   Future<List<QuizResult>> getStudentQuizResults();
 
+  /// Lecture ids whose quiz gate the student passed with more than 70%.
+  Future<Set<String>> getPassedQuizGateLectureIds();
+
   Future<Map<String, LectureProgress>> getStudentProgress();
 
   Future<void> saveStudentProgress({

@@ -7,6 +7,7 @@ class Lecture {
     this.sequence = 0,
     this.previousLectureId,
     this.videoUrl,
+    this.hasQuiz = false,
     this.createdAt,
   });
 
@@ -39,6 +40,7 @@ class Lecture {
       sequence: sequence is num ? sequence.toInt() : 0,
       previousLectureId: previousLectureId is String ? previousLectureId : null,
       videoUrl: videoUrl is String ? videoUrl : null,
+      hasQuiz: json['hasQuiz'] == true,
       createdAt: createdAt,
     );
   }
@@ -50,6 +52,10 @@ class Lecture {
   final int sequence;
   final String? previousLectureId;
   final String? videoUrl;
+
+  /// Denormalized when the teacher creates a quiz, so the rules and the
+  /// dashboard know the next lecture is gated by that quiz, not the video.
+  final bool hasQuiz;
   final DateTime? createdAt;
 
   Map<String, dynamic> toJson() => {
@@ -60,6 +66,7 @@ class Lecture {
     'sequence': sequence,
     'previousLectureId': previousLectureId,
     'videoUrl': videoUrl,
+    'hasQuiz': hasQuiz,
     'createdAt': createdAt?.toIso8601String(),
   };
 }

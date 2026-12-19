@@ -10,6 +10,7 @@ import '../../../../shared/models/lecture_file.dart';
 import '../../../../shared/models/lecture_progress.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 import '../../../../shared/models/quiz_result.dart';
+import '../../domain/lecture_gate.dart';
 import '../../domain/repositories/lecture_content_repository.dart';
 import '../../../../core/data/user_profile_cache.dart';
 
@@ -337,6 +338,12 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
               .toList(),
           'createdAt': FieldValue.serverTimestamp(),
         });
+      // The lecture carries the flag so the dashboard and the rules know the
+      // next lecture answers to this quiz, not to the video alone.
+      batch.update(_firestore.collection('lectures').doc(lectureId), {
+        'hasQuiz': true,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
       if (!isPractice) {
         for (final question in questions) {
           batch.set(reference.collection('answerKey').doc(question.id), {
@@ -417,11 +424,29 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       final reference = isPractice
           ? submissions.doc(attemptId)
           : submissions.doc('${studentId}_${quiz.id}');
+      // A retake must not take back an unlock already earned.
+      var gateAlreadyPassed = false;
+      try {
+        final receipt = await _firestore
+            .collection('students')
+            .doc(studentId)
+            .collection('quizGates')
+            .doc(quiz.lectureId)
+            .get();
+        gateAlreadyPassed = receipt.data()?['passed'] == true;
+      } on FirebaseException {
+        gateAlreadyPassed = false;
+      }
       final outcome = await _handIn(
         reference: reference,
         data: data,
         studentId: studentId,
         lockQuizId: (!isPractice && !quiz.locked) ? quiz.id : null,
+        gateLectureId: quiz.lectureId,
+        gateQuizId: quiz.id,
+        gateScore: score,
+        gateTotalScore: quiz.totalScore,
+        gateAlreadyPassed: gateAlreadyPassed,
       );
       switch (outcome) {
         case HandInOutcome.confirmed:
@@ -472,9 +497,37 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     required Map<String, dynamic> data,
     required String studentId,
     required String? lockQuizId,
+    required String gateLectureId,
+    required String gateQuizId,
+    required int? gateScore,
+    required int gateTotalScore,
+    required bool gateAlreadyPassed,
   }) async {
     final batch = _firestore.batch();
     batch.set(reference, data);
+    // The gate receipt the next lecture's rules read. It is written in the
+    // same batch as the hand-in, and the rules only accept a passed receipt
+    // whose score matches that submission and is more than 70%. An exam or
+    // homework starts unpassed; the teacher's grading flips it.
+    batch.set(
+      _firestore
+          .collection('students')
+          .doc(studentId)
+          .collection('quizGates')
+          .doc(gateLectureId),
+      {
+        'studentId': studentId,
+        'lectureId': gateLectureId,
+        'quizId': gateQuizId,
+        'submissionId': reference.id,
+        'score': ?gateScore,
+        'totalScore': gateTotalScore,
+        'passed':
+            gateAlreadyPassed ||
+            quizPassedGate(score: gateScore, totalScore: gateTotalScore),
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+    );
     if (lockQuizId != null) {
       batch.update(_firestore.collection('quizzes').doc(lockQuizId), {
         'locked': true,
@@ -497,6 +550,14 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         // answers are retried on their own before anything is concluded.
         try {
           await reference.set(data);
+          await _writeGateReceipt(
+            studentId: studentId,
+            lectureId: gateLectureId,
+            quizId: gateQuizId,
+            submissionId: reference.id,
+            score: gateScore,
+            totalScore: gateTotalScore,
+          );
           await _countSubmission(studentId);
           return HandInOutcome.confirmed;
         } on FirebaseException catch (retry) {
@@ -528,6 +589,62 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       });
     } on FirebaseException {
       // The count is a safety net for the delete guard, not part of the hand-in.
+    }
+  }
+
+  Future<void> _writeGateReceipt({
+    required String studentId,
+    required String lectureId,
+    required String quizId,
+    required String submissionId,
+    required int? score,
+    required int totalScore,
+  }) async {
+    try {
+      await _firestore
+          .collection('students')
+          .doc(studentId)
+          .collection('quizGates')
+          .doc(lectureId)
+          .set({
+            'studentId': studentId,
+            'lectureId': lectureId,
+            'quizId': quizId,
+            'submissionId': submissionId,
+            'score': ?score,
+            'totalScore': totalScore,
+            'passed': quizPassedGate(score: score, totalScore: totalScore),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+    } on FirebaseException {
+      // Fallback path only: the hand-in itself already landed.
+    }
+  }
+
+  @override
+  Future<Set<String>> getPassedQuizGateLectureIds() async {
+    final user = _auth.currentUser;
+    if (user == null) return const {};
+    try {
+      final userData =
+          await userProfileCache.profileFor(_firestore, user.uid);
+      final studentId = userData['studentId'];
+      if (userData['role'] != 'student' ||
+          studentId is! String ||
+          studentId.isEmpty) {
+        return const {};
+      }
+      final snapshot = await _firestore
+          .collection('students')
+          .doc(studentId)
+          .collection('quizGates')
+          .get();
+      return {
+        for (final document in snapshot.docs)
+          if (document.data()['passed'] == true) document.id,
+      };
+    } on FirebaseException {
+      return const {};
     }
   }
 

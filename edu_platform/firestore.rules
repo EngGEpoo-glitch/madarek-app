@@ -131,7 +131,12 @@ service cloud.firestore {
                  == resource.data.get('previousLectureId', null))
         )
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['videoUrl', 'updatedAt', 'title'])
+             .hasOnly(['videoUrl', 'updatedAt', 'title', 'hasQuiz'])
+        // Creating a quiz marks its lecture in the same batch. The flag may
+        // only be set, never cleared, so a lecture that gates the next one
+        // on its quiz cannot quietly stop gating it.
+        && (!('hasQuiz' in request.resource.data.diff(resource.data).affectedKeys())
+            || request.resource.data.hasQuiz == true)
         // A typo in a lecture's title used to be permanent: the only way out was
         // deleting the lecture and losing its quizzes, files and progress.
         && request.resource.data.get('title', '') is string
@@ -172,6 +177,23 @@ service cloud.firestore {
             || studentOpenedLecture(studentId, lectureId));
     }
 
+    function quizGatePath(studentId, lectureId) {
+      return /databases/$(database)/documents/students/$(studentId)/quizGates/$(lectureId);
+    }
+
+    // More than 70% in the previous lecture's quiz, proven by the gate
+    // receipt written with the hand-in (or the teacher's grading).
+    function previousQuizGatePassed(studentId, lectureId) {
+      return exists(quizGatePath(studentId, lectureId))
+        && get(quizGatePath(studentId, lectureId)).data.passed == true;
+    }
+
+    function watchedGatePassed(studentId, lectureId) {
+      return exists(progressPath(studentId, lectureId))
+        && get(progressPath(studentId, lectureId)).data.completed == true
+        && get(progressPath(studentId, lectureId)).data.watchedPercent >= 0.8;
+    }
+
     function studentCanAccessLectureProgress(studentId, lecture) {
       return studentCanReadLectureData(lecture)
         && (
@@ -179,11 +201,21 @@ service cloud.firestore {
           || lecture.sequence <= 1
           || (
             lecture.previousLectureId is string
-            && exists(progressPath(studentId, lecture.previousLectureId))
-            && get(progressPath(studentId, lecture.previousLectureId)).data.completed == true
-            && get(progressPath(studentId, lecture.previousLectureId)).data.watchedPercent >= 0.8
+            && (
+              // A quiz on the previous lecture outranks the video: only
+              // more than 70% in it opens this lecture. Without a quiz,
+              // 80% watched is the gate.
+              get(lecturePath(lecture.previousLectureId)).data.get('hasQuiz', false) == true
+                ? previousQuizGatePassed(studentId, lecture.previousLectureId)
+                : watchedGatePassed(studentId, lecture.previousLectureId)
+            )
           )
         );
+    }
+
+    // A quiz itself opens only after 80% of its lecture is watched.
+    function studentWatchedQuizLecture(studentId, lectureId) {
+      return watchedGatePassed(studentId, lectureId);
     }
 
     function studentCanReadLecture() {
@@ -822,6 +854,8 @@ service cloud.firestore {
         && data.quizId == quizId
         && exists(quizPath(quizId))
         && studentCanReadLectureData(get(quizPath(quizId)).data)
+        && studentWatchedQuizLecture(
+             studentId, get(quizPath(quizId)).data.lectureId)
         && data.teacherId == get(quizPath(quizId)).data.teacherId
         && data.startedAt == request.time;
     }
@@ -952,6 +986,55 @@ service cloud.firestore {
     //  - "exam" and "homework" keep their answer key in the teacher-only
     //    answerKey subcollection, are handed in without a score, and are graded
     //    by the owning teacher.
+    function validQuizGateReceipt(studentId, lectureId) {
+      let data = request.resource.data;
+      let submission = getAfter(submissionPath(data.submissionId)).data;
+      return data.keys().hasOnly([
+          'studentId', 'lectureId', 'quizId', 'submissionId',
+          'score', 'totalScore', 'passed', 'updatedAt'
+        ])
+        && data.studentId == studentId
+        && data.lectureId == lectureId
+        && data.quizId is string
+        && data.submissionId is string
+        && data.totalScore is int
+        && data.totalScore > 0
+        && data.passed is bool
+        && data.updatedAt == request.time
+        && submission.studentId == studentId
+        && submission.lectureId == lectureId
+        && submission.quizId == data.quizId
+        && submission.totalScore == data.totalScore
+        && (
+          // The student handing in: the score, when there is one yet, is
+          // the submission's own, and passed is exactly "more than 70%",
+          // unless an earlier pass is being kept.
+          (
+            isStudent()
+            && authenticatedStudentId() == studentId
+            && (
+              (!('score' in data) && data.passed == false)
+              || (data.score is int
+                  && submission.get('score', -1) == data.score
+                  && data.passed == (data.score * 10 > data.totalScore * 7
+                      || (resource != null
+                          && resource.data.get('passed', false) == true)))
+            )
+          )
+          // The teacher grading: the grade landing in the same batch is
+          // the score the receipt reports.
+          || (
+            isTeacher()
+            && submission.teacherId == request.auth.uid
+            && data.score is int
+            && submission.get('score', -1) == data.score
+            && data.passed == (data.score * 10 > data.totalScore * 7
+                || (resource != null
+                    && resource.data.get('passed', false) == true))
+          )
+        );
+    }
+
     function validSubmission(submissionId) {
       let data = request.resource.data;
       let quiz = get(quizPath(data.quizId)).data;
@@ -968,6 +1051,7 @@ service cloud.firestore {
         && student.authUid == request.auth.uid
         && student.teacherId == quiz.teacherId
         && student.grade == quiz.grade
+        && studentWatchedQuizLecture(data.studentId, quiz.lectureId)
         && data.totalScore == quiz.totalScore
         && data.answers is map
         // At least one answer: the hand-in writes the quiz lock in the same
@@ -1123,12 +1207,15 @@ service cloud.firestore {
         // every claim past the finish line is an update and the clock bounds
         // it. A document created at or past the finish line is refused below.
         // A fresh document has no earlier write to measure the clock against,
-        // so the only honest shape for it is "just started": at least a minute
-        // of lecture, and not yet finished. Anything at or past the finish line
-        // has to be an update, which the clock bounds.
+        // so the only honest shape for it is "just started": not yet finished.
+        // Anything at or past the finish line has to be an update, which the
+        // clock bounds. There is no minimum lecture length here: a lecture
+        // shorter than a minute still needs its baseline document, and the
+        // clock already treats an unverified length as at least a minute, so
+        // claiming the finish line still costs real time. Refusing the
+        // baseline used to lock the next lecture forever for short videos.
         allow create: if studentCanWriteProgress(studentId, lectureId)
           && validProgressData(studentId, lectureId)
-          && request.resource.data.durationSeconds >= 60
           && request.resource.data.watchedPercent < 0.8;
         allow update: if studentCanWriteProgress(studentId, lectureId)
           && validProgressData(studentId, lectureId)
@@ -1141,6 +1228,18 @@ service cloud.firestore {
             request.resource.data.watchedPercent == resource.data.watchedPercent
             || progressMatchesClock(resource.data, request.resource.data, lectureId)
           );
+        allow delete: if isAdmin();
+      }
+
+      // The receipt that opens the next lecture. Written with the hand-in,
+      // or by the teacher grading it. Passed means the matching submission
+      // scored more than 70% — 70% itself does not pass — and a pass once
+      // earned is never taken back by a weaker retake.
+      match /quizGates/{lectureId} {
+        allow read: if isAdmin()
+          || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
+          || (isStudent() && authenticatedStudentId() == studentId);
+        allow create, update: if validQuizGateReceipt(studentId, lectureId);
         allow delete: if isAdmin();
       }
 

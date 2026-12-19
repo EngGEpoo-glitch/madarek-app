@@ -13,6 +13,7 @@ import '../../../../core/widgets/loading_view.dart';
 import '../../../../core/widgets/role_dashboard.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/lecture.dart';
+import '../../../../features/lecture/domain/lecture_gate.dart';
 import '../../../../shared/models/lecture_progress.dart';
 import '../../domain/models/student_profile.dart';
 import '../providers/student_providers.dart';
@@ -27,6 +28,7 @@ class StudentDashboard extends ConsumerWidget {
     final lectures = ref.watch(lecturesProvider);
     final student = ref.watch(currentStudentProvider);
     final progress = ref.watch(studentLectureProgressProvider);
+    final passedGates = ref.watch(passedQuizGateLectureIdsProvider);
 
     return RoleDashboard(
       role: UserRole.student,
@@ -68,6 +70,8 @@ class StudentDashboard extends ConsumerWidget {
                 data: (itemsProgress) => _StudentLectureList(
                   lectures: items,
                   progress: itemsProgress,
+                  passedGateLectureIds:
+                      passedGates.asData?.value ?? const {},
                 ),
               ),
             ),
@@ -172,10 +176,15 @@ class _StudentHeroLoading extends StatelessWidget {
 }
 
 class _StudentLectureList extends StatelessWidget {
-  const _StudentLectureList({required this.lectures, required this.progress});
+  const _StudentLectureList({
+    required this.lectures,
+    required this.progress,
+    required this.passedGateLectureIds,
+  });
 
   final List<Lecture> lectures;
   final Map<String, LectureProgress> progress;
+  final Set<String> passedGateLectureIds;
 
   @override
   Widget build(BuildContext context) {
@@ -210,13 +219,23 @@ class _StudentLectureList extends StatelessWidget {
 
         final lectureIndex = index - 1;
         final lecture = lectures[lectureIndex];
-        final previousProgress = lectureIndex == 0
+        final previous = lectureIndex == 0
             ? null
-            : progress[lectures[lectureIndex - 1].id];
-        final isUnlocked =
-            lectureIndex == 0 ||
-            (previousProgress?.completed ?? false) ||
-            (previousProgress?.watchedPercent ?? 0) >= 0.8;
+            : lectures[lectureIndex - 1];
+        final previousProgress = previous == null
+            ? null
+            : progress[previous.id];
+        // A quiz on the previous lecture outranks the video: the next
+        // lecture opens only past 70% in that quiz. Without a quiz, 80%
+        // watched is the gate.
+        final gate = nextLectureGate(
+          isFirst: lectureIndex == 0,
+          previousHasQuiz: previous?.hasQuiz ?? false,
+          previousWatchedPercent: previousProgress?.watchedPercent ?? 0,
+          previousQuizPassed:
+              previous != null && passedGateLectureIds.contains(previous.id),
+        );
+        final isUnlocked = gate == NextLectureGate.open;
         final ownProgress = progress[lecture.id];
         final watched = (ownProgress?.watchedPercent ?? 0).clamp(0.0, 1.0);
         final isCompleted = ownProgress?.completed ?? false;
@@ -282,6 +301,8 @@ class _StudentLectureList extends StatelessWidget {
                             Text(
                               isUnlocked
                                   ? 'الصف ${lecture.grade} • ${ownProgress == null ? 'لم تبدأ بعد' : '${(watched * 100).round()}% مكتمل'}'
+                                  : gate == NextLectureGate.passPreviousQuiz
+                                  ? 'مقفولة — عدّي 70٪ في كويز المحاضرة السابقة'
                                   : 'مقفولة — أكمل 80٪ من المحاضرة السابقة',
                               style: BorhanType.secondary.copyWith(
                                 color: colors.muted,

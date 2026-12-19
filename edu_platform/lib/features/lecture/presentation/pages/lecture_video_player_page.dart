@@ -49,6 +49,11 @@ class _LectureVideoPlayerPageState
   /// bound every later write with the clock: without it the first write of a
   /// lecture would arrive already finished and nothing could measure it.
   bool _baselineSaved = false;
+  bool _baselineInFlight = false;
+  DateTime? _lastBaselineAttemptAt;
+  DateTime? _lastProgressAttemptAt;
+  int _lastPositionSeconds = 0;
+  int _lastDurationSeconds = 0;
   double _progress = 0;
 
   /// Set when the link cannot be played inside the app. YouTube, Drive and
@@ -156,15 +161,12 @@ class _LectureVideoPlayerPageState
       _lastUiSecond = second;
       setState(() => _progress = progress);
     }
+    _lastPositionSeconds = second;
+    _lastDurationSeconds = durationSeconds;
     if (!_baselineSaved && second >= 1) {
       _saveBaseline(second, durationSeconds);
     }
-    if (progress >= 0.8 &&
-        !_progressSaved &&
-        !_progressSaveAttempted &&
-        !_isSavingProgress) {
-      _saveProgress(second, durationSeconds);
-    }
+    _maybeSaveProgress(second, durationSeconds);
   }
 
   void _onVideoChanged() {
@@ -187,21 +189,48 @@ class _LectureVideoPlayerPageState
       _saveBaseline(second, durationSeconds);
     }
 
-    if (widget.arguments.trackProgress &&
-        progress >= 0.8 &&
-        !_progressSaved &&
-        !_progressSaveAttempted &&
-        !_isSavingProgress) {
-      _saveProgress(second, durationSeconds);
+    _lastPositionSeconds = second;
+    _lastDurationSeconds = durationSeconds;
+    if (widget.arguments.trackProgress) {
+      _maybeSaveProgress(second, durationSeconds);
     }
   }
 
   /// Records where the student started, once per lecture. The write is quiet:
   /// it awards nothing and it is not the save the student is told about.
+  /// A failed save is retried while the student keeps watching: the rules
+  /// bound a completion claim by the clock, so a claim refused for arriving
+  /// too early (a seek, a fast playback, a slow baseline write) succeeds on
+  /// its own once enough real time has passed. One attempt per quarter
+  /// minute is plenty and keeps a refused write from spamming Firestore.
+  void _maybeSaveProgress(int positionSeconds, int durationSeconds) {
+    if (durationSeconds <= 0 ||
+        positionSeconds / durationSeconds < 0.8 ||
+        _progressSaved ||
+        _isSavingProgress) {
+      return;
+    }
+    final last = _lastProgressAttemptAt;
+    if (last != null &&
+        DateTime.now().difference(last) < const Duration(seconds: 15)) {
+      return;
+    }
+    _saveProgress(positionSeconds, durationSeconds);
+  }
+
   Future<void> _saveBaseline(int positionSeconds, int durationSeconds) async {
-    _baselineSaved = true;
+    if (_baselineInFlight) return;
+    final last = _lastBaselineAttemptAt;
+    if (last != null &&
+        DateTime.now().difference(last) < const Duration(seconds: 10)) {
+      return;
+    }
+    _baselineInFlight = true;
+    _lastBaselineAttemptAt = DateTime.now();
     final known = ref.read(studentLectureProgressProvider).asData?.value;
     if (known != null && known.containsKey(widget.arguments.lectureId)) {
+      _baselineSaved = true;
+      _baselineInFlight = false;
       return;
     }
     try {
@@ -212,15 +241,21 @@ class _LectureVideoPlayerPageState
             lastPositionSeconds: positionSeconds,
             durationSeconds: durationSeconds,
           );
+      _baselineSaved = true;
       ref.invalidate(studentLectureProgressProvider);
     } on AppFailure {
-      // Best effort: the save at the finish line reports its own failure, and a
-      // student is not asked to care about this one.
+      // Best effort, but not one-shot: a baseline that never lands makes the
+      // completion write a create past the finish line, which the rules
+      // refuse, and the next lecture would stay locked forever. The next
+      // position tick retries it (throttled above).
+    } finally {
+      _baselineInFlight = false;
     }
   }
 
   Future<void> _saveProgress(int positionSeconds, int durationSeconds) async {
     _progressSaveAttempted = true;
+    _lastProgressAttemptAt = DateTime.now();
     setState(() => _isSavingProgress = true);
     try {
       await ref
@@ -233,16 +268,28 @@ class _LectureVideoPlayerPageState
       _progressSaved = true;
       ref.invalidate(studentLectureProgressProvider);
       final awardedPoints = await _awardLectureXp();
+      var hasQuiz = false;
+      try {
+        hasQuiz =
+            (await ref.read(
+              lectureQuizzesProvider(widget.arguments.lectureId).future,
+            )).isNotEmpty;
+      } catch (_) {
+        hasQuiz = false;
+      }
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(
             SnackBar(
               content: Text(
-                awardedPoints == null
-                    ? 'أحسنت! أكملت 80٪ من الفيديو، فُتحت المحاضرة التالية.'
-                    : 'أحسنت! أكملت 80٪ من الفيديو، فُتحت المحاضرة التالية. '
-                          'ربحت ${xpPointsLabel(awardedPoints)}.',
+                [
+                  hasQuiz
+                      ? 'أنت عديت 80% من المحاضرة، دلوقتي تقدر تفتح الكويز'
+                      : 'أحسنت! أكملت 80٪ من الفيديو، فُتحت المحاضرة التالية.',
+                  if (awardedPoints != null)
+                    'ربحت ${xpPointsLabel(awardedPoints)}.',
+                ].join(' '),
               ),
             ),
           );
@@ -362,8 +409,8 @@ class _LectureVideoPlayerPageState
                         !_isSavingProgress)
                       TextButton(
                         onPressed: () => _saveProgress(
-                          _videoController!.value.position.inSeconds,
-                          _videoController!.value.duration.inSeconds,
+                          _lastPositionSeconds,
+                          _lastDurationSeconds,
                         ),
                         child: const Text('إعادة محاولة حفظ التقدم'),
                       ),

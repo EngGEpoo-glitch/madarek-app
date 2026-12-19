@@ -408,8 +408,14 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
             [
               result.score == null
                   ? 'وصلت إجاباتك إلى المدرس. '
-                        'تظهر الدرجة بعد التصحيح من ${result.totalScore} درجة.'
+                        'تظهر الدرجة بعد التصحيح من ${result.totalScore} درجة. '
+                        'المحاضرة التالية هتفتح لو عدّيت 70٪ بعد التصحيح.'
                   : 'درجتك: ${result.score} من ${result.totalScore}',
+              if (result.score != null)
+                result.totalScore > 0 &&
+                        result.score! * 10 > result.totalScore * 7
+                    ? 'عدّيت 70٪، المحاضرة التالية اتفتحت.'
+                    : 'لسه المحاضرة التالية مقفولة — لازم تعدّي 70٪ في الكويز.',
               if (awardedPoints != null) 'ربحت ${xpPointsLabel(awardedPoints)}',
             ].join('\n'),
           ),
@@ -456,6 +462,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
           );
       if (award == null) return null;
       ref.invalidate(studentXpProvider);
+      ref.invalidate(passedQuizGateLectureIdsProvider);
       return award.points;
     } on AppFailure {
       return null;
