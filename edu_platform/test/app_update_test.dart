@@ -44,15 +44,24 @@ void main() {
 
   test('only a higher build number counts as an update', () {
     expect(
-      isUpdateAvailable(installed, const LatestBuild(version: '1.0.0', build: 5)),
+      isUpdateAvailable(
+        installed,
+        const LatestBuild(version: '1.0.0', build: 5),
+      ),
       isTrue,
     );
     expect(
-      isUpdateAvailable(installed, const LatestBuild(version: '1.0.0', build: 4)),
+      isUpdateAvailable(
+        installed,
+        const LatestBuild(version: '1.0.0', build: 4),
+      ),
       isFalse,
     );
     expect(
-      isUpdateAvailable(installed, const LatestBuild(version: '9.9.9', build: 3)),
+      isUpdateAvailable(
+        installed,
+        const LatestBuild(version: '9.9.9', build: 3),
+      ),
       isFalse,
     );
     expect(isUpdateAvailable(installed, null), isFalse);
@@ -69,6 +78,37 @@ void main() {
     expect(ok?.notes, isNull);
   });
 
+  test('the per-processor APK is chosen, universal stays the fallback', () {
+    final sha = 'a' * 64;
+    final latest = LatestBuild.tryParse({
+      'versionName': '1.0.0',
+      'versionCode': 2051,
+      'apkUrl': 'https://example.com/madarek.apk',
+      'sha256': sha,
+      'sizeBytes': 62923577,
+      'abis': {
+        'arm64-v8a': {
+          'apkUrl': 'https://example.com/madarek-arm64-v8a.apk',
+          'sha256': 'b' * 64,
+          'sizeBytes': 25000000,
+        },
+        'armeabi-v7a': {'apkUrl': 'http://insecure.example.com/x.apk'},
+      },
+    })!;
+    final arm64 = latest.forAbi('arm64-v8a');
+    expect(arm64.apkUrl, 'https://example.com/madarek-arm64-v8a.apk');
+    expect(arm64.sha256, 'b' * 64);
+    expect(arm64.sizeBytes, 25000000);
+    expect(arm64.build, 2051);
+    // No entry, an insecure entry, or no ABI at all: universal APK.
+    expect(latest.forAbi('x86_64').apkUrl, 'https://example.com/madarek.apk');
+    expect(
+      latest.forAbi('armeabi-v7a').apkUrl,
+      'https://example.com/madarek.apk',
+    );
+    expect(latest.forAbi(null).apkUrl, 'https://example.com/madarek.apk');
+  });
+
   testWidgets('a newer build shows the prompt and the running version', (
     tester,
   ) async {
@@ -83,7 +123,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('update-banner')), findsOneWidget);
-    expect(find.textContaining('يوجد إصدار أحدث من برهان (1.1.0)'), findsOneWidget);
+    expect(
+      find.textContaining('يوجد إصدار أحدث من برهان (1.1.0)'),
+      findsOneWidget,
+    );
     expect(find.text('تحديث'), findsOneWidget);
     expect(find.text('الإصدار 1.0.0 (4)'), findsOneWidget);
   });

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,7 +18,9 @@ Future<void> main() async {
   // build to Crashlytics instead, and stays out of the way when it fails.
   const reporter = CrashlyticsReporter();
   installCrashReporting(reporter);
-  await reporter.start();
+  // Enabling collection must not hold the first frame: the handlers above
+  // are already installed, and this finishes alongside startup.
+  unawaited(reporter.start());
 
   runApp(const ProviderScope(child: MadarekApp()));
   showWelcomeNotificationOncePerBuild();
