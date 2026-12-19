@@ -63,10 +63,10 @@ async function seed(endedPlan) {
     await setDoc(doc(db, 'students', SID, 'progress', OPENED_LECTURE), {
       studentId: SID,
       lectureId: OPENED_LECTURE,
-      watchedPercent: 0.1,
-      lastPositionSeconds: 60,
+      watchedPercent: 0.9,
+      lastPositionSeconds: 540,
       durationSeconds: 600,
-      completed: false,
+      completed: true,
       updatedAt: past,
     });
     // A homework is handed in inside a recorded start, so the seed records one

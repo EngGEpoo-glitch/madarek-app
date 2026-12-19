@@ -12,7 +12,7 @@ import {
   assertFails,
   assertSucceeds,
 } from '@firebase/rules-unit-testing';
-import { doc, setDoc, addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, addDoc, collection, serverTimestamp, Timestamp } from 'firebase/firestore';
 
 const testEnv = await initializeTestEnvironment({
   projectId: 'madarek-rules-test',
@@ -48,6 +48,11 @@ await testEnv.withSecurityRulesDisabled(async (ctx) => {
   await setDoc(doc(db, 'quizzes', EXAM), { ...base, title: 'امتحان', type: 'exam' });
   await setDoc(doc(db, 'quizzes', PRACTICE), { ...base, title: 'كويز', type: 'quiz' });
   // The start an old version never writes, present here only for the second case.
+await setDoc(doc(db, 'students', SID, 'progress', LECTURE), {
+      studentId: SID, lectureId: LECTURE, watchedPercent: 0.9,
+      lastPositionSeconds: 540, durationSeconds: 600, completed: true,
+      updatedAt: Timestamp.fromDate(new Date(Date.now() - 600000)),
+    });
   await setDoc(doc(db, 'students', SID, 'examStarts', EXAM), {
     quizId: EXAM, teacherId: TEACHER,
     startedAt: new Date(Date.now() - 60 * 1000),
@@ -107,10 +112,10 @@ await check(
     setDoc(doc(db, 'students', SID, 'progress', LECTURE), {
       studentId: SID,
       lectureId: LECTURE,
-      watchedPercent: 0.1,
-      lastPositionSeconds: 60,
+      watchedPercent: 0.95,
+      lastPositionSeconds: 570,
       durationSeconds: 600,
-      completed: false,
+      completed: true,
       updatedAt: serverTimestamp(),
     }),
   true,
