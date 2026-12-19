@@ -21,4 +21,10 @@ class MockLectureRepository implements LectureRepository {
     final rest = MockData.lectures.skip(start).toList();
     return AppSuccess(LecturePage.from(rest.take(limit + 1).toList(), limit));
   }
+
+  @override
+  Future<AppResult<void>> updateLectureTitle({
+    required String lectureId,
+    required String title,
+  }) async => const AppSuccess(null);
 }

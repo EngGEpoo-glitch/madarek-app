@@ -19,6 +19,7 @@ import '../../../../shared/models/lecture.dart';
 import '../../../../shared/models/lecture_file.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 import 'lecture_video_player_page.dart';
+import '../widgets/edit_lecture_title.dart';
 
 class LectureDetailsPage extends ConsumerWidget {
   const LectureDetailsPage({super.key, required this.lectureId});
@@ -54,7 +55,7 @@ class LectureDetailsPage extends ConsumerWidget {
   }
 }
 
-class _LectureDetails extends StatelessWidget {
+class _LectureDetails extends ConsumerWidget {
   const _LectureDetails({
     required this.lecture,
     required this.isTeacher,
@@ -65,8 +66,17 @@ class _LectureDetails extends StatelessWidget {
   final bool isTeacher;
   final UserRole role;
 
+  Future<void> _editTitle(BuildContext context, WidgetRef ref) async {
+    final saved = await showEditLectureTitleDialog(context, lecture: lecture);
+    if (!saved || !context.mounted) return;
+    ref.invalidate(lectureByIdProvider(lecture.id));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('اتحفظ عنوان المحاضرة.')),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return DefaultTabController(
       length: 2,
       child: RoleDashboard(
@@ -103,6 +113,15 @@ class _LectureDetails extends StatelessWidget {
                       ],
                     ),
                   ),
+                  // A typo in a title used to be permanent: the rules allow the
+                  // title to change now, and this is the way to change it.
+                  if (isTeacher)
+                    IconButton(
+                      key: const Key('edit-lecture-title-action'),
+                      tooltip: 'تعديل عنوان المحاضرة',
+                      icon: const Icon(Icons.edit_rounded),
+                      onPressed: () => _editTitle(context, ref),
+                    ),
                 ],
               ),
             ),
