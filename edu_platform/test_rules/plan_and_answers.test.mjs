@@ -163,7 +163,7 @@ await check(
   () =>
     setDoc(
       doc(student(), 'students', SID, 'progress', OPENED_LECTURE),
-      progress(OPENED_LECTURE, 0.2),
+      progress(OPENED_LECTURE, 0.95),
     ),
   true,
 );
