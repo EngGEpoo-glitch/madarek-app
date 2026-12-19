@@ -118,7 +118,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('سارة أحمد'), findsOneWidget);
-      expect(find.text('الكود متسجل على موبايل الطالب.'), findsOneWidget);
+      expect(
+        find.textContaining('الكود متسجل على موبايل.'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byKey(const Key('reset-device-student-bound')));
       await tester.pumpAndSettle();

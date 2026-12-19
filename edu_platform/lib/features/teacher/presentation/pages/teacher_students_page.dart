@@ -213,7 +213,8 @@ class _StudentDeviceCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               bound
-                  ? 'الكود متسجل على موبايل الطالب.'
+                  ? 'الكود متسجل على موبايل. لو الطالب غيّر موبايله، صفّر الجهاز '
+                      'وهيدخل من الجديد.'
                   : 'الكود لسه متسجلش على أي موبايل.',
               style: TextStyle(
                 color: BorhanColors.of(context).muted,
@@ -247,7 +248,8 @@ class _StudentDeviceCard extends StatelessWidget {
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.archive_outlined),
+                  // A tray with an arrow, not a box: the box read as a checkbox.
+                  : const Icon(Icons.move_to_inbox_outlined),
               label: Text(archiving ? 'جارٍ الأرشفة...' : 'أرشفة الطالب'),
             ),
           ],

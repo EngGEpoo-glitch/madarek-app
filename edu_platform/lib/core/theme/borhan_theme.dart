@@ -32,6 +32,7 @@ class BorhanTokens {
     required this.gold,
     required this.goldDeep,
     required this.goldInk,
+    required this.goldText,
     required this.hairline,
     required this.success,
     required this.danger,
@@ -75,6 +76,10 @@ class BorhanTokens {
   final Color goldDeep;
   final Color goldInk;
 
+  /// The gold that may be used as text. The fill gold is 2.06:1 on white, which
+  /// is not readable: it stays a background, and words use this one (5.9:1).
+  final Color goldText;
+
   /// خط فاصل رقيق.
   final Color hairline;
 
@@ -99,12 +104,15 @@ const BorhanTokens _lightTokens = BorhanTokens(
   controlBorder: Color(0x1714121A),
   ink: Color(0xFF16151B),
   muted: Color(0xFF6D6B77),
-  faint: Color(0xFF9B99A4),
+  // 4.6:1 on the card and 5.1:1 on white: the old grey (2.8:1) was the
+  // unselected tab label, which is text a student has to read.
+  faint: Color(0xFF6E6C79),
   blue: Color(0xFF123A75),
   blueSoft: Color(0x14123A75),
   gold: Color(0xFFDFAC5C),
   goldDeep: Color(0xFFCE9744),
   goldInk: Color(0xFF1A1206),
+  goldText: Color(0xFF8A5A12),
   hairline: Color(0x1714121A),
   success: Color(0xFF0E7C4A),
   danger: Color(0xFFB42318),
@@ -131,6 +139,8 @@ const BorhanTokens _darkTokens = BorhanTokens(
   gold: Color(0xFFE5B166),
   goldDeep: Color(0xFFDCA24A),
   goldInk: Color(0xFF17120A),
+  // On the dark card the fill gold is already readable as text.
+  goldText: Color(0xFFE5B166),
   hairline: Color(0x14FFFFFF),
   success: Color(0xFF5FD3A0),
   danger: Color(0xFFF08A80),

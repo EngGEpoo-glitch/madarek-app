@@ -93,10 +93,13 @@ class _LectureDetails extends StatelessWidget {
                             fontSize: 17,
                           ),
                         ),
-                        Text(
-                          'الصف ${lecture.grade}',
-                          style: TextStyle(color: BorhanColors.of(context).muted),
-                        ),
+                        if (lecture.grade > 0)
+                          Text(
+                            'الصف ${lecture.grade}',
+                            style: TextStyle(
+                              color: BorhanColors.of(context).muted,
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -523,7 +526,7 @@ class _QuizTile extends StatelessWidget {
           backgroundColor: BorhanColors.of(context).inset,
           child: Icon(
             Icons.quiz_rounded,
-            color: BorhanColors.of(context).gold,
+            color: BorhanColors.of(context).goldText,
           ),
         ),
         title: Text(

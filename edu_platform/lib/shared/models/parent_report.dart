@@ -27,6 +27,7 @@ class ParentReportStudent {
   /// Whether the code is currently tied to a phone.
   bool get deviceBound => deviceId.trim().isNotEmpty;
 
+
   /// The digits for WhatsApp, or null when the stored number is missing or not
   /// one we can message.
   String? get whatsappNumber => normalizeParentPhone(parentPhone);

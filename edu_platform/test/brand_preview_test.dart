@@ -39,6 +39,9 @@ import 'package:madarek/features/lecture/presentation/pages/take_quiz_page.dart'
 import 'package:madarek/shared/models/app_user.dart';
 import 'package:madarek/core/theme/borhan_theme.dart';
 import 'package:madarek/core/theme/theme_mode_provider.dart';
+import 'package:madarek/features/admin/presentation/pages/admin_dashboard.dart';
+import 'package:madarek/features/teacher/presentation/pages/teacher_dashboard.dart';
+import 'package:madarek/features/student/presentation/pages/student_dashboard.dart';
 
 const _dark = bool.fromEnvironment('BORHAN_DARK');
 const _suffix = _dark ? 'dark' : 'light';
@@ -114,21 +117,31 @@ void main() {
     await tester.pumpAndSettle();
     await _shot(tester, '02_registration');
 
-    await tester.tap(find.text('لدي حساب بالفعل — تسجيل الدخول'));
-    await tester.pumpAndSettle();
+    // Tear the app tree down first: a ProviderScope cannot gain overrides after
+    // it has been built, and the dashboards below need their own.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
 
-    for (final (name, identifier) in [
-      ('03_student', 'student-001'),
-      ('04_teacher', 'teacher-001'),
-      ('05_admin', 'admin-001'),
+    // Each role is pumped on its own dashboard with its own user. Driving the
+    // three through the login form gave three copies of one picture: the form
+    // signs in the user the mock list returns for that identifier, so a preview
+    // that types a different identifier still lands on the same screen.
+    const studentUser = AppUser(id: 'student-001', name: 'أحمد محمد', role: UserRole.student);
+    const teacherUser = AppUser(id: 'teacher-001', name: 'د. محمد أحمد', role: UserRole.teacher);
+    const adminUser = AppUser(id: 'admin-001', name: 'إدارة مدارك', role: UserRole.admin);
+
+    for (final (name, home, user) in [
+      ('03_student', const StudentDashboard(), studentUser),
+      ('04_teacher', const TeacherDashboard(), teacherUser),
+      ('05_admin', const AdminDashboard(), adminUser),
     ]) {
-      await tester.enterText(find.byType(TextField).first, identifier);
-      await tester.enterText(find.byType(TextField).last, 'test-password');
-      await tester.tap(find.text('دخول'));
+      await tester.pumpWidget(_scoped(home: home, user: user));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
-      await _shot(tester, name);
-      await tester.tap(find.byTooltip('تسجيل الخروج'));
-      await tester.pumpAndSettle();
+      await _shotPage(tester, name);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
     }
   });
 
@@ -206,9 +219,9 @@ class _FieldPreview extends StatelessWidget {
   );
 }
 
-/// Pins the theme for the preview: the app now remembers the choice in a
-/// provider, so a compile-time flag alone would leave every "dark" golden a
-/// picture of the light theme.
+/// Pins the theme for the preview: the app remembers the choice in a provider,
+/// so a compile-time flag alone would leave every "dark" golden a picture of the
+/// light theme.
 class _FixedThemeMode extends ThemeModeNotifier {
   @override
   ThemeMode build() => _dark ? ThemeMode.dark : ThemeMode.light;
