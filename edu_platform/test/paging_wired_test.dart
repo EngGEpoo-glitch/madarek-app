@@ -34,6 +34,12 @@ class _PagedLectures implements LectureRepository {
       AppSuccess(List.unmodifiable(all));
 
   @override
+  Future<AppResult<void>> updateLectureTitle({
+    required String lectureId,
+    required String title,
+  }) async => const AppSuccess(null);
+
+  @override
   Future<AppResult<LecturePage>> getLecturePage({
     Lecture? after,
     int limit = 20,
