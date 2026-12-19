@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../../../core/data/user_profile_cache.dart';
 import '../../../../core/device/device_binding.dart';
 import '../../../../core/error/exceptions.dart';
 import '../../../../core/error/failures.dart';
@@ -95,8 +96,8 @@ class FirebaseAuthRepository implements AuthRepository {
   }
 
   Future<String> _studentIdFor(String uid) async {
-    final snapshot = await _firestore.collection('users').doc(uid).get();
-    final studentId = snapshot.data()?['studentId'];
+    final data = await userProfileCache.profileFor(_firestore, uid);
+    final studentId = data['studentId'];
     if (studentId is! String || studentId.isEmpty) {
       throw const AppFailure('تعذر العثور على حساب الطالب.');
     }
@@ -272,9 +273,10 @@ class FirebaseAuthRepository implements AuthRepository {
   Future<void> logout() => _auth.signOut();
 
   Future<AppUser> _readProfile(User user) async {
-    final snapshot = await _firestore.collection('users').doc(user.uid).get();
-    final data = snapshot.data();
-    if (data == null) {
+    // Through the session cache: this read at sign-in is the one every
+    // repository after it reuses instead of fetching the profile again.
+    final data = await userProfileCache.profileFor(_firestore, user.uid);
+    if (data.isEmpty) {
       throw const AuthenticationException(
         'لم يتم العثور على ملف الحساب في المنصة.',
       );

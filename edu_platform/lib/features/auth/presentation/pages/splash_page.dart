@@ -59,62 +59,73 @@ class _SplashPageState extends ConsumerState<SplashPage> {
     final isDark = colors.brightness == Brightness.dark;
     final user = ref.watch(authControllerProvider);
     return Scaffold(
-      body: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [colors.page, colors.pageBottom],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
+      // The full animation and timing stay exactly as they are; a tap
+      // after the welcome cards appear is the student's own choice to
+      // enter now instead of waiting out the rest of the welcome.
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _showCards ? _leave : null,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [colors.page, colors.pageBottom],
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+            ),
           ),
-        ),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Column(
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 650),
-                  curve: Curves.easeOutCubic,
-                  height: _showCards ? 36 : 190,
-                ),
-                Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Container(
-                      width: 300,
-                      height: 300,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: RadialGradient(
-                          colors: [
-                            colors.gold.withValues(alpha: isDark ? 0.30 : 0.20),
-                            colors.gold.withValues(alpha: 0),
-                          ],
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Column(
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 650),
+                    curve: Curves.easeOutCubic,
+                    height: _showCards ? 36 : 190,
+                  ),
+                  Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Container(
+                        width: 300,
+                        height: 300,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [
+                              colors.gold.withValues(
+                                alpha: isDark ? 0.30 : 0.20,
+                              ),
+                              colors.gold.withValues(alpha: 0),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    AnimatedScale(
-                      duration: const Duration(milliseconds: 650),
-                      curve: Curves.easeOutCubic,
-                      scale: _showCards ? 0.72 : 1,
-                      child: const BorhanAnimatedLogo(size: 190),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: AnimatedOpacity(
-                    duration: const Duration(milliseconds: 500),
-                    opacity: _showCards ? 1 : 0,
-                    child: AnimatedSlide(
-                      duration: const Duration(milliseconds: 650),
-                      curve: Curves.easeOutCubic,
-                      offset: _showCards ? Offset.zero : const Offset(0, 0.12),
-                      child: _WelcomeCards(user: user),
+                      AnimatedScale(
+                        duration: const Duration(milliseconds: 650),
+                        curve: Curves.easeOutCubic,
+                        scale: _showCards ? 0.72 : 1,
+                        child: const BorhanAnimatedLogo(size: 190),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 500),
+                      opacity: _showCards ? 1 : 0,
+                      child: AnimatedSlide(
+                        duration: const Duration(milliseconds: 650),
+                        curve: Curves.easeOutCubic,
+                        offset: _showCards
+                            ? Offset.zero
+                            : const Offset(0, 0.12),
+                        child: _WelcomeCards(user: user),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

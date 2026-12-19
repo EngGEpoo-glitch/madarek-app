@@ -280,21 +280,17 @@ class FirestoreStudentRepository implements StudentRepository {
     }
 
     try {
-      final userSnapshot = await _firestore
-          .collection('users')
-          .doc(currentUser.uid)
-          .get();
-      final studentId = userSnapshot.data()?['studentId'];
+      final userData = await userProfileCache.profileFor(
+        _firestore,
+        currentUser.uid,
+      );
+      final studentId = userData['studentId'];
       if (studentId is! String || studentId.isEmpty) {
         throw const AppFailure('تعذر العثور على حساب الطالب.');
       }
 
-      final studentSnapshot = await _firestore
-          .collection('students')
-          .doc(studentId)
-          .get();
-      final data = studentSnapshot.data();
-      if (data == null) {
+      final data = await studentDocCache.profileFor(_firestore, studentId);
+      if (data.isEmpty) {
         throw const AppFailure('لم يتم العثور على بيانات الطالب.');
       }
       if (data['status'] != 'active') {
@@ -406,7 +402,11 @@ class FirestoreStudentRepository implements StudentRepository {
               });
             return Timestamp.fromDate(nextExpiry);
           })
-          .then((value) => value.toDate());
+          .then((value) {
+            // The subscription just changed; the session copy is stale.
+            studentDocCache.evict(studentId);
+            return value.toDate();
+          });
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تجديد الباقة.');
     }

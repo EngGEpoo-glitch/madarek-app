@@ -45,7 +45,26 @@ final passedQuizGateLectureIdsProvider = FutureProvider<Set<String>>(
       ref.watch(lectureContentRepositoryProvider).getPassedQuizGateLectureIds(),
 );
 
+/// The student's progress by lecture, read once and then kept current
+/// locally: a saved baseline or completion updates the entry in memory
+/// instead of invalidating the provider and re-reading the whole progress
+/// collection from Firestore after every save.
+class StudentLectureProgressNotifier
+    extends AsyncNotifier<Map<String, LectureProgress>> {
+  @override
+  Future<Map<String, LectureProgress>> build() =>
+      ref.watch(lectureContentRepositoryProvider).getStudentProgress();
+
+  /// Records a progress write that just landed, without a re-read.
+  void recordLocal(LectureProgress progress) {
+    final current = state.asData?.value;
+    if (current == null) return;
+    state = AsyncData({...current, progress.lectureId: progress});
+  }
+}
+
 final studentLectureProgressProvider =
-    FutureProvider<Map<String, LectureProgress>>(
-      (ref) => ref.watch(lectureContentRepositoryProvider).getStudentProgress(),
-    );
+    AsyncNotifierProvider<
+      StudentLectureProgressNotifier,
+      Map<String, LectureProgress>
+    >(StudentLectureProgressNotifier.new);

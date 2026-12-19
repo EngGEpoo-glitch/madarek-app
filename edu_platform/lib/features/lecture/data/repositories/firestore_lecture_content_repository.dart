@@ -206,8 +206,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
 
     try {
-      final roleData =
-          await userProfileCache.profileFor(_firestore, user.uid);
+      final roleData = await userProfileCache.profileFor(_firestore, user.uid);
       final role = userRoleFromString(roleData['role'] as String?);
       Query<Map<String, dynamic>> query = _firestore
           .collection('quizzes')
@@ -331,9 +330,8 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
           'totalScore': totalScore,
           'questions': questions
               .map(
-                (question) => isPractice
-                    ? question.toJson()
-                    : question.toPublicJson(),
+                (question) =>
+                    isPractice ? question.toJson() : question.toPublicJson(),
               )
               .toList(),
           'createdAt': FieldValue.serverTimestamp(),
@@ -377,8 +375,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     final user = _auth.currentUser;
     if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
     try {
-      final userData =
-          await userProfileCache.profileFor(_firestore, user.uid);
+      final userData = await userProfileCache.profileFor(_firestore, user.uid);
       final studentId = userData['studentId'];
       if (userData['role'] != 'student' ||
           studentId is! String ||
@@ -626,8 +623,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     final user = _auth.currentUser;
     if (user == null) return const {};
     try {
-      final userData =
-          await userProfileCache.profileFor(_firestore, user.uid);
+      final userData = await userProfileCache.profileFor(_firestore, user.uid);
       final studentId = userData['studentId'];
       if (userData['role'] != 'student' ||
           studentId is! String ||
@@ -654,8 +650,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
 
     try {
-      final userData =
-          await userProfileCache.profileFor(_firestore, user.uid);
+      final userData = await userProfileCache.profileFor(_firestore, user.uid);
       final studentId = userData['studentId'];
       if (userData['role'] != 'student' ||
           studentId is! String ||
@@ -670,21 +665,34 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
           .where('studentId', isEqualTo: studentId)
           .get();
 
-      final quizCache = <String, LectureQuiz?>{};
+      // Every distinct quiz is fetched once, all of them at the same time:
+      // the results screen used to wait for one round trip per quiz in
+      // sequence, so its load time grew with the student's history.
+      final quizIds = <String>{
+        for (final document in snapshot.docs)
+          if (document.data()['quizId'] is String &&
+              (document.data()['quizId'] as String).isNotEmpty)
+            document.data()['quizId'] as String,
+      };
+      final loadedQuizzes = await Future.wait([
+        for (final quizId in quizIds)
+          () async {
+            try {
+              return await getQuiz(quizId);
+            } on AppFailure {
+              return null;
+            }
+          }(),
+      ]);
+      final quizCache = <String, LectureQuiz?>{
+        for (final (index, quizId) in quizIds.indexed)
+          quizId: loadedQuizzes[index],
+      };
       final results = <QuizResult>[];
       for (final document in snapshot.docs) {
         final data = document.data();
         final quizId = data['quizId'];
         if (quizId is! String || quizId.isEmpty) continue;
-        if (!quizCache.containsKey(quizId)) {
-          LectureQuiz? loaded;
-          try {
-            loaded = await getQuiz(quizId);
-          } on AppFailure {
-            loaded = null;
-          }
-          quizCache[quizId] = loaded;
-        }
         final quiz = quizCache[quizId];
         final submittedAt = data['submittedAt'];
         results.add(
@@ -695,13 +703,9 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
             quizTitle: quiz?.title ?? 'اختبار لم يعد متاحًا',
             type: quiz?.type ?? QuizType.quiz,
             totalScore:
-                (data['totalScore'] as num?)?.toInt() ??
-                quiz?.totalScore ??
-                0,
+                (data['totalScore'] as num?)?.toInt() ?? quiz?.totalScore ?? 0,
             score: (data['score'] as num?)?.toInt(),
-            submittedAt: submittedAt is Timestamp
-                ? submittedAt.toDate()
-                : null,
+            submittedAt: submittedAt is Timestamp ? submittedAt.toDate() : null,
           ),
         );
       }
@@ -736,8 +740,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
 
     try {
-      final userData =
-          await userProfileCache.profileFor(_firestore, user.uid);
+      final userData = await userProfileCache.profileFor(_firestore, user.uid);
       final studentId = userData['studentId'];
       if (userData['role'] != 'student' ||
           studentId is! String ||
@@ -779,8 +782,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     }
 
     try {
-      final userData =
-          await userProfileCache.profileFor(_firestore, user.uid);
+      final userData = await userProfileCache.profileFor(_firestore, user.uid);
       final studentId = userData['studentId'];
       if (userData['role'] != 'student' ||
           studentId is! String ||
@@ -832,8 +834,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     }
 
     try {
-      final userData =
-          await userProfileCache.profileFor(_firestore, user.uid);
+      final userData = await userProfileCache.profileFor(_firestore, user.uid);
       final studentId = userData['studentId'];
       if (userData['role'] != 'student' ||
           studentId is! String ||

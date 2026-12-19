@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:package_info_plus/package_info_plus.dart';
@@ -21,6 +22,15 @@ const releaseVersionUrl =
 /// APK.
 const repositoryVersionUrl =
     'https://raw.githubusercontent.com/EngGEpoo-glitch/madarek-app/main/version.json';
+
+/// The Android ABI name of the processor this build is running on, or null
+/// anywhere else. The manifest keys its per-processor APKs by these names.
+String? currentAbi() => switch (Abi.current()) {
+  Abi.androidArm64 => 'arm64-v8a',
+  Abi.androidArm => 'armeabi-v7a',
+  Abi.androidX64 => 'x86_64',
+  _ => null,
+};
 
 abstract class UpdateSource {
   Future<InstalledBuild?> installedBuild();
@@ -68,15 +78,12 @@ class HttpUpdateSource implements UpdateSource {
   }
 
   Future<LatestBuild?> _readManifest(String address) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 6);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
     try {
       // Both hosts cache for a few minutes; the stamp keeps a freshly published
       // manifest from being missed right after a release.
       final url = Uri.parse(address).replace(
-        queryParameters: {
-          't': '${DateTime.now().millisecondsSinceEpoch}',
-        },
+        queryParameters: {'t': '${DateTime.now().millisecondsSinceEpoch}'},
       );
       final request = await client
           .getUrl(url)
@@ -105,7 +112,7 @@ class HttpUpdateSource implements UpdateSource {
         publicKey: publicKey,
       );
       if (refusal != null) return null;
-      return LatestBuild.tryParse(decoded);
+      return LatestBuild.tryParse(decoded)?.forAbi(currentAbi());
     } catch (_) {
       return null;
     } finally {

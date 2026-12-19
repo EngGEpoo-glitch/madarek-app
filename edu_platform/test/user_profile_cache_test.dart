@@ -53,6 +53,24 @@ void main() {
     expect(calls, 2);
   });
 
+  test('a seeded document is reused without a read', () async {
+    cache.seed('uid-1', {'role': 'teacher'});
+    final profile = await cache.profileFor(firestore, 'uid-1');
+
+    expect(calls, 0);
+    expect(profile['role'], 'teacher');
+  });
+
+  test('evicting one document forces only that one to re-read', () async {
+    await cache.profileFor(firestore, 'uid-1');
+    await cache.profileFor(firestore, 'uid-2');
+    cache.evict('uid-1');
+    await cache.profileFor(firestore, 'uid-1');
+    await cache.profileFor(firestore, 'uid-2');
+
+    expect(calls, 3);
+  });
+
   test('a failed read is not cached', () async {
     var attempts = 0;
     final failing = UserProfileCache(

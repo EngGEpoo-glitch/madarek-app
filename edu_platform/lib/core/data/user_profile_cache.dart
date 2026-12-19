@@ -9,7 +9,11 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 /// session except by an administrator. So it is read once and reused, and
 /// logging out clears it.
 class UserProfileCache {
-  UserProfileCache({this.read});
+  UserProfileCache({this.read, this.collection = 'users'});
+
+  /// Which collection the documents live in: `users` for profiles,
+  /// `students` for the student record cache below.
+  final String collection;
 
   final Future<Map<String, dynamic>> Function(String uid)? read;
   final Map<String, Map<String, dynamic>> _profiles = {};
@@ -43,13 +47,27 @@ class UserProfileCache {
       final reader = read;
       final data = reader != null
           ? await reader(uid)
-          : (await firestore!.collection('users').doc(uid).get()).data() ??
+          : (await firestore!.collection(collection).doc(uid).get()).data() ??
                 const <String, dynamic>{};
       _profiles[uid] = data;
       return data;
     } finally {
       _inFlight.remove(uid);
     }
+  }
+
+  /// Stores a document another path already read, so the next reader does
+  /// not pay for the same round trip again. Login reads the profile to
+  /// learn the role; every repository after it reuses that read.
+  void seed(String uid, Map<String, dynamic> data) {
+    _profiles[uid] = data;
+  }
+
+  /// Drops one document: after a write that changes it, the next read must
+  /// see the new values instead of the session copy.
+  void evict(String uid) {
+    _profiles.remove(uid);
+    _inFlight.remove(uid);
   }
 
   void clear() {
@@ -60,3 +78,9 @@ class UserProfileCache {
 
 /// The cache the app reads through. Logging out clears it.
 final userProfileCache = UserProfileCache();
+
+/// The signed-in student's own record, read once per session and shared by
+/// the dashboard profile and the lecture list scope, which used to each
+/// fetch it separately on a cold start. Writes that change the record
+/// (renewal, device binding) evict it; logging out clears it.
+final studentDocCache = UserProfileCache(collection: 'students');

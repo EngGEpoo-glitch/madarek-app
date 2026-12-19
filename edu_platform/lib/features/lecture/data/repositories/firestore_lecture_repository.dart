@@ -92,10 +92,12 @@ class FirestoreLectureRepository implements LectureRepository {
     if (role == UserRole.student) {
       final studentId = userData['studentId'];
       if (studentId is! String || studentId.isEmpty) return null;
-      final studentData =
-          (await _firestore.collection('students').doc(studentId).get()).data();
-      final teacherId = studentData?['teacherId'];
-      final grade = studentData?['grade'];
+      final studentData = await studentDocCache.profileFor(
+        _firestore,
+        studentId,
+      );
+      final teacherId = studentData['teacherId'];
+      final grade = studentData['grade'];
       if (teacherId is! String || grade is! num) return null;
       return query
           .where('teacherId', isEqualTo: teacherId)
@@ -134,11 +136,12 @@ class FirestoreLectureRepository implements LectureRepository {
         if (studentId is! String || studentId.isEmpty) {
           return const AppSuccess(<Lecture>[]);
         }
-        final studentData =
-            (await _firestore.collection('students').doc(studentId).get())
-                .data();
-        final teacherId = studentData?['teacherId'];
-        final grade = studentData?['grade'];
+        final studentData = await studentDocCache.profileFor(
+          _firestore,
+          studentId,
+        );
+        final teacherId = studentData['teacherId'];
+        final grade = studentData['grade'];
         if (teacherId is! String || grade is! num) {
           return const AppError(
             AppFailure('بيانات الصف أو المدرس غير صالحة لحساب الطالب.'),

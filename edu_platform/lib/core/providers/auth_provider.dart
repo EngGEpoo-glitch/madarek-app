@@ -38,6 +38,7 @@ class AuthController extends StateNotifier<AppUser?> {
     await _repository.logout();
     // The next session must not read the previous account's role or student id.
     userProfileCache.clear();
+    studentDocCache.clear();
     state = null;
   }
 }

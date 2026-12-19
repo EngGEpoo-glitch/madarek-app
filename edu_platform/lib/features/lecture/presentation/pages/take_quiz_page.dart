@@ -38,6 +38,10 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
   final _shortAnswers = <String, TextEditingController>{};
   Timer? _timer;
   int? _remainingSeconds;
+
+  /// The clock label alone listens to this, so the per-second tick does
+  /// not rebuild every question card on the page.
+  final ValueNotifier<int?> _clock = ValueNotifier(null);
   bool _timerRunning = false;
   bool _untimed = false;
   bool _submitting = false;
@@ -57,6 +61,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
   @override
   void dispose() {
     _timer?.cancel();
+    _clock.dispose();
     for (final controller in _shortAnswers.values) {
       controller.dispose();
     }
@@ -128,15 +133,16 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
                 ListTile(
                   title: Text(item.title),
                   subtitle: Text(item.type.label),
-                  trailing: Text(
-                    _remainingSeconds == null
-                        ? 'بدون وقت'
-                        : _formatTime(_remainingSeconds!),
-                    style: TextStyle(
-                      color: (_remainingSeconds ?? 60) <= 60
-                          ? Theme.of(context).colorScheme.error
-                          : null,
-                      fontWeight: FontWeight.bold,
+                  trailing: ValueListenableBuilder<int?>(
+                    valueListenable: _clock,
+                    builder: (context, remaining, _) => Text(
+                      remaining == null ? 'بدون وقت' : _formatTime(remaining),
+                      style: TextStyle(
+                        color: (remaining ?? 60) <= 60
+                            ? Theme.of(context).colorScheme.error
+                            : null,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ),
@@ -155,9 +161,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
                     child: SizedBox(
                       width: double.infinity,
                       child: FilledButton(
-                        onPressed: _submitting || _submitted
-                            ? null
-                            : _submit,
+                        onPressed: _submitting || _submitted ? null : _submit,
                         child: Text(
                           _submitting ? 'جارٍ التسليم...' : 'تسليم الإجابات',
                         ),
@@ -216,9 +220,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
                 _answers[question.id] = value;
                 _saveDraft();
               },
-              decoration: const InputDecoration(
-                labelText: 'اكتب إجابتك',
-              ),
+              decoration: const InputDecoration(labelText: 'اكتب إجابتك'),
             ),
         ],
       ),
@@ -262,9 +264,8 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
       _answers.addAll(draft.answers);
       for (final entry in draft.answers.entries) {
         if (entry.value.isEmpty) continue;
-        _shortAnswers
-            .putIfAbsent(entry.key, TextEditingController.new)
-            .text = entry.value;
+        _shortAnswers.putIfAbsent(entry.key, TextEditingController.new).text =
+            entry.value;
       }
     });
   }
@@ -347,15 +348,18 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
     }
     _timerRunning = true;
     _remainingSeconds = seconds;
+    _clock.value = seconds;
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted || _submitted || _submitting) return;
       final remaining = _remainingSeconds ?? 0;
       if (remaining <= 1) {
         timer.cancel();
         _remainingSeconds = 0;
+        _clock.value = 0;
         _submit();
       } else {
-        setState(() => _remainingSeconds = remaining - 1);
+        _remainingSeconds = remaining - 1;
+        _clock.value = remaining - 1;
       }
     });
   }
@@ -461,7 +465,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
             submissionId: submissionId,
           );
       if (award == null) return null;
-      ref.invalidate(studentXpProvider);
+      ref.read(studentXpProvider.notifier).recordAward(award);
       ref.invalidate(passedQuizGateLectureIdsProvider);
       return award.points;
     } on AppFailure {

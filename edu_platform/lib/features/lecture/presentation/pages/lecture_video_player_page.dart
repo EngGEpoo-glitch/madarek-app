@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../../../../core/widgets/app_message.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chewie/chewie.dart';
 import 'package:video_player/video_player.dart';
@@ -9,6 +11,7 @@ import '../../../../core/error/failures.dart';
 import '../../domain/youtube_link.dart';
 import '../widgets/youtube_lecture_player.dart';
 import '../../../../core/providers/lecture_content_provider.dart';
+import '../../../../shared/models/lecture_progress.dart';
 import '../../../../shared/models/xp_award.dart';
 import '../../../student/presentation/providers/xp_providers.dart';
 
@@ -54,7 +57,11 @@ class _LectureVideoPlayerPageState
   DateTime? _lastProgressAttemptAt;
   int _lastPositionSeconds = 0;
   int _lastDurationSeconds = 0;
-  double _progress = 0;
+
+  /// Watch progress for the bar and percent label only. A notifier, so the
+  /// per-second tick rebuilds those two widgets instead of the whole page
+  /// (player, buttons and all) on a weak phone.
+  final ValueNotifier<double> _progress = ValueNotifier(0);
 
   /// Set when the link cannot be played inside the app. YouTube, Drive and
   /// other page links answer with HTML, not a video stream, so the player
@@ -159,7 +166,7 @@ class _LectureVideoPlayerPageState
     final progress = (second / durationSeconds).clamp(0.0, 1.0);
     if (second != _lastUiSecond && mounted) {
       _lastUiSecond = second;
-      setState(() => _progress = progress);
+      _progress.value = progress;
     }
     _lastPositionSeconds = second;
     _lastDurationSeconds = durationSeconds;
@@ -179,7 +186,7 @@ class _LectureVideoPlayerPageState
     final progress = (second / durationSeconds).clamp(0.0, 1.0);
     if (second != _lastUiSecond && mounted) {
       _lastUiSecond = second;
-      setState(() => _progress = progress);
+      _progress.value = progress;
     }
 
     if (widget.arguments.trackProgress &&
@@ -242,7 +249,19 @@ class _LectureVideoPlayerPageState
             durationSeconds: durationSeconds,
           );
       _baselineSaved = true;
-      ref.invalidate(studentLectureProgressProvider);
+      ref
+          .read(studentLectureProgressProvider.notifier)
+          .recordLocal(
+            LectureProgress(
+              lectureId: widget.arguments.lectureId,
+              watchedPercent: durationSeconds <= 0
+                  ? 0
+                  : positionSeconds / durationSeconds,
+              lastPositionSeconds: positionSeconds,
+              durationSeconds: durationSeconds,
+              completed: false,
+            ),
+          );
     } on AppFailure {
       // Best effort, but not one-shot: a baseline that never lands makes the
       // completion write a create past the finish line, which the rules
@@ -266,14 +285,25 @@ class _LectureVideoPlayerPageState
             durationSeconds: durationSeconds,
           );
       _progressSaved = true;
-      ref.invalidate(studentLectureProgressProvider);
+      ref
+          .read(studentLectureProgressProvider.notifier)
+          .recordLocal(
+            LectureProgress(
+              lectureId: widget.arguments.lectureId,
+              watchedPercent: durationSeconds <= 0
+                  ? 0
+                  : positionSeconds / durationSeconds,
+              lastPositionSeconds: positionSeconds,
+              durationSeconds: durationSeconds,
+              completed: true,
+            ),
+          );
       final awardedPoints = await _awardLectureXp();
       var hasQuiz = false;
       try {
-        hasQuiz =
-            (await ref.read(
-              lectureQuizzesProvider(widget.arguments.lectureId).future,
-            )).isNotEmpty;
+        hasQuiz = (await ref.read(
+          lectureQuizzesProvider(widget.arguments.lectureId).future,
+        )).isNotEmpty;
       } catch (_) {
         hasQuiz = false;
       }
@@ -313,7 +343,7 @@ class _LectureVideoPlayerPageState
           .read(xpRepositoryProvider)
           .awardForLecture(widget.arguments.lectureId);
       if (award == null) return null;
-      ref.invalidate(studentXpProvider);
+      ref.read(studentXpProvider.notifier).recordAward(award);
       return award.points;
     } on AppFailure {
       return null;
@@ -322,6 +352,7 @@ class _LectureVideoPlayerPageState
 
   @override
   void dispose() {
+    _progress.dispose();
     _videoController?.removeListener(_onVideoChanged);
     _chewieController?.dispose();
     _videoController?.dispose();
@@ -348,35 +379,35 @@ class _LectureVideoPlayerPageState
                           : null,
                     )
                   else
-                  AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: ColoredBox(
-                      color: Colors.black,
-                      child: _linkOnly
-                          ? _ExternalVideoNotice(
-                              url: widget.arguments.videoUrl,
-                              note: _linkNote,
-                            )
-                          : _error != null
-                          ? Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(20),
-                                child: Text(
-                                  _error!,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(color: Colors.white),
+                    AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: ColoredBox(
+                        color: Colors.black,
+                        child: _linkOnly
+                            ? _ExternalVideoNotice(
+                                url: widget.arguments.videoUrl,
+                                note: _linkNote,
+                              )
+                            : _error != null
+                            ? Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(20),
+                                  child: Text(
+                                    _error!,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(color: Colors.white),
+                                  ),
                                 ),
-                              ),
-                            )
-                          : _chewieController == null
-                          ? const Center(
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                              ),
-                            )
-                          : Chewie(controller: _chewieController!),
+                              )
+                            : _chewieController == null
+                            ? const Center(
+                                child: CircularProgressIndicator(
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Chewie(controller: _chewieController!),
+                      ),
                     ),
-                  ),
                   if (widget.arguments.trackProgress) ...[
                     const SizedBox(height: 18),
                     Row(
@@ -387,11 +418,19 @@ class _LectureVideoPlayerPageState
                             style: TextStyle(fontWeight: FontWeight.w700),
                           ),
                         ),
-                        Text('${(_progress * 100).round()}٪'),
+                        ValueListenableBuilder<double>(
+                          valueListenable: _progress,
+                          builder: (context, progress, _) =>
+                              Text('${(progress * 100).round()}٪'),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 8),
-                    LinearProgressIndicator(value: _progress),
+                    ValueListenableBuilder<double>(
+                      valueListenable: _progress,
+                      builder: (context, progress, _) =>
+                          LinearProgressIndicator(value: progress),
+                    ),
                     if (_isSavingProgress)
                       const Padding(
                         padding: EdgeInsets.only(top: 10),
