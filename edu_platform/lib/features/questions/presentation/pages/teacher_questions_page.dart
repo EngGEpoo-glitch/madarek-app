@@ -7,6 +7,7 @@ import '../../../../core/providers/lecture_provider.dart';
 import '../../../../core/widgets/app_message.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
+import '../../../../core/widgets/load_more_button.dart';
 import '../../../../core/widgets/role_dashboard.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/lecture.dart';
@@ -44,7 +45,7 @@ class _TeacherQuestionsPageState extends ConsumerState<TeacherQuestionsPage> {
     setState(() => _answeringId = question.id);
     try {
       await ref.read(questionsRepositoryProvider).answer(question.id, reply);
-      ref.invalidate(teacherQuestionsProvider);
+      ref.invalidate(teacherQuestionPageProvider);
       if (mounted) _showMessage('تم إرسال الرد للطالب.');
     } on AppFailure catch (failure) {
       if (mounted) _showMessage(failure.message);
@@ -57,7 +58,7 @@ class _TeacherQuestionsPageState extends ConsumerState<TeacherQuestionsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final questions = ref.watch(teacherQuestionsProvider);
+    final questions = ref.watch(teacherQuestionPageProvider);
     final lectureTitles = {
       for (final lecture in ref.watch(lecturesProvider).asData?.value ??
           const <Lecture>[])
@@ -77,9 +78,10 @@ class _TeacherQuestionsPageState extends ConsumerState<TeacherQuestionsPage> {
           message: error is AppFailure
               ? error.message
               : 'تعذر تحميل أسئلة الطلاب.',
-          onRetry: () => ref.invalidate(teacherQuestionsProvider),
+          onRetry: () => ref.invalidate(teacherQuestionPageProvider),
         ),
-        data: (items) {
+        data: (page) {
+          final items = page.items;
           if (items.isEmpty) {
             return Center(
               child: Padding(
@@ -145,6 +147,11 @@ class _TeacherQuestionsPageState extends ConsumerState<TeacherQuestionsPage> {
                     onAnswer: null,
                   ),
               ],
+              if (page.hasMore)
+                LoadMoreButton(
+                  onPressed: () =>
+                      ref.read(teacherQuestionPageProvider.notifier).loadMore(),
+                ),
             ],
           );
         },

@@ -14,20 +14,21 @@ import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/grading_submission.dart';
 import '../../../../shared/models/lecture.dart';
 import '../../../grading/presentation/providers/grading_providers.dart';
+import '../../../../core/widgets/load_more_button.dart';
 
 class TeacherDashboard extends ConsumerWidget {
   const TeacherDashboard({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final lectures = ref.watch(lecturesProvider);
+    final lectures = ref.watch(lectureListProvider);
     final pending =
         ref.watch(gradingQueueProvider).asData?.value.submissions ??
         const <GradingSubmission>[];
     final pendingCount = pending
         .where((submission) => !submission.isGraded)
         .length;
-    final lectureCount = lectures.asData?.value.length;
+    final lectureCount = lectures.asData?.value.items.length;
 
     return RoleDashboard(
       role: UserRole.teacher,
@@ -124,13 +125,14 @@ class TeacherDashboard extends ConsumerWidget {
                 message: error is AppFailure
                     ? error.message
                     : 'تعذر تحميل المحاضرات.',
-                onRetry: () => ref.invalidate(lecturesProvider),
+                onRetry: () => ref.invalidate(lectureListProvider),
               ),
-              data: (items) => items.isEmpty
+              data: (page) => page.items.isEmpty
                   ? const _EmptyTeacherLectures()
                   : ListView.builder(
                       padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-                      itemCount: items.length + 1,
+                      itemCount:
+                          page.items.length + 1 + (page.hasMore ? 1 : 0),
                       itemBuilder: (context, index) {
                         if (index == 0) {
                           return Padding(
@@ -147,7 +149,7 @@ class TeacherDashboard extends ConsumerWidget {
                                   ),
                                 ),
                                 Text(
-                                  '${items.length} محاضرة',
+                                  '${page.items.length} محاضرة',
                                   style: BorhanType.secondary.copyWith(
                                     color: BorhanColors.of(context).muted,
                                   ),
@@ -156,7 +158,14 @@ class TeacherDashboard extends ConsumerWidget {
                             ),
                           );
                         }
-                        final lecture = items[index - 1];
+                        if (index == page.items.length + 1) {
+                          return LoadMoreButton(
+                            onPressed: () => ref
+                                .read(lectureListProvider.notifier)
+                                .loadMore(),
+                          );
+                        }
+                        final lecture = page.items[index - 1];
                         return _TeacherLectureCard(
                           lecture: lecture,
                           number: index,

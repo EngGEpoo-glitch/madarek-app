@@ -20,7 +20,7 @@ class FirestoreQuestionsRepository implements QuestionsRepository {
   /// live on the project. The fallback below means a missing index can never
   /// close a list that works today; the switch is what keeps the page order
   /// honest, because that order only comes from the server.
-  static const pagingEnabled = false;
+  static const pagingEnabled = true;
 
   @override
   Future<PagedResult<StudentQuestion>> teacherQuestionsPage({

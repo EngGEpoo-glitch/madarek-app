@@ -18,13 +18,14 @@ import '../../domain/models/student_profile.dart';
 import '../providers/student_providers.dart';
 import '../widgets/plan_banner.dart';
 import '../widgets/xp_summary_card.dart';
+import '../../../../core/widgets/load_more_button.dart';
 
 class StudentDashboard extends ConsumerWidget {
   const StudentDashboard({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final lectures = ref.watch(lecturesProvider);
+    final lectures = ref.watch(lectureListProvider);
     final student = ref.watch(currentStudentProvider);
     final progress = ref.watch(studentLectureProgressProvider);
 
@@ -55,9 +56,9 @@ class StudentDashboard extends ConsumerWidget {
                 message: error is AppFailure
                     ? error.message
                     : 'تعذر تحميل المحاضرات. حاول مرة أخرى.',
-                onRetry: () => ref.invalidate(lecturesProvider),
+                onRetry: () => ref.invalidate(lectureListProvider),
               ),
-              data: (items) => progress.when(
+              data: (page) => progress.when(
                 loading: () => const LoadingView(),
                 error: (error, stackTrace) => ErrorView(
                   message: error is AppFailure
@@ -66,8 +67,11 @@ class StudentDashboard extends ConsumerWidget {
                   onRetry: () => ref.invalidate(studentLectureProgressProvider),
                 ),
                 data: (itemsProgress) => _StudentLectureList(
-                  lectures: items,
+                  lectures: page.items,
                   progress: itemsProgress,
+                  hasMore: page.hasMore,
+                  onLoadMore: () =>
+                      ref.read(lectureListProvider.notifier).loadMore(),
                 ),
               ),
             ),
@@ -172,10 +176,17 @@ class _StudentHeroLoading extends StatelessWidget {
 }
 
 class _StudentLectureList extends StatelessWidget {
-  const _StudentLectureList({required this.lectures, required this.progress});
+  const _StudentLectureList({
+    required this.lectures,
+    required this.progress,
+    this.hasMore = false,
+    this.onLoadMore,
+  });
 
   final List<Lecture> lectures;
   final Map<String, LectureProgress> progress;
+  final bool hasMore;
+  final VoidCallback? onLoadMore;
 
   @override
   Widget build(BuildContext context) {
@@ -189,8 +200,11 @@ class _StudentLectureList extends StatelessWidget {
 
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      itemCount: lectures.length + 1,
+      itemCount: lectures.length + 1 + (hasMore ? 1 : 0),
       itemBuilder: (context, index) {
+        if (index == lectures.length + 1) {
+          return LoadMoreButton(onPressed: onLoadMore);
+        }
         if (index == 0) {
           return Padding(
             padding: const EdgeInsets.only(bottom: 12),
