@@ -65,6 +65,16 @@ await testEnv.withSecurityRulesDisabled(async (ctx) => {
   await setDoc(doc(db, 'lectures', LECTURE), {
     title: 'محاضرة', teacherId: TEACHER, grade: 3, sequence: 1, videoUrl: '',
   });
+await setDoc(doc(db, 'students', SID, 'progress', LECTURE), {
+      studentId: SID, lectureId: LECTURE, watchedPercent: 0.9,
+      lastPositionSeconds: 540, durationSeconds: 600, completed: true,
+      updatedAt: serverTimestamp(),
+    });
+  await setDoc(doc(db, 'students', SID2, 'progress', LECTURE), {
+      studentId: SID2, lectureId: LECTURE, watchedPercent: 0.9,
+      lastPositionSeconds: 540, durationSeconds: 600, completed: true,
+      updatedAt: serverTimestamp(),
+    });
   await setDoc(doc(db, 'quizzes', EXAM), quiz());
   await setDoc(doc(db, 'quizzes', OTHER), quiz());
   // The app opens an assessment before it can be handed in; the start is what

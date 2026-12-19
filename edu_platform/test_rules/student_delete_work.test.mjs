@@ -75,6 +75,11 @@ async function seed() {
       sequence: 1,
       videoUrl: '',
     });
+    await setDoc(doc(db, 'students', SID, 'progress', LECTURE), {
+      studentId: SID, lectureId: LECTURE, watchedPercent: 0.9,
+      lastPositionSeconds: 540, durationSeconds: 600, completed: true,
+      updatedAt: Timestamp.now(),
+    });
     await setDoc(doc(db, 'quizzes', QUIZ), {
       lectureId: LECTURE,
       teacherId: TEACHER,

@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- One welcome notification after an update; Android 13+ asks first. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- The app downloads its own updates and hands them to the system
          installer; without this the installer never opens. Nothing installs
          silently: the student taps on Android's own install screen. -->

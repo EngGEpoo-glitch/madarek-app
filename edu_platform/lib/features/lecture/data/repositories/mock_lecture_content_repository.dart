@@ -101,6 +101,9 @@ class MockLectureContentRepository implements LectureContentRepository {
   Future<List<QuizResult>> getStudentQuizResults() async => const [];
 
   @override
+  Future<Set<String>> getPassedQuizGateLectureIds() async => const {};
+
+  @override
   Future<Map<String, LectureProgress>> getStudentProgress() async => const {};
 
   @override

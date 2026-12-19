@@ -79,6 +79,11 @@ await testEnv.withSecurityRulesDisabled(async (ctx) => {
       activationCode: 'CODE1234',
       totalScore: 0,
     });
+    await setDoc(doc(db, 'students', sid, 'progress', 'lecture-1'), {
+      studentId: sid, lectureId: 'lecture-1', watchedPercent: 0.9,
+      lastPositionSeconds: 540, durationSeconds: 600, completed: true,
+      updatedAt: serverTimestamp(),
+    });
   }
   await setDoc(doc(db, 'users', ADMIN), { role: 'admin', name: 'أدمن' });
   // sid-4 has a start inside its window, sid-5 one that closed, and sid-6 a

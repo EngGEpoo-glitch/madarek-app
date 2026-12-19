@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
 import 'core/errors/crash_reporter.dart';
+import 'core/notifications/welcome_notification.dart';
 import 'firebase_options.dart';
 
 Future<void> main() async {
@@ -18,4 +19,5 @@ Future<void> main() async {
   await reporter.start();
 
   runApp(const ProviderScope(child: MadarekApp()));
+  showWelcomeNotificationOncePerBuild();
 }

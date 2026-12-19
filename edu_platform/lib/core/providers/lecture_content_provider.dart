@@ -40,6 +40,11 @@ final studentQuizResultsProvider = FutureProvider<List<QuizResult>>(
   (ref) => ref.watch(lectureContentRepositoryProvider).getStudentQuizResults(),
 );
 
+final passedQuizGateLectureIdsProvider = FutureProvider<Set<String>>(
+  (ref) =>
+      ref.watch(lectureContentRepositoryProvider).getPassedQuizGateLectureIds(),
+);
+
 final studentLectureProgressProvider =
     FutureProvider<Map<String, LectureProgress>>(
       (ref) => ref.watch(lectureContentRepositoryProvider).getStudentProgress(),

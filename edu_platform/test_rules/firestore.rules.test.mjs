@@ -507,6 +507,14 @@ await check(
   getDocs(collection(student, 'quizzes', QUIZ, 'answerKey')),
   false,
 );
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'students', SID1, 'progress', LECTURE), {
+    studentId: SID1, lectureId: LECTURE, watchedPercent: 0.85,
+    lastPositionSeconds: 510, durationSeconds: 600, completed: true,
+    updatedAt: Timestamp.fromDate(new Date(Date.now() - 10 * 60 * 1000)),
+  });
+});
 await check('student reads own submission', getDoc(doc(student, 'submissions', 'sub-1')), true);
 await check(
   'student lists every submission',

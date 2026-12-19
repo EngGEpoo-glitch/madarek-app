@@ -18,6 +18,7 @@ import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/lecture.dart';
 import '../../../../shared/models/lecture_file.dart';
 import '../../../../shared/models/lecture_quiz.dart';
+import '../../domain/lecture_gate.dart';
 import 'lecture_video_player_page.dart';
 
 class LectureDetailsPage extends ConsumerWidget {
@@ -447,6 +448,14 @@ class _LectureQuizzesTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final quizzes = ref.watch(lectureQuizzesProvider(lecture.id));
+    final watchedPercent =
+        ref
+            .watch(studentLectureProgressProvider)
+            .asData
+            ?.value[lecture.id]
+            ?.watchedPercent ??
+        0;
+    final quizOpen = isTeacher || quizUnlocked(watchedPercent);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -493,10 +502,18 @@ class _LectureQuizzesTab extends ConsumerWidget {
                 )
               : Column(
                   children: [
+                    if (!quizOpen)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 10),
+                        child: Text(
+                          'الكويز مقفول — أكمل 80٪ من فيديو المحاضرة الأول.',
+                        ),
+                      ),
                     for (final quiz in items)
                       _QuizTile(
                         quiz: quiz,
-                        onTap: isTeacher
+                        locked: !quizOpen,
+                        onTap: isTeacher || !quizOpen
                             ? null
                             : () => context.push('/quizzes/${quiz.id}'),
                       ),
@@ -509,10 +526,11 @@ class _LectureQuizzesTab extends ConsumerWidget {
 }
 
 class _QuizTile extends StatelessWidget {
-  const _QuizTile({required this.quiz, this.onTap});
+  const _QuizTile({required this.quiz, this.onTap, this.locked = false});
 
   final LectureQuiz quiz;
   final VoidCallback? onTap;
+  final bool locked;
 
   @override
   Widget build(BuildContext context) {
@@ -531,9 +549,15 @@ class _QuizTile extends StatelessWidget {
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         subtitle: Text(
-          '${quiz.type.label} • ${quiz.timeLimitMinutes} دقيقة • ${quiz.totalScore} درجة',
+          locked
+              ? 'مقفول — أكمل 80٪ من المحاضرة'
+              : '${quiz.type.label} • ${quiz.timeLimitMinutes} دقيقة • ${quiz.totalScore} درجة',
         ),
-        trailing: onTap == null ? null : const Icon(Icons.chevron_left_rounded),
+        trailing: locked
+            ? const Icon(Icons.lock_rounded)
+            : onTap == null
+            ? null
+            : const Icon(Icons.chevron_left_rounded),
         onTap: onTap,
       ),
     );

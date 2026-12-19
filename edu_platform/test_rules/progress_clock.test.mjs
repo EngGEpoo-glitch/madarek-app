@@ -197,6 +197,24 @@ await check(
   false,
 );
 
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), 'lectures', 'lecture-6'), {
+    title: 'محاضرة قصيرة', teacherId: TEACHER, grade: 3, sequence: 1, videoUrl: '',
+  });
+});
+
+await check(
+  'a lecture shorter than a minute still gets its baseline document',
+  () => setDoc(doc(db, 'students', SID, 'progress', 'lecture-6'), claim('lecture-6', 0.02, 45)),
+  true,
+);
+
+await check(
+  'attack: finish that short lecture in the same breath',
+  () => setDoc(doc(db, 'students', SID, 'progress', 'lecture-6'), claim('lecture-6', 1.0, 45), { merge: true }),
+  false,
+);
+
 console.log(lines.join('\n'));
 console.log(
   failed

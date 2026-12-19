@@ -12,7 +12,7 @@
 // the rules under review.
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, setDoc, writeBatch, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, writeBatch, serverTimestamp, Timestamp } from 'firebase/firestore';
 
 const rulesFile = process.env.RULES_FILE ?? 'firestore.rules';
 const testEnv = await initializeTestEnvironment({
@@ -47,6 +47,11 @@ async function seed() {
       timeLimitMinutes: 10, randomizeQuestions: false, totalScore: 5,
       questions: [{ id: 'q1', text: 'س', type: 'multipleChoice', options: ['أ', 'ب'], points: 5 }],
     };
+await setDoc(doc(db, 'students', SID, 'progress', LECTURE), {
+      studentId: SID, lectureId: LECTURE, watchedPercent: 0.9,
+      lastPositionSeconds: 540, durationSeconds: 600, completed: true,
+      updatedAt: serverTimestamp(),
+    });
     await setDoc(doc(db, 'quizzes', EXAM), { ...base, title: 'امتحان', type: 'exam' });
     await setDoc(doc(db, 'quizzes', PRACTICE), { ...base, title: 'كويز', type: 'quiz' });
   });
