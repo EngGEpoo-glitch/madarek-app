@@ -38,6 +38,7 @@ import 'package:madarek/features/lecture/presentation/pages/lecture_details_page
 import 'package:madarek/features/lecture/presentation/pages/take_quiz_page.dart';
 import 'package:madarek/shared/models/app_user.dart';
 import 'package:madarek/core/theme/borhan_theme.dart';
+import 'package:madarek/core/theme/theme_mode_provider.dart';
 
 const _dark = bool.fromEnvironment('BORHAN_DARK');
 const _suffix = _dark ? 'dark' : 'light';
@@ -70,6 +71,7 @@ Future<void> _loadCairo() async {
 
 Widget _app() => ProviderScope(
   overrides: [
+    themeModeProvider.overrideWith(_FixedThemeMode.new),
     authRepositoryProvider.overrideWithValue(MockAuthRepository()),
     lectureRepositoryProvider.overrideWithValue(MockLectureRepository()),
     lectureContentRepositoryProvider.overrideWithValue(
@@ -204,8 +206,17 @@ class _FieldPreview extends StatelessWidget {
   );
 }
 
+/// Pins the theme for the preview: the app now remembers the choice in a
+/// provider, so a compile-time flag alone would leave every "dark" golden a
+/// picture of the light theme.
+class _FixedThemeMode extends ThemeModeNotifier {
+  @override
+  ThemeMode build() => _dark ? ThemeMode.dark : ThemeMode.light;
+}
+
 Widget _scoped({required Widget home, AppUser? user}) => ProviderScope(
   overrides: [
+    themeModeProvider.overrideWith(_FixedThemeMode.new),
     authRepositoryProvider.overrideWithValue(MockAuthRepository()),
     lectureRepositoryProvider.overrideWithValue(MockLectureRepository()),
     lectureContentRepositoryProvider.overrideWithValue(
