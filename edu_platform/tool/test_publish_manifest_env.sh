@@ -50,13 +50,17 @@ check "the publish step verifies the manifest before publishing" 'tool/verify_si
 # can tell a normal update from one Android will refuse to install over this
 # build.
 for flavour in debug release; do
-  build_block="$(awk -v name="Build $flavour APK" '
+  # The release step builds three APKs (universal + per-ABI), so its name is
+  # plural; the debug step still builds one.
+  step_name="Build $flavour APK"
+  [ "$flavour" = release ] && step_name="Build release APKs"
+  build_block="$(awk -v name="$step_name" '
     $0 == "      - name: " name { inside = 1 }
     inside && /^      - name: / && $0 != "      - name: " name { inside = 0 }
     inside { print }
   ' "$workflow")"
   if [ -z "$build_block" ]; then
-    printf 'WRONG       the workflow has no "Build %s APK" step\n' "$flavour"
+    printf 'WRONG       the workflow has no "%s" step\n' "$step_name"
     fail=1
   elif printf '%s\n' "$build_block" | grep -Fq -- '--dart-define=BUILD_CERT_SHA256=${{ vars.RELEASE_CERT_SHA256 }}'; then
     printf 'OK          the %s build records the certificate it is signed with\n' "$flavour"
