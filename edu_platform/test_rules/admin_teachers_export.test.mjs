@@ -4,6 +4,14 @@
 // a test. No rules change ships with the feature; this file proves the
 // existing rules already refuse non-admins, so a future rules edit that
 // widens student reads fails here first.
+//
+// The admin list checks assert that BOTH seeded documents (one per teacher)
+// are in the result, not that the collection holds exactly two documents.
+// Every rules test file shares one emulator database in sequence, so an
+// exact collection size is a property of the harness, not of the rules:
+// a leftover document from another file would fail this test without any
+// rule being wrong, and a missing seeded document is the failure that
+// actually means the admin export read broke.
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import {
@@ -119,17 +127,30 @@ async function check(name, run, shouldPass) {
   }
 }
 
+// Both seeded ids must be visible to the admin list; the total size is
+// reported in the failure message only, never asserted (see header).
+function expectSeeded(snap, ids, what) {
+  const seen = new Set(snap.docs.map((d) => d.id));
+  const missing = ids.filter((id) => !seen.has(id));
+  if (missing.length > 0) {
+    throw new Error(
+      `admin ${what} list is missing seeded ${missing.join(', ')} ` +
+        `(saw ${snap.size} document(s): ${[...seen].join(', ') || 'none'})`,
+    );
+  }
+}
+
 await seed();
 
 // The export reads: admin sees every teacher's students; nobody else can
 // assemble the platform table (or another teacher's slice of it).
 await check('admin lists all students for export', async () => {
   const snap = await getDocs(collection(admin(), 'students'));
-  if (snap.size !== 2) throw new Error(`expected 2 students, got ${snap.size}`);
+  expectSeeded(snap, [SID_A, SID_B], 'students');
 }, true);
 await check('admin lists all teachers', async () => {
   const snap = await getDocs(collection(admin(), 'teachers'));
-  if (snap.size !== 2) throw new Error(`expected 2 teachers, got ${snap.size}`);
+  expectSeeded(snap, [TEACHER_A, TEACHER_B], 'teachers');
 }, true);
 await check('teacher cannot list all students', () =>
   getDocs(collection(teacherA(), 'students')), false);
@@ -148,7 +169,52 @@ await check('signed-out cannot read students', () =>
 await check('signed-out cannot list teachers', () =>
   getDocs(collection(anon(), 'teachers')), false);
 
+// The renewal writes: only the admin moves an end date without a code.
+await check('admin renews a student by moving only the end date', () =>
+  updateDoc(doc(admin(), 'students', SID_A), { subscriptionEndsAt: inDays(40) }), true);
+await check('teacher cannot renew even their own student', () =>
+  updateDoc(doc(teacherA(), 'students', SID_A), { subscriptionEndsAt: inDays(40) }), false);
+await check('student cannot renew without a code', () =>
+  updateDoc(doc(student(), 'students', SID_A), { subscriptionEndsAt: inDays(40) }), false);
+await check('signed-out cannot renew', () =>
+  updateDoc(doc(anon(), 'students', SID_A), { subscriptionEndsAt: inDays(40) }), false);
+
+// The new code: admin creates it stamped with teacher + package; the
+// remembered default package lives on the teacher doc, admin-written.
+await check('admin adds a code inside the teacher package', () =>
+  setDoc(doc(admin(), 'codes', 'TEACHER2'), {
+    code: 'TEACHER2',
+    teacherId: TEACHER_A,
+    packageId: PACKAGE,
+    allowedGrades: [3],
+    isUsed: false,
+    expiresAt: inDays(37),
+    activationExpiresAt: inDays(7),
+    durationDays: 30,
+    createdAt: serverTimestamp(),
+  }), true);
+await check('teacher cannot create a code', () =>
+  setDoc(doc(teacherA(), 'codes', 'TEACHER3'), {
+    code: 'TEACHER3',
+    teacherId: TEACHER_A,
+    packageId: PACKAGE,
+    allowedGrades: [3],
+    isUsed: false,
+    expiresAt: inDays(37),
+    activationExpiresAt: inDays(7),
+    durationDays: 30,
+    createdAt: serverTimestamp(),
+  }), false);
+await check('admin remembers the teacher default package', () =>
+  updateDoc(doc(admin(), 'teachers', TEACHER_A), { defaultPackageId: PACKAGE }), true);
+await check('teacher cannot set their own default package', () =>
+  updateDoc(doc(teacherA(), 'teachers', TEACHER_A), { defaultPackageId: PACKAGE }), false);
 
 console.log(lines.join('\n'));
+console.log(
+  failed
+    ? '\nRESULT: FAILED. See the lines above.'
+    : '\nRESULT: PASSED. Export, renewal and code-in-package stay admin-only.',
+);
 await testEnv.cleanup();
 if (failed) process.exit(1);
