@@ -15,6 +15,7 @@ import '../../../../core/widgets/borhan_logo.dart';
 import '../../../../core/widgets/theme_toggle_button.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../update/presentation/widgets/update_widgets.dart';
+import '../../data/student_email_auth_service.dart';
 
 enum _Gate { student, teacher }
 
@@ -268,6 +269,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           icon: const Icon(Icons.person_add_alt_1_rounded),
           label: const Text('إنشاء حساب جديد كطالب'),
         ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: () => context.go('/student/register-email'),
+          icon: const Icon(Icons.alternate_email_rounded),
+          label: const Text('إنشاء حساب بالإيميل'),
+        ),
       ],
     );
   }
@@ -306,6 +313,18 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           child: TextButton(
             onPressed: () => context.push('/forgot-password'),
             child: const Text('نسيت كلمة المرور؟'),
+          ),
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: TextButton(
+            onPressed: () => context.push(
+              '/student/resend-verification',
+              extra: _emailController.text.trim().isEmpty
+                  ? null
+                  : _emailController.text.trim(),
+            ),
+            child: const Text('لينك تفعيل الإيميل ما وصلش؟ إعادة إرسال'),
           ),
         ),
       ],
@@ -371,7 +390,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       await Future<void>.delayed(
         Duration(milliseconds: reduceMotion ? 150 : 950),
       );
-      if (mounted) context.go(user.role.route);
+      await _goAfterLogin(user);
     } else {
       _failedAttempts++;
       if (_failedAttempts >= 5) {
@@ -403,12 +422,39 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     try {
       await ref.read(authControllerProvider.notifier).login(email, password);
       final user = ref.read(authControllerProvider);
-      if (mounted && user != null) context.go(user.role.route);
+      if (user != null) await _goAfterLogin(user);
+    } on UnverifiedEmailFailure catch (failure) {
+      // Not a dead end: the student lands on the resend screen with their
+      // email already filled in, and can come straight back to login.
+      _showMessage(failure.message);
+      if (mounted) context.go('/student/resend-verification', extra: email);
     } on AppFailure catch (failure) {
       _showMessage(failure.message);
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
+  }
+
+  /// After a daily sign-in, a student linked to more than one teacher
+  /// chooses who is active today; one teacher goes straight to the
+  /// dashboard. A failed lookup never blocks sign-in: the dashboard,
+  /// with the last active teacher, is the fallback.
+  Future<void> _goAfterLogin(AppUser user) async {
+    if (user.role == UserRole.student) {
+      try {
+        final choices = await ref
+            .read(studentEmailAuthServiceProvider)
+            .teacherChoices();
+        if (!mounted) return;
+        if (decideTeacherEntry(choices) == TeacherEntryDecision.choose) {
+          context.go('/student/choose-teacher');
+          return;
+        }
+      } catch (_) {
+        // Fall through to the dashboard.
+      }
+    }
+    if (mounted) context.go(user.role.route);
   }
 
   void _showMessage(String message) => showAppMessage(context, message);
