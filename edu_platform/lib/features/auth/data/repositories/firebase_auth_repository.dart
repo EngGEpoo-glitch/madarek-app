@@ -25,6 +25,12 @@ class FirebaseAuthRepository implements AuthRepository {
         await _auth.signOut();
         return null;
       }
+      // A first-time Google account is signed in before the platform
+      // profile exists, while the student completes registration once.
+      // That is a pending registration, not a broken account: report no
+      // user yet and keep the session for the completion form.
+      final profile = await userProfileCache.profileFor(_firestore, user.uid);
+      if (profile.isEmpty) return null;
       return _readProfile(user);
     });
   }
