@@ -12,6 +12,7 @@ import '../../../../core/widgets/role_dashboard.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/parent_report.dart';
 import '../../../reports/presentation/providers/parent_reports_providers.dart';
+import '../../../attendance/presentation/teacher_attendance_section.dart';
 
 /// The teacher's students and the phone each code is tied to.
 ///
@@ -24,7 +25,8 @@ class TeacherStudentsPage extends ConsumerStatefulWidget {
   const TeacherStudentsPage({super.key});
 
   @override
-  ConsumerState<TeacherStudentsPage> createState() => _TeacherStudentsPageState();
+  ConsumerState<TeacherStudentsPage> createState() =>
+      _TeacherStudentsPageState();
 }
 
 class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
@@ -58,6 +60,7 @@ class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
                     style: TextStyle(color: BorhanColors.of(context).muted),
                   ),
                   const SizedBox(height: 12),
+                  TeacherAttendanceSection(students: state.students),
                   for (final student in state.students)
                     _StudentDeviceCard(
                       student: student,
@@ -72,8 +75,9 @@ class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
                       key: const Key('load-more-device-students'),
                       onPressed: state.loadingMore
                           ? null
-                          : () =>
-                                ref.read(teacherStudentPagesProvider.notifier).loadMore(),
+                          : () => ref
+                                .read(teacherStudentPagesProvider.notifier)
+                                .loadMore(),
                       icon: const Icon(Icons.expand_more_rounded),
                       label: Text(
                         state.loadingMore
@@ -267,7 +271,11 @@ class _EmptyStudents extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.groups_outlined, size: 46, color: BorhanColors.of(context).faint),
+          Icon(
+            Icons.groups_outlined,
+            size: 46,
+            color: BorhanColors.of(context).faint,
+          ),
           const SizedBox(height: 10),
           const Text(
             'مفيش طلاب على حسابك لسه.',
