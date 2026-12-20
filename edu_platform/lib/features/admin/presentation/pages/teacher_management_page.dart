@@ -70,19 +70,71 @@ class TeacherManagementPage extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  title: Text(
-                    teacher.name,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  title: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          teacher.name,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      if (teacher.isArchived) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: BorhanColors.of(context).inset,
+                            borderRadius: BorderRadius.circular(
+                              BorhanRadius.pill,
+                            ),
+                          ),
+                          child: Text(
+                            'مؤرشف',
+                            style: BorhanType.caption.copyWith(
+                              color: BorhanColors.of(context).muted,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                   subtitle: Text(
                     '${teacher.email}${teacher.subject.isEmpty ? '' : ' • ${teacher.subject}'}\n${teacher.studentCount} طالب • الصفوف ${teacher.allowedGrades.join('، ')}',
                   ),
                   isThreeLine: true,
-                  trailing: IconButton(
-                    tooltip: 'تعديل بيانات المدرس',
-                    onPressed: () =>
-                        _openTeacherForm(context, ref, teacher: teacher),
-                    icon: const Icon(Icons.edit_outlined),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'تعديل بيانات المدرس',
+                        onPressed: () =>
+                            _openTeacherForm(context, ref, teacher: teacher),
+                        icon: const Icon(Icons.edit_outlined),
+                      ),
+                      IconButton(
+                        key: Key(
+                          teacher.isArchived
+                              ? 'restore-teacher-${teacher.id}'
+                              : 'archive-teacher-${teacher.id}',
+                        ),
+                        tooltip: teacher.isArchived
+                            ? 'استرجاع المدرس'
+                            : 'أرشفة المدرس',
+                        onPressed: () => _confirmArchive(context, ref, teacher),
+                        icon: Icon(
+                          teacher.isArchived
+                              ? Icons.unarchive_outlined
+                              : Icons.archive_outlined,
+                          color: teacher.isArchived
+                              ? BorhanColors.of(context).blue
+                              : BorhanColors.of(context).muted,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -132,6 +184,56 @@ class TeacherManagementPage extends ConsumerWidget {
 
   static String _errorMessage(Object error) =>
       error is AppFailure ? error.message : 'تعذر تحميل بيانات المدرسين.';
+
+  /// Archiving never deletes: the teacher, their students and their work
+  /// stay, and restoring brings the teacher back exactly as they were.
+  Future<void> _confirmArchive(
+    BuildContext context,
+    WidgetRef ref,
+    TeacherProfile teacher,
+  ) async {
+    final archiving = !teacher.isArchived;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          archiving ? 'أرشفة «${teacher.name}»؟' : 'استرجاع «${teacher.name}»؟',
+        ),
+        content: Text(
+          archiving
+              ? 'المدرس هيتأرشف: مش هيظهر في اختيارات توليد الأكواد، بس حسابه وطلابه وشغله هيفضلوا موجودين، وتقدر تسترجعه في أي وقت. مفيش حاجة هتتمسح.'
+              : 'المدرس هيرجع نشط زي ما كان، وهيظهر تاني في اختيارات توليد الأكواد.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            key: const Key('confirm-archive-teacher'),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(archiving ? 'أرشف المدرس' : 'استرجع المدرس'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await ref
+          .read(adminRepositoryProvider)
+          .setTeacherArchived(teacherId: teacher.id, archived: archiving);
+      ref.invalidate(teacherPagesProvider);
+      ref.invalidate(teachersProvider);
+      if (context.mounted) {
+        showAppMessage(
+          context,
+          archiving ? 'اتأرشف المدرس.' : 'رجع المدرس نشط.',
+        );
+      }
+    } on AppFailure catch (failure) {
+      if (context.mounted) showAppMessage(context, failure.message);
+    }
+  }
 }
 
 class _TeacherFormDialog extends ConsumerStatefulWidget {

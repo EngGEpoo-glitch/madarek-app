@@ -37,6 +37,19 @@ abstract interface class AdminRepository {
 
   Future<List<SubscriptionPackage>> getPackages();
 
+  /// Deletes a package. Codes already issued from it keep working: each
+  /// code carries its own duration, so deleting the package only stops
+  /// new codes being issued from it.
+  Future<void> deletePackage(String packageId);
+
+  /// Archives a teacher (status archived) or restores them (status
+  /// active). Nothing is deleted: the teacher, their students and their
+  /// work all stay, and restoring brings the teacher back as they were.
+  Future<void> setTeacherArchived({
+    required String teacherId,
+    required bool archived,
+  });
+
   Future<SubscriptionPackage> createPackage({
     required String name,
     required int codeCount,
@@ -44,13 +57,15 @@ abstract interface class AdminRepository {
     required double price,
   });
 
-  /// Generates exactly [count] activation codes (1..[maxCodeBatch]) for a
-  /// teacher and package. Each code must be activated within seven days.
-  static const maxCodeBatch = 200;
-
+  /// Generates exactly [count] activation codes for a teacher and package.
+  /// The admin chooses the count, from 1 upward with no ceiling and no
+  /// automatic preset; large counts are written in chunks (see
+  /// code_batches.dart). Each code must be activated within seven days.
+  /// If a chunk fails after earlier chunks landed, the codes that were
+  /// created are returned so the admin can see exactly what exists.
   Future<List<String>> generateCodes({
     required String teacherId,
     required String packageId,
-    int count = 50,
+    required int count,
   });
 }
