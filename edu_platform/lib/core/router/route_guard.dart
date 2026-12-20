@@ -14,6 +14,8 @@ String? routeRedirect({required AppUser? user, required String location}) {
     '/login',
     '/forgot-password',
     '/student/register',
+    '/student/register-email',
+    '/student/resend-verification',
     '/privacy',
   };
   final isEntryPage = entryPages.contains(location);
