@@ -8,7 +8,7 @@ import '../../domain/repositories/admin_repository.dart';
 
 class MockAdminRepository implements AdminRepository {
   MockAdminRepository({List<TeacherProfile>? teachers})
-    : _teachers = teachers == null ? _demoTeachers : List.of(teachers);
+    : _teachers = List.of(teachers ?? _demoTeachers);
 
   final List<TeacherProfile> _teachers;
 
@@ -130,11 +130,29 @@ class MockAdminRepository implements AdminRepository {
   }
 
   @override
+  Future<void> deletePackage(String packageId) async {
+    _packages.removeWhere((package) => package.id == packageId);
+  }
+
+  @override
+  Future<void> setTeacherArchived({
+    required String teacherId,
+    required bool archived,
+  }) async {
+    final index = _teachers.indexWhere((teacher) => teacher.id == teacherId);
+    if (index < 0) throw const AppFailure('المدرس غير موجود.');
+    _teachers[index] = _teachers[index].copyWith(isActive: !archived);
+  }
+
+  @override
   Future<List<String>> generateCodes({
     required String teacherId,
     required String packageId,
-    int count = 50,
+    required int count,
   }) async {
+    if (count < 1) {
+      throw const AppFailure('عدد الأكواد لازم يكون ١ على الأقل.');
+    }
     if (!_teachers.any((teacher) => teacher.id == teacherId) ||
         !_packages.any((package) => package.id == packageId)) {
       throw const AppFailure('اختر مدرسًا وباقة صالحين.');
