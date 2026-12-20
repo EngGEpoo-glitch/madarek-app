@@ -24,6 +24,14 @@ service cloud.firestore {
       return /databases/$(database)/documents/students/$(studentId);
     }
 
+    // The student's email and own phone. The owner rule: the teacher sees
+    // the parent number only (it stays on students/{id} for the WhatsApp
+    // parent report); email and studentPhone are admin/owner-only, so they
+    // live here, where no teacher read rule reaches.
+    function privateContactPath(studentId) {
+      return /databases/$(database)/documents/students/$(studentId)/private/contact;
+    }
+
     function lecturePath(lectureId) {
       return /databases/$(database)/documents/lectures/$(lectureId);
     }
@@ -34,6 +42,10 @@ service cloud.firestore {
 
     function codePath(codeId) {
       return /databases/$(database)/documents/codes/$(codeId);
+    }
+
+    function enrollmentPath(enrollmentId) {
+      return /databases/$(database)/documents/studentEnrollments/$(enrollmentId);
     }
 
     function packagePath(packageId) {
@@ -264,7 +276,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'code', 'teacherId', 'packageId', 'allowedGrades',
           'isUsed', 'expiresAt', 'createdAt',
-          'activationExpiresAt', 'durationDays'
+          'activationExpiresAt', 'durationDays', 'teacherName'
         ])
         && data.code == codeId
         && codeId.matches('^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$')
@@ -275,6 +287,20 @@ service cloud.firestore {
         && data.allowedGrades is list
         && data.allowedGrades.size() > 0
         && data.allowedGrades == teacher.allowedGrades
+        // The teacher's name, stamped on the code at generation so the
+        // student can later see who a code belongs to without reading the
+        // teacher document (which stays admin/teacher-only). Optional so
+        // codes from older builds still generate; when present it must be
+        // the teacher's real stored name, never a label an admin invents.
+        && (
+          !('teacherName' in data.keys())
+          || (
+            data.teacherName is string
+            && data.teacherName.size() > 0
+            && data.teacherName.size() <= 120
+            && data.teacherName == teacher.name
+          )
+        )
         && packageData.durationDays is int
         && packageData.durationDays > 0
         && data.isUsed == false
@@ -337,8 +363,12 @@ service cloud.firestore {
              .hasOnly(['isUsed', 'studentId', 'usedAt', 'loginEmail'])
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasAll(['isUsed', 'studentId', 'usedAt'])
-        // The address code sign-in follows once the student verifies their
-        // email. It may only ever be that student's own recovery address.
+        // Legacy code registration only: the address code sign-in follows
+        // once the student verifies their email. It may only ever be that
+        // student's own recovery address. An email-registered student has
+        // no recoveryEmail on the student document (it is in
+        // private/contact, admin/owner-only), so stamping loginEmail on
+        // their code — which their teacher can read — is refused here.
         && (
           !('loginEmail' in request.resource.data.keys())
           || request.resource.data.loginEmail == student.recoveryEmail
@@ -370,6 +400,102 @@ service cloud.firestore {
         && resource.data.allowedGrades is list
         && resource.data.isUsed == false
         && codeStillActivatable(resource.data);
+    }
+
+    // Spending a code to enroll an already-registered student with another
+    // teacher. Same one-time guarantee as canRedeemCode: the code flips to
+    // used in the same transaction that creates the enrollment, and the
+    // enrollment must belong to the caller and name this code.
+    function canRedeemEnrollmentCode(codeId) {
+      let enrollment = getAfter(
+        enrollmentPath(request.auth.uid + '_' + resource.data.teacherId)
+      ).data;
+      return signedIn()
+        && resource.data.code == codeId
+        && resource.data.teacherId is string
+        && resource.data.packageId is string
+        && resource.data.isUsed == false
+        && codeStillActivatable(resource.data)
+        && request.resource.data.isUsed == true
+        && request.resource.data.studentId is string
+        && request.resource.data.usedAt == request.time
+        && request.resource.data.teacherId == resource.data.teacherId
+        && request.resource.data.packageId == resource.data.packageId
+        // No loginEmail stamp on an enrollment code: the teacher reads
+        // their own codes, and the student's email is admin/owner-only.
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['isUsed', 'studentId', 'usedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasAll(['isUsed', 'studentId', 'usedAt'])
+        && enrollment.activationCode == codeId
+        && enrollment.authUid == request.auth.uid
+        && enrollment.studentId == request.resource.data.studentId;
+    }
+
+    function validEnrollment(enrollmentId) {
+      let data = request.resource.data;
+      let code = get(codePath(data.activationCode)).data;
+      return signedIn()
+        && data.keys().hasAll([
+          'authUid', 'studentId', 'teacherId', 'activationCode', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'authUid', 'studentId', 'teacherId', 'activationCode', 'createdAt',
+          'teacherName'
+        ])
+        && data.authUid == request.auth.uid
+        && enrollmentId == request.auth.uid + '_' + data.teacherId
+        && data.studentId is string
+        && data.teacherId is string
+        && data.activationCode is string
+        && data.activationCode.size() == 8
+        && data.createdAt == request.time
+        && code.teacherId == data.teacherId
+        && code.isUsed == false
+        && codeStillActivatable(code)
+        // The teacher-name snapshot is copied from the code, exactly as
+        // stamped at generation: the chooser shows the teacher's name
+        // without the student ever reading teachers/{id}. A code minted
+        // before snapshots existed carries none, and neither may the
+        // enrollment, so the name cannot be invented by the client.
+        && (
+          (
+            'teacherName' in code.keys()
+            && 'teacherName' in data.keys()
+            && data.teacherName == code.teacherName
+          )
+          || (
+            !('teacherName' in code.keys())
+            && !('teacherName' in data.keys())
+          )
+        )
+        // The student is the caller's own, created earlier or in this same
+        // transaction, and the code is spent on them in this same write.
+        && getAfter(studentPath(data.studentId)).data.authUid
+             == request.auth.uid
+        && getAfter(codePath(data.activationCode)).data.isUsed == true
+        && getAfter(codePath(data.activationCode)).data.studentId
+             == data.studentId;
+    }
+
+    // A student with more than one teacher picks who is active. Only the
+    // teacherId may change, and only to a teacher they hold an enrollment
+    // for (or the teacher their original code belonged to, for students
+    // registered before enrollments existed).
+    function validTeacherSwitch(studentId) {
+      let current = resource.data;
+      let next = request.resource.data;
+      return isStudent()
+        && authenticatedStudentId() == studentId
+        && current.authUid == request.auth.uid
+        && next.diff(current).affectedKeys().hasOnly(['teacherId'])
+        && next.teacherId is string
+        && next.teacherId != current.teacherId
+        && (
+          exists(enrollmentPath(request.auth.uid + '_' + next.teacherId))
+          || get(codePath(current.activationCode)).data.teacherId
+               == next.teacherId
+        );
     }
 
     // ------------------------------------------------------------------
@@ -431,6 +557,56 @@ service cloud.firestore {
         && request.auth.token.email == current.recoveryEmail;
     }
 
+    // Created only inside the email-registration transaction, together
+    // with the student, the profile and the spent code, so the private
+    // data can never exist without the registration (or the reverse: the
+    // registration below requires this document after the write).
+    function validPrivateContactCreate(studentId) {
+      let data = request.resource.data;
+      let student = getAfter(studentPath(studentId)).data;
+      return signedIn()
+        && data.keys().hasAll([
+          'studentId', 'authUid', 'email', 'studentPhone',
+          'recoveryEmail', 'recoveryEmailVerified', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'studentId', 'authUid', 'email', 'studentPhone',
+          'recoveryEmail', 'recoveryEmailVerified', 'createdAt'
+        ])
+        && data.studentId == studentId
+        && data.authUid == request.auth.uid
+        && data.email is string
+        && data.email == request.auth.token.email
+        && data.email.size() >= 5
+        && data.email.size() <= 120
+        && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && data.recoveryEmail == data.email
+        && data.recoveryEmailVerified == false
+        && data.studentPhone is string
+        && data.studentPhone.matches('^\\+[1-9][0-9]{7,14}$')
+        && data.createdAt == request.time
+        && student.authUid == request.auth.uid
+        && 'termsAcceptedAt' in student.keys()
+        && getAfter(codePath(student.activationCode)).data.isUsed == true
+        && getAfter(codePath(student.activationCode)).data.studentId
+             == studentId;
+    }
+
+    // Same proof as validEmailVerificationMark, for the flag that now
+    // lives with the address in private/contact.
+    function validPrivateContactVerificationMark(studentId) {
+      let current = resource.data;
+      let next = request.resource.data;
+      return isStudent()
+        && authenticatedStudentId() == studentId
+        && current.authUid == request.auth.uid
+        && next.diff(current).affectedKeys()
+             .hasOnly(['recoveryEmailVerified'])
+        && next.recoveryEmailVerified == true
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == current.recoveryEmail;
+    }
+
     function validStudentRegistration(studentId) {
       let data = request.resource.data;
       let code = get(codePath(data.activationCode)).data;
@@ -443,7 +619,8 @@ service cloud.firestore {
           'studentId', 'authUid', 'name', 'teacherId', 'grade',
           'parentPhone', 'parentPhoneCountry', 'recoveryEmail',
           'recoveryEmailVerified', 'subscriptionEndsAt', 'status',
-          'deviceId', 'activationCode', 'createdAt', 'totalScore'
+          'deviceId', 'activationCode', 'createdAt', 'totalScore',
+          'termsAcceptedAt', 'termsVersion'
         ])
         // The phone the code is tied to. Optional, like recoveryEmail, so a
         // build that predates the binding still registers; such an account is
@@ -485,6 +662,37 @@ service cloud.firestore {
         && (
           !('recoveryEmailVerified' in data.keys())
           || data.recoveryEmailVerified == false
+        )
+        // Email registration is all-or-nothing: either no consent fields
+        // (the legacy code-only registration, unchanged) or explicit terms
+        // consent stamped by the server clock AND the private contact
+        // document in the same transaction. The email and the student's
+        // own phone never land on this document — the current teacher
+        // reads it for the parent number, and the owner rule is that the
+        // teacher sees the parent number only. A modified client cannot
+        // register by email without consent, without the private contact,
+        // or with the address/phone leaked onto the teacher-readable
+        // document.
+        && (
+          (
+            !('termsAcceptedAt' in data.keys())
+            && !('termsVersion' in data.keys())
+          )
+          || (
+            'termsAcceptedAt' in data.keys()
+            && 'termsVersion' in data.keys()
+            && !('recoveryEmail' in data.keys())
+            && !('recoveryEmailVerified' in data.keys())
+            && data.termsAcceptedAt == request.time
+            && data.termsVersion is string
+            && data.termsVersion.size() >= 1
+            && data.termsVersion.size() <= 40
+            && existsAfter(privateContactPath(studentId))
+            && getAfter(privateContactPath(studentId)).data.email
+                 == request.auth.token.email
+            && getAfter(privateContactPath(studentId)).data.authUid
+                 == request.auth.uid
+          )
         )
         && data.status == 'active'
         && data.totalScore == 0
@@ -1172,7 +1380,7 @@ service cloud.firestore {
       allow create: if isAdmin() && validGeneratedCode(codeId);
       allow delete: if isAdmin();
       allow update: if isAdmin() || canRedeemCode(codeId)
-        || canSpendRenewalCode(codeId);
+        || canSpendRenewalCode(codeId) || canRedeemEnrollmentCode(codeId);
     }
 
     match /students/{studentId} {
@@ -1186,7 +1394,8 @@ service cloud.firestore {
       allow update: if isAdmin() || validRenewal(studentId)
         || validDeviceBinding(studentId) || validDeviceReset(studentId)
         || validStudentArchive(studentId) || validSubmissionCounter(studentId)
-        || validEmailVerificationMark(studentId);
+        || validEmailVerificationMark(studentId)
+        || validTeacherSwitch(studentId);
       // A teacher never deletes a student: the record is archived instead, so a
       // term's work cannot disappear because someone tapped the wrong thing.
       // An administrator keeps the delete, but not for a student who has work
@@ -1197,6 +1406,21 @@ service cloud.firestore {
           (isAdmin() && !studentHasWork())
           || (isStudent() && resource.data.authUid == request.auth.uid)
         );
+
+      // Email + student phone: admin/owner and the student alone. No
+      // teacher arm, on purpose — the teacher's parent report uses
+      // parentPhone on the student document above, nothing here.
+      match /private/contact {
+        allow read: if isAdmin()
+          || (isStudent() && authenticatedStudentId() == studentId);
+        allow create: if validPrivateContactCreate(studentId);
+        allow update: if isAdmin()
+          || validPrivateContactVerificationMark(studentId);
+        // The account-deletion flow removes the student's own record; the
+        // private contact goes with it, by the same hands.
+        allow delete: if isAdmin()
+          || (isStudent() && authenticatedStudentId() == studentId);
+      }
 
       match /progress/{lectureId} {
         allow read: if isAdmin()
@@ -1340,6 +1564,16 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
+    }
+
+    // One enrollment per student-teacher pair, created only by spending
+    // that teacher's code. Readable by the admin and the student; the
+    // teacher sees the student through the student record while active.
+    match /studentEnrollments/{enrollmentId} {
+      allow read: if isAdmin()
+        || (signedIn() && resource.data.authUid == request.auth.uid);
+      allow create: if validEnrollment(enrollmentId);
+      allow update, delete: if isAdmin();
     }
 
     match /lectures/{lectureId} {
