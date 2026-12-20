@@ -63,7 +63,7 @@ StudentProfile _profile({
   lectures:
       lectures ??
       [
-        _lecture('lecture-1', sequence: 1),
+        _lecture('lecture-1'),
         _lecture('lecture-2', sequence: 2),
         _lecture('lecture-3', sequence: 3),
       ],
@@ -182,7 +182,7 @@ void main() {
       final profile = _profile(
         lectures: [
           _lecture('lecture-1'),
-          _lecture('lecture-9', grade: 4, sequence: 1),
+          _lecture('lecture-9', grade: 4),
         ],
       );
       expect(profile.totalLectures, 1);
@@ -227,7 +227,7 @@ void main() {
 
     test('a score above the total cannot push the average past 100%', () {
       final profile = _profile(
-        submissions: [_result(score: 15, totalScore: 10)],
+        submissions: [_result(score: 15)],
       );
       expect(profile.countedAverageFraction, 1);
     });

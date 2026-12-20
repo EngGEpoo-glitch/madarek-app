@@ -94,7 +94,7 @@ function profileReads(db) {
     ['submission document', () => getDoc(doc(db, 'submissions', SUBMISSION))],
     [
       'submissions by student',
-      () => getDocs(query(collection(db, 'submissions'), where('studentId', '==', SID))),
+      () => getDocs(query(collection(db, 'submissions'), where('studentId', '==', SID), where('teacherId', '==', TEACHER))),
     ],
     [
       'teacher lectures for the grade',
@@ -113,6 +113,16 @@ const ownTeacher = testEnv.authenticatedContext(TEACHER).firestore();
 for (const [name, read] of profileReads(ownTeacher)) {
   await check(`own teacher reads ${name}`, read(), true);
 }
+
+// A submissions query constrained by student alone cannot prove every
+// matching document belongs to this teacher, so the rules refuse it even
+// for the student's own teacher. That is why the app query also carries
+// teacherId.
+await check(
+  'own teacher submissions query without teacher constraint is refused',
+  getDocs(query(collection(ownTeacher, 'submissions'), where('studentId', '==', SID))),
+  false,
+);
 
 const admin = testEnv.authenticatedContext(ADMIN).firestore();
 for (const [name, read] of profileReads(admin)) {

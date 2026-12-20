@@ -48,7 +48,7 @@ class LectureWatchEntry {
 
   /// Finished by the app's own rule: the stored flag, or 80% watched, the
   /// same line that opens the quiz and the next lecture.
-  bool get completed => (record?.completed ?? false) || watchedFraction >= 0.8;
+  bool get completed => record?.completed == true || watchedFraction >= 0.8;
 
   DateTime? get lastWatchedAt => record?.updatedAt;
 }
