@@ -1580,6 +1580,46 @@ service cloud.firestore {
 
     }
 
+    // Attendance: after finishing a lecture 100%, the student writes their
+    // name, grade and center name and is recorded present. The finish line
+    // is checked here against the student's own stored progress, not just
+    // hidden in the app, so a modified client cannot record attendance
+    // for a lecture that was not watched to the end. 0.99 rather than a
+    // literal 1 because playback positions are whole seconds.
+    match /attendance/{attendanceId} {
+      function validAttendance() {
+        let data = request.resource.data;
+        return isStudent()
+          && data.keys().hasOnly([
+            'studentId', 'lectureId', 'teacherId',
+            'studentName', 'grade', 'centerName', 'createdAt'
+          ])
+          && data.studentId == authenticatedStudentId()
+          && attendanceId == data.studentId + '_' + data.lectureId
+          && data.teacherId == get(studentPath(data.studentId)).data.teacherId
+          && data.studentName is string
+          && data.studentName.size() >= 3
+          && data.studentName.size() <= 80
+          && data.grade is int
+          && data.grade >= 1
+          && data.grade <= 12
+          && data.centerName is string
+          && data.centerName.size() >= 2
+          && data.centerName.size() <= 80
+          && data.createdAt == request.time
+          && exists(progressPath(data.studentId, data.lectureId))
+          && get(progressPath(data.studentId, data.lectureId))
+               .data.watchedPercent >= 0.99;
+      }
+
+      allow read: if isAdmin()
+        || (isTeacher() && resource.data.teacherId == request.auth.uid)
+        || (isStudent()
+            && resource.data.studentId == authenticatedStudentId());
+      allow create, update: if validAttendance();
+      allow delete: if isAdmin();
+    }
+
     // One enrollment per student-teacher pair, created only by spending
     // that teacher's code. Readable by the admin and the student; the
     // teacher sees the student through the student record while active.
