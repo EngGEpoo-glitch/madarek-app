@@ -20,11 +20,10 @@ import '../../domain/student_profile.dart';
 /// rule change is needed for this screen.
 class FirestoreStudentProfileRepository implements StudentProfileRepository {
   FirestoreStudentProfileRepository({
-    required GradingRepository gradingRepository,
+    required this._gradingRepository,
     FirebaseAuth? auth,
     FirebaseFirestore? firestore,
-  }) : _gradingRepository = gradingRepository,
-       _auth = auth ?? FirebaseAuth.instance,
+  }) : _auth = auth ?? FirebaseAuth.instance,
        _firestore = firestore ?? FirebaseFirestore.instance;
 
   final GradingRepository _gradingRepository;
