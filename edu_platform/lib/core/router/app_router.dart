@@ -76,6 +76,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const StudentEmailRegistrationPage(),
       ),
       GoRoute(
+        path: '/student/complete-google',
+        builder: (context, state) {
+          final extra = state.extra;
+          final args = extra is ({String email, String? name})
+              ? extra
+              : (email: '', name: null);
+          return StudentEmailRegistrationPage(
+            googleEmail: args.email,
+            googleName: args.name,
+          );
+        },
+      ),
+      GoRoute(
         path: '/student/choose-teacher',
         builder: (context, state) => const TeacherChooserRoutePage(),
       ),
