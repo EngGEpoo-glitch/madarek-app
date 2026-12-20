@@ -127,8 +127,6 @@ class FirestoreStudentProfileRepository implements StudentProfileRepository {
         submissions: submissions,
         xp: xp,
       );
-    } on AppFailure {
-      rethrow;
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تحميل ملف الطالب.');
     } on FormatException catch (error) {

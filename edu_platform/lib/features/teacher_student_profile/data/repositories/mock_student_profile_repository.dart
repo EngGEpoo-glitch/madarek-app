@@ -4,7 +4,7 @@ import '../../domain/student_profile.dart';
 
 /// In-memory profiles for mock mode and widget tests.
 class MockStudentProfileRepository implements StudentProfileRepository {
-  MockStudentProfileRepository({Map<String, StudentProfile>? profiles})
+  const MockStudentProfileRepository({Map<String, StudentProfile>? profiles})
     : _profiles = profiles ?? const {};
 
   final Map<String, StudentProfile> _profiles;
