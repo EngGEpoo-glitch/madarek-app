@@ -8,6 +8,7 @@ import '../../../../core/error/failures.dart';
 import '../../domain/models/admin_stats.dart';
 import '../../domain/models/subscription_package.dart';
 import '../../domain/models/teacher_profile.dart';
+import '../../domain/code_batches.dart';
 import '../../domain/repositories/admin_repository.dart';
 
 class FirestoreAdminRepository implements AdminRepository {
@@ -133,7 +134,9 @@ class FirestoreAdminRepository implements AdminRepository {
       'phone': phone.trim(),
       'subject': subject.trim(),
       'allowedGrades': allowedGrades,
-      'status': 'active',
+      // Only a new teacher starts active. Editing an archived teacher
+      // keeps them archived; restoring is its own explicit action.
+      if (isNewTeacher) 'status': 'active',
     };
 
     FirebaseApp? secondaryApp;
@@ -185,7 +188,7 @@ class FirestoreAdminRepository implements AdminRepository {
         phone: phone.trim(),
         subject: subject.trim(),
         allowedGrades: List.unmodifiable(allowedGrades),
-        isActive: true,
+        isActive: existing.data()?['status'] == 'active' || !existing.exists,
         studentCount: (existing.data()?['studentCount'] as num?)?.toInt() ?? 0,
       );
     } on FirebaseAuthException catch (error) {
@@ -268,15 +271,42 @@ class FirestoreAdminRepository implements AdminRepository {
   }
 
   @override
+  Future<void> deletePackage(String packageId) async {
+    try {
+      await _firestore.collection('packages').doc(packageId).delete();
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر مسح الباقة.');
+    }
+  }
+
+  @override
+  Future<void> setTeacherArchived({
+    required String teacherId,
+    required bool archived,
+  }) async {
+    try {
+      await _firestore.collection('teachers').doc(teacherId).update({
+        'status': archived ? 'archived' : 'active',
+        'archivedAt': archived ? FieldValue.serverTimestamp() : null,
+        'archivedBy': archived ? _auth.currentUser?.uid : null,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } on FirebaseException catch (error) {
+      throw AppFailure(
+        error.message ??
+            (archived ? 'تعذر أرشفة المدرس.' : 'تعذر استرجاع المدرس.'),
+      );
+    }
+  }
+
+  @override
   Future<List<String>> generateCodes({
     required String teacherId,
     required String packageId,
-    int count = 50,
+    required int count,
   }) async {
-    if (count < 1 || count > AdminRepository.maxCodeBatch) {
-      throw AppFailure(
-        'عدد الأكواد لازم يكون بين ١ و${AdminRepository.maxCodeBatch} في المرة الواحدة.',
-      );
+    if (count < 1) {
+      throw const AppFailure('عدد الأكواد لازم يكون ١ على الأقل.');
     }
     try {
       final teacherRef = _firestore.collection('teachers').doc(teacherId);
@@ -306,57 +336,90 @@ class FirestoreAdminRepository implements AdminRepository {
         throw const AppFailure('يجب تعيين صف دراسي واحد على الأقل للمدرس.');
       }
 
-      for (var attempt = 0; attempt < 5; attempt++) {
-        final codes = _createUniqueCodes(count);
-        final references = codes
-            .map((code) => _firestore.collection('codes').doc(code))
-            .toList(growable: false);
-        final now = DateTime.now();
-        // Two different clocks: the code must be activated within seven
-        // days of generation, and the package itself runs for durationDays
-        // from activation. expiresAt stays as the outer bound older builds
-        // already check.
-        final expiresAt = now.add(
-          Duration(days: durationDays + codeActivationDays),
-        );
-        final activationExpiresAt = now.add(
-          const Duration(days: codeActivationDays),
-        );
-        final collision = await _firestore.runTransaction<bool>((
-          transaction,
-        ) async {
-          final snapshots = <DocumentSnapshot<Map<String, dynamic>>>[];
-          for (final reference in references) {
-            snapshots.add(await transaction.get(reference));
-          }
-          if (snapshots.any((snapshot) => snapshot.exists)) return true;
-
-          final createdAt = FieldValue.serverTimestamp();
-          for (var index = 0; index < references.length; index++) {
-            transaction.set(references[index], {
-              'code': codes[index],
-              'teacherId': teacherId,
-              if (teacherName is String && teacherName.trim().isNotEmpty)
-                'teacherName': teacherName,
-              'packageId': packageId,
-              'allowedGrades': allowedGrades,
-              'isUsed': false,
-              'expiresAt': Timestamp.fromDate(expiresAt),
-              'activationExpiresAt': Timestamp.fromDate(activationExpiresAt),
-              'durationDays': durationDays,
-              'createdAt': createdAt,
-            });
-          }
-          return false;
-        });
-
-        if (!collision) return codes;
+      // Any count the admin chooses, written in chunks a Firestore
+      // transaction can hold. Codes from chunks that already landed are
+      // returned even if a later chunk fails, so the admin sees exactly
+      // what was created instead of losing the list.
+      final generated = <String>[];
+      try {
+        for (final chunkSize in codeBatchSizes(count)) {
+          generated.addAll(
+            await _generateChunk(
+              chunkSize,
+              teacherId: teacherId,
+              packageId: packageId,
+              allowedGrades: allowedGrades,
+              durationDays: durationDays,
+              teacherName: teacherName,
+            ),
+          );
+        }
+      } on AppFailure {
+        if (generated.isEmpty) rethrow;
+        return generated;
       }
-
-      throw const AppFailure('تعذر إنشاء أكواد فريدة. أعد المحاولة.');
+      return generated;
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر توليد الأكواد.');
     }
+  }
+
+  Future<List<String>> _generateChunk(
+    int count, {
+    required String teacherId,
+    required String packageId,
+    required List<int> allowedGrades,
+    required int durationDays,
+    required Object? teacherName,
+  }) async {
+    for (var attempt = 0; attempt < 5; attempt++) {
+      final codes = _createUniqueCodes(count);
+      final references = codes
+          .map((code) => _firestore.collection('codes').doc(code))
+          .toList(growable: false);
+      final now = DateTime.now();
+      // Two different clocks: the code must be activated within seven
+      // days of generation, and the package itself runs for durationDays
+      // from activation. expiresAt stays as the outer bound older builds
+      // already check.
+      final expiresAt = now.add(
+        Duration(days: durationDays + codeActivationDays),
+      );
+      final activationExpiresAt = now.add(
+        const Duration(days: codeActivationDays),
+      );
+      final collision = await _firestore.runTransaction<bool>((
+        transaction,
+      ) async {
+        final snapshots = <DocumentSnapshot<Map<String, dynamic>>>[];
+        for (final reference in references) {
+          snapshots.add(await transaction.get(reference));
+        }
+        if (snapshots.any((snapshot) => snapshot.exists)) return true;
+
+        final createdAt = FieldValue.serverTimestamp();
+        for (var index = 0; index < references.length; index++) {
+          transaction.set(references[index], {
+            'code': codes[index],
+            'teacherId': teacherId,
+            if (teacherName is String && teacherName.trim().isNotEmpty)
+              'teacherName': teacherName,
+            'packageId': packageId,
+            'allowedGrades': allowedGrades,
+            'isUsed': false,
+            'expiresAt': Timestamp.fromDate(expiresAt),
+            'activationExpiresAt': Timestamp.fromDate(activationExpiresAt),
+            'durationDays': durationDays,
+            'createdAt': createdAt,
+          });
+        }
+        return false;
+      });
+
+      if (!collision) return codes;
+    }
+
+    throw const AppFailure('تعذر إنشاء أكواد فريدة. أعد المحاولة.');
   }
 
   List<String> _createUniqueCodes(int count) {
