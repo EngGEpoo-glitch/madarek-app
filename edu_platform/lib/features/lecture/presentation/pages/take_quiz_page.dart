@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/lecture_content_provider.dart';
+import '../../../../core/theme/borhan_theme.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
 import '../../../../shared/models/lecture_quiz.dart';
@@ -43,6 +44,11 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
   /// not rebuild every question card on the page.
   final ValueNotifier<int?> _clock = ValueNotifier(null);
   bool _timerRunning = false;
+  bool _confirmingSubmit = false;
+
+  /// The teacher-set duration, kept so the timer bar can show how much of
+  /// it is left. Set from the quiz itself, never from the clock.
+  int _totalSeconds = 0;
   bool _untimed = false;
   bool _submitting = false;
   bool _submitted = false;
@@ -133,17 +139,17 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
                 ListTile(
                   title: Text(item.title),
                   subtitle: Text(item.type.label),
-                  trailing: ValueListenableBuilder<int?>(
+                ),
+                // The clock gets its own calm, prominent card: a big time, a
+                // progress bar of the teacher-set duration, and red only in
+                // the last minute. Only this card listens to the per-second
+                // tick, so the questions below are not rebuilt every second.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                  child: ValueListenableBuilder<int?>(
                     valueListenable: _clock,
-                    builder: (context, remaining, _) => Text(
-                      remaining == null ? 'بدون وقت' : _formatTime(remaining),
-                      style: TextStyle(
-                        color: (remaining ?? 60) <= 60
-                            ? Theme.of(context).colorScheme.error
-                            : null,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+                    builder: (context, remaining, _) =>
+                        _TimerCard(remaining: remaining, total: _totalSeconds),
                   ),
                 ),
                 Expanded(
@@ -161,9 +167,12 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
                     child: SizedBox(
                       width: double.infinity,
                       child: FilledButton(
-                        onPressed: _submitting || _submitted ? null : _submit,
+                        key: const Key('submit-quiz'),
+                        onPressed: _submitting || _submitted
+                            ? null
+                            : () => _confirmSubmit(questions),
                         child: Text(
-                          _submitting ? 'جارٍ التسليم...' : 'تسليم الإجابات',
+                          _submitting ? 'جارٍ التسليم...' : 'التسليم',
                         ),
                       ),
                     ),
@@ -233,6 +242,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
     if (_preparedQuizId == quiz.id) return;
     _preparedQuizId = quiz.id;
     _quiz = quiz;
+    _totalSeconds = quiz.timeLimitMinutes * 60;
     _orderedQuestions = List.of(quiz.questions);
     if (quiz.randomizeQuestions) _orderedQuestions!.shuffle(math.Random());
     unawaited(_restoreDraft(quiz));
@@ -356,6 +366,12 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
         timer.cancel();
         _remainingSeconds = 0;
         _clock.value = 0;
+        // Time is up: the hand-in is automatic, confirmation or not. If the
+        // confirmation dialog is open it closes first so the result dialog
+        // is not stacked under it.
+        if (_confirmingSubmit && mounted) {
+          Navigator.of(context).pop(false);
+        }
         _submit();
       } else {
         _remainingSeconds = remaining - 1;
@@ -366,6 +382,71 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
 
   List<QuizQuestion> _questionsFor(LectureQuiz quiz) =>
       _orderedQuestions ?? quiz.questions;
+
+  /// Asks before handing in, with the count that matters: how many
+  /// questions are answered and how many are still empty. The automatic
+  /// hand-in when time runs out does not pass through here.
+  Future<void> _confirmSubmit(List<QuizQuestion> questions) async {
+    if (_submitting || _submitted || _confirmingSubmit) return;
+    final answered = questions
+        .where((q) => (_answers[q.id] ?? '').trim().isNotEmpty)
+        .length;
+    final left = questions.length - answered;
+    _confirmingSubmit = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        final colors = BorhanColors.of(context);
+        return AlertDialog(
+          backgroundColor: colors.card,
+          title: const Text('تسليم الإجابات؟'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('جاوبت على $answered من ${questions.length} سؤال.'),
+              const SizedBox(height: 6),
+              if (left > 0)
+                Text(
+                  'لسه فاضل $left ${left == 1 ? 'سؤال' : 'أسئلة'} من غير إجابة.',
+                  style: TextStyle(
+                    color: colors.danger,
+                    fontWeight: FontWeight.w700,
+                  ),
+                )
+              else
+                Text(
+                  'جاوبت على كل الأسئلة.',
+                  style: TextStyle(
+                    color: colors.success,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              const SizedBox(height: 6),
+              Text(
+                'بعد التسليم مش هتقدر تعدّل إجاباتك.',
+                style: TextStyle(color: colors.muted),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              key: const Key('cancel-submit'),
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('أكمّل الحل'),
+            ),
+            FilledButton(
+              key: const Key('confirm-submit'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('التسليم'),
+            ),
+          ],
+        );
+      },
+    );
+    _confirmingSubmit = false;
+    if (confirmed == true && mounted) await _submit();
+  }
 
   Future<void> _submit() async {
     final quiz = _quiz;
@@ -472,8 +553,74 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
       return null;
     }
   }
+}
 
-  String _formatTime(int seconds) {
+/// The remaining time, calm and prominent: a labelled card with the time in
+/// large figures and a bar showing how much of the teacher-set duration is
+/// left. It turns red only in the last minute; an untimed assessment says
+/// so plainly and shows no bar.
+class _TimerCard extends StatelessWidget {
+  const _TimerCard({required this.remaining, required this.total});
+
+  final int? remaining;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = BorhanColors.of(context);
+    final left = remaining;
+    final lastMinute = left != null && left <= 60;
+    final accent = lastMinute ? colors.danger : colors.blue;
+    return Container(
+      key: const Key('quiz-timer'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: BorderRadius.circular(BorhanRadius.card),
+        border: Border.all(color: lastMinute ? colors.danger : colors.hairline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.timer_outlined, size: 20, color: accent),
+              const SizedBox(width: 8),
+              Text(
+                'الوقت المتبقي',
+                style: BorhanType.bodySmall.copyWith(color: colors.muted),
+              ),
+              const Spacer(),
+              Text(
+                left == null ? 'بدون وقت' : _format(left),
+                key: const Key('quiz-timer-label'),
+                style: BorhanType.figure.copyWith(
+                  fontSize: 24,
+                  color: lastMinute ? colors.danger : colors.ink,
+                ),
+              ),
+            ],
+          ),
+          if (left != null && total > 0) ...[
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(BorhanRadius.pill),
+              child: LinearProgressIndicator(
+                key: const Key('quiz-timer-bar'),
+                value: (left / total).clamp(0.0, 1.0),
+                minHeight: 6,
+                backgroundColor: colors.inset,
+                valueColor: AlwaysStoppedAnimation<Color>(accent),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  static String _format(int seconds) {
     final minutes = seconds ~/ 60;
     final remainder = seconds % 60;
     return '${minutes.toString().padLeft(2, '0')}:'
