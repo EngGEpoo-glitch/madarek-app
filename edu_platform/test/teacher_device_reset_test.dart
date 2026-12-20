@@ -143,6 +143,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(
+        find.byKey(const Key('archive-student-student-bound')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('archive-student-student-bound')));
       await tester.pumpAndSettle();
       // The confirmation says nothing is deleted, and archiving is confirmed.

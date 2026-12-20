@@ -14,6 +14,8 @@ import '../../../../core/providers/lecture_content_provider.dart';
 import '../../../../shared/models/lecture_progress.dart';
 import '../../../../shared/models/xp_award.dart';
 import '../../../student/presentation/providers/xp_providers.dart';
+import '../../../attendance/domain/attendance.dart';
+import '../../../attendance/presentation/attendance_form_dialog.dart';
 
 class VideoPlayerRouteArgs {
   const VideoPlayerRouteArgs({
@@ -46,6 +48,7 @@ class _LectureVideoPlayerPageState
   bool _isSavingProgress = false;
   bool _isAskingTeacher = false;
   bool _progressSaved = false;
+  bool _finalProgressSaved = false;
   bool _progressSaveAttempted = false;
 
   /// A progress document that starts at "just begun" is what lets the rules
@@ -211,18 +214,21 @@ class _LectureVideoPlayerPageState
   /// its own once enough real time has passed. One attempt per quarter
   /// minute is plenty and keeps a refused write from spamming Firestore.
   void _maybeSaveProgress(int positionSeconds, int durationSeconds) {
-    if (durationSeconds <= 0 ||
-        positionSeconds / durationSeconds < 0.8 ||
-        _progressSaved ||
-        _isSavingProgress) {
-      return;
-    }
+    if (durationSeconds <= 0 || _isSavingProgress) return;
+    final percent = positionSeconds / durationSeconds;
+    if (percent < 0.8) return;
+    // The 80% save opens the quiz; the finish-line save is separate, so
+    // attendance (100%) has a stored percent that actually reached the
+    // end instead of wherever the student was at 80%.
+    final atFinish = percent >= attendanceWatchGate;
+    if (_progressSaved && (!atFinish || _finalProgressSaved)) return;
     final last = _lastProgressAttemptAt;
     if (last != null &&
-        DateTime.now().difference(last) < const Duration(seconds: 15)) {
+        DateTime.now().difference(last) < const Duration(seconds: 15) &&
+        !atFinish) {
       return;
     }
-    _saveProgress(positionSeconds, durationSeconds);
+    _saveProgress(positionSeconds, durationSeconds, announce: !_progressSaved);
   }
 
   Future<void> _saveBaseline(int positionSeconds, int durationSeconds) async {
@@ -272,7 +278,11 @@ class _LectureVideoPlayerPageState
     }
   }
 
-  Future<void> _saveProgress(int positionSeconds, int durationSeconds) async {
+  Future<void> _saveProgress(
+    int positionSeconds,
+    int durationSeconds, {
+    bool announce = true,
+  }) async {
     _progressSaveAttempted = true;
     _lastProgressAttemptAt = DateTime.now();
     setState(() => _isSavingProgress = true);
@@ -285,6 +295,10 @@ class _LectureVideoPlayerPageState
             durationSeconds: durationSeconds,
           );
       _progressSaved = true;
+      if (durationSeconds > 0 &&
+          positionSeconds / durationSeconds >= attendanceWatchGate) {
+        _finalProgressSaved = true;
+      }
       ref
           .read(studentLectureProgressProvider.notifier)
           .recordLocal(
@@ -298,7 +312,7 @@ class _LectureVideoPlayerPageState
               completed: true,
             ),
           );
-      final awardedPoints = await _awardLectureXp();
+      final awardedPoints = announce ? await _awardLectureXp() : null;
       var hasQuiz = false;
       try {
         hasQuiz = (await ref.read(
@@ -307,7 +321,7 @@ class _LectureVideoPlayerPageState
       } catch (_) {
         hasQuiz = false;
       }
-      if (mounted) {
+      if (mounted && announce) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(
@@ -325,7 +339,7 @@ class _LectureVideoPlayerPageState
           );
       }
     } on AppFailure catch (failure) {
-      if (mounted) {
+      if (mounted && announce) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(content: Text(failure.message)));
@@ -468,6 +482,22 @@ class _LectureVideoPlayerPageState
                           ),
                         ),
                       ),
+                    ValueListenableBuilder<double>(
+                      valueListenable: _progress,
+                      builder: (context, progress, _) {
+                        final saved =
+                            ref
+                                .watch(studentLectureProgressProvider)
+                                .asData
+                                ?.value[widget.arguments.lectureId]
+                                ?.watchedPercent ??
+                            0;
+                        return AttendanceFormButton(
+                          lectureId: widget.arguments.lectureId,
+                          watchedPercent: progress > saved ? progress : saved,
+                        );
+                      },
+                    ),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
                       onPressed: _isAskingTeacher ? null : _askTeacher,

@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import '../../features/support/presentation/pages/support_contact_page.dart';
 import '../../features/account/presentation/pages/delete_account_page.dart';
 import '../../features/admin/presentation/pages/admin_dashboard.dart';
+import '../../features/admin/presentation/pages/admin_teachers_page.dart';
+import '../../features/admin/domain/models/admin_teacher_students.dart';
 import '../../features/auth/presentation/pages/forgot_password_page.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
 import '../../features/auth/presentation/pages/add_teacher_code_page.dart';
@@ -30,6 +32,7 @@ import '../../features/support/presentation/pages/support_queue_page.dart';
 import '../../features/teacher/presentation/pages/teacher_dashboard.dart';
 import '../../features/teacher/presentation/pages/teacher_students_page.dart';
 import '../../features/teacher/presentation/pages/lecture_editor_page.dart';
+import '../../features/teacher_student_profile/presentation/pages/teacher_student_profile_page.dart';
 import '../providers/auth_provider.dart';
 import 'route_guard.dart';
 import '../../shared/models/app_user.dart';
@@ -129,6 +132,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const AdminDashboard(),
       ),
       GoRoute(
+        path: '/admin/teachers',
+        builder: (context, state) => const AdminTeachersPage(),
+      ),
+      GoRoute(
+        path: '/admin/teachers/:teacherId',
+        builder: (context, state) => AdminTeacherStudentsPage(
+          teacherId: state.pathParameters['teacherId']!,
+          teacher: state.extra is AdminTeacherSummary
+              ? state.extra as AdminTeacherSummary
+              : null,
+        ),
+      ),
+      GoRoute(
         path: '/admin/support',
         builder: (context, state) =>
             const SupportQueuePage(role: UserRole.admin),
@@ -154,6 +170,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/teacher/students',
         builder: (context, state) => const TeacherStudentsPage(),
+      ),
+      GoRoute(
+        path: '/teacher/students/:studentId/profile',
+        builder: (context, state) => TeacherStudentProfilePage(
+          studentId: state.pathParameters['studentId']!,
+        ),
       ),
       GoRoute(
         path: '/teacher/reports',

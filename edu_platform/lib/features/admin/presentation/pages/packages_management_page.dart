@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/borhan_theme.dart';
 import '../../../../core/widgets/app_message.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failures.dart';
@@ -52,7 +53,8 @@ class PackagesManagementPage extends ConsumerWidget {
               ),
             )
           else
-            for (final package in items) _PackageCard(package: package),
+            for (final package in items)
+              _PackageCard(package: package, ref: ref),
         ],
       ),
     );
@@ -60,22 +62,21 @@ class PackagesManagementPage extends ConsumerWidget {
 }
 
 class _PackageCard extends StatelessWidget {
-  const _PackageCard({required this.package});
+  const _PackageCard({required this.package, required this.ref});
 
   final SubscriptionPackage package;
+  final WidgetRef ref;
 
   @override
   Widget build(BuildContext context) {
+    final colors = BorhanColors.of(context);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        leading: const CircleAvatar(
-          backgroundColor: Color(0xFFFFF3DF),
-          child: Icon(
-            Icons.workspace_premium_outlined,
-            color: Color(0xFFE49828),
-          ),
+        leading: CircleAvatar(
+          backgroundColor: colors.inset,
+          child: Icon(Icons.workspace_premium_outlined, color: colors.gold),
         ),
         title: Text(
           package.name,
@@ -84,15 +85,54 @@ class _PackageCard extends StatelessWidget {
         subtitle: Text(
           '${package.codeCount} كود • ${package.durationDays} يوم',
         ),
-        trailing: Text(
-          '${package.price.toStringAsFixed(0)} ج.م',
-          style: const TextStyle(
-            color: AppTheme.primary,
-            fontWeight: FontWeight.w800,
-          ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '${package.price.toStringAsFixed(0)} ج.م',
+              style: TextStyle(color: colors.blue, fontWeight: FontWeight.w800),
+            ),
+            IconButton(
+              key: Key('delete-package-${package.id}'),
+              tooltip: 'مسح الباقة',
+              icon: Icon(Icons.delete_outline_rounded, color: colors.danger),
+              onPressed: () => _confirmDelete(context),
+            ),
+          ],
         ),
       ),
     );
+  }
+
+  Future<void> _confirmDelete(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('مسح باقة «${package.name}»؟'),
+        content: const Text(
+          'الباقة هتتمسح ومش هتقدر تولّد أكواد جديدة منها. الأكواد اللي اتولدت منها قبل كده هتفضل شغالة عادي لحد ما تخلص مدتها.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            key: const Key('confirm-delete-package'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('امسح الباقة'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await ref.read(adminRepositoryProvider).deletePackage(package.id);
+      ref.invalidate(packagesProvider);
+      if (context.mounted) showAppMessage(context, 'اتمسحت الباقة.');
+    } on AppFailure catch (failure) {
+      if (context.mounted) showAppMessage(context, failure.message);
+    }
   }
 }
 
@@ -105,7 +145,7 @@ class _PackageFormDialog extends ConsumerStatefulWidget {
 
 class _PackageFormDialogState extends ConsumerState<_PackageFormDialog> {
   final _nameController = TextEditingController();
-  final _codeCountController = TextEditingController(text: '50');
+  final _codeCountController = TextEditingController();
   final _durationController = TextEditingController(text: '30');
   final _priceController = TextEditingController();
   bool _isSaving = false;

@@ -87,6 +87,7 @@ class RoleDashboard extends ConsumerWidget {
         label: 'الطلاب',
         icon: Icons.groups_outlined,
         route: '/teacher/students',
+        routes: ['/teacher/students'],
       ),
       _Destination(
         label: 'المزيد',
