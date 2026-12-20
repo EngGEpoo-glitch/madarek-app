@@ -5,12 +5,15 @@
 // existing rules already refuse non-admins, so a future rules edit that
 // widens student reads fails here first.
 //
-// The admin list checks assert that BOTH seeded documents (one per teacher)
-// are in the result, not that the collection holds exactly two documents.
-// Every rules test file shares one emulator database in sequence, so an
-// exact collection size is a property of the harness, not of the rules:
-// a leftover document from another file would fail this test without any
-// rule being wrong, and a missing seeded document is the failure that
+// Every rules test file shares one emulator database in sequence
+// (run-all-tests.sh, one emulators:exec session), so this file is isolated
+// from the other files three ways: it clears the database before seeding,
+// every seeded id carries an "-export-" marker no other file uses, and the
+// admin list checks assert that BOTH seeded documents (one per teacher)
+// are in the result instead of asserting an exact collection size. An
+// exact size is a property of the harness, not of the rules: a leftover
+// document from another file would fail an exact count without any rule
+// being wrong, while a missing seeded document is the failure that
 // actually means the admin export read broke.
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
@@ -32,13 +35,19 @@ const testEnv = await initializeTestEnvironment({
   firestore: { rules: readFileSync(process.env.RULES_FILE ?? 'firestore.rules', 'utf8') },
 });
 
-const ADMIN = 'admin-uid';
-const TEACHER_A = 'teacher-a-uid';
-const TEACHER_B = 'teacher-b-uid';
-const STUDENT_UID = 'student-uid';
-const SID_A = 'sid-a';
-const SID_B = 'sid-b';
-const PACKAGE = 'pkg-30';
+const ADMIN = 'admin-export-uid';
+const TEACHER_A = 'teacher-export-a-uid';
+const TEACHER_B = 'teacher-export-b-uid';
+const STUDENT_UID = 'student-export-uid';
+const OTHER_STUDENT_UID = 'other-student-export-uid';
+const SID_A = 'sid-export-a';
+const SID_B = 'sid-export-b';
+const PACKAGE = 'pkg-export-30';
+// Code ids must match the generated-code alphabet in the rules
+// (^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$); these do, and no other
+// test file mints them.
+const ADMIN_CODE = 'EXPRT222';
+const TEACHER_CODE = 'EXPRT333';
 
 const day = 24 * 60 * 60 * 1000;
 const inDays = (days) => Timestamp.fromDate(new Date(Date.now() + days * day));
@@ -73,7 +82,7 @@ async function seed() {
     });
     for (const [sid, teacherId, authUid] of [
       [SID_A, TEACHER_A, STUDENT_UID],
-      [SID_B, TEACHER_B, 'other-student-uid'],
+      [SID_B, TEACHER_B, OTHER_STUDENT_UID],
     ]) {
       await setDoc(doc(db, 'students', sid), {
         studentId: sid,
@@ -98,29 +107,36 @@ async function seed() {
   });
 }
 
-const admin = () => testEnv.authenticatedContext(ADMIN).firestore();
-const teacherA = () => testEnv.authenticatedContext(TEACHER_A).firestore();
-const student = () => testEnv.authenticatedContext(STUDENT_UID).firestore();
-const anon = () => testEnv.unauthenticatedContext().firestore();
+// One context per identity for the whole file, like the other rules
+// files: a fresh app per check only multiplies cleanup surface.
+let adminDb;
+let teacherDb;
+let studentDb;
+let anonDb;
+function openContexts() {
+  adminDb = testEnv.authenticatedContext(ADMIN).firestore();
+  teacherDb = testEnv.authenticatedContext(TEACHER_A).firestore();
+  studentDb = testEnv.authenticatedContext(STUDENT_UID).firestore();
+  anonDb = testEnv.unauthenticatedContext().firestore();
+}
 
-const lines = [];
 let failed = false;
 async function check(name, run, shouldPass) {
   try {
     await run();
-    if (shouldPass) lines.push(`OK          ${name}`);
+    if (shouldPass) console.log(`OK          ${name}`);
     else {
       failed = true;
-      lines.push(`VULNERABLE  ${name} (allowed)`);
+      console.log(`VULNERABLE  ${name} (allowed)`);
     }
   } catch (error) {
     const denied = /PERMISSION_DENIED|permission-denied|insufficient/i.test(
       String(error?.message ?? error),
     );
-    if (!shouldPass && denied) lines.push(`OK          ${name} (refused)`);
+    if (!shouldPass && denied) console.log(`OK          ${name} (refused)`);
     else {
       failed = true;
-      lines.push(
+      console.log(
         `BROKEN      ${name} :: ${String(error?.message ?? error).slice(0, 160)}`,
       );
     }
@@ -141,49 +157,50 @@ function expectSeeded(snap, ids, what) {
 }
 
 await seed();
+openContexts();
 
 // The export reads: admin sees every teacher's students; nobody else can
 // assemble the platform table (or another teacher's slice of it).
 await check('admin lists all students for export', async () => {
-  const snap = await getDocs(collection(admin(), 'students'));
+  const snap = await getDocs(collection(adminDb, 'students'));
   expectSeeded(snap, [SID_A, SID_B], 'students');
 }, true);
 await check('admin lists all teachers', async () => {
-  const snap = await getDocs(collection(admin(), 'teachers'));
+  const snap = await getDocs(collection(adminDb, 'teachers'));
   expectSeeded(snap, [TEACHER_A, TEACHER_B], 'teachers');
 }, true);
 await check('teacher cannot list all students', () =>
-  getDocs(collection(teacherA(), 'students')), false);
+  getDocs(collection(teacherDb, 'students')), false);
 await check("teacher cannot read another teacher's students", () =>
-  getDocs(query(collection(teacherA(), 'students'), where('teacherId', '==', TEACHER_B))), false);
+  getDocs(query(collection(teacherDb, 'students'), where('teacherId', '==', TEACHER_B))), false);
 await check("teacher cannot get another teacher's student", () =>
-  getDoc(doc(teacherA(), 'students', SID_B)), false);
+  getDoc(doc(teacherDb, 'students', SID_B)), false);
 await check('teacher cannot read packages (export/code data)', () =>
-  getDocs(collection(teacherA(), 'packages')), false);
+  getDocs(collection(teacherDb, 'packages')), false);
 await check('student cannot read another student', () =>
-  getDoc(doc(student(), 'students', SID_B)), false);
+  getDoc(doc(studentDb, 'students', SID_B)), false);
 await check('student cannot list students', () =>
-  getDocs(collection(student(), 'students')), false);
+  getDocs(collection(studentDb, 'students')), false);
 await check('signed-out cannot read students', () =>
-  getDoc(doc(anon(), 'students', SID_A)), false);
+  getDoc(doc(anonDb, 'students', SID_A)), false);
 await check('signed-out cannot list teachers', () =>
-  getDocs(collection(anon(), 'teachers')), false);
+  getDocs(collection(anonDb, 'teachers')), false);
 
 // The renewal writes: only the admin moves an end date without a code.
 await check('admin renews a student by moving only the end date', () =>
-  updateDoc(doc(admin(), 'students', SID_A), { subscriptionEndsAt: inDays(40) }), true);
+  updateDoc(doc(adminDb, 'students', SID_A), { subscriptionEndsAt: inDays(40) }), true);
 await check('teacher cannot renew even their own student', () =>
-  updateDoc(doc(teacherA(), 'students', SID_A), { subscriptionEndsAt: inDays(40) }), false);
+  updateDoc(doc(teacherDb, 'students', SID_A), { subscriptionEndsAt: inDays(40) }), false);
 await check('student cannot renew without a code', () =>
-  updateDoc(doc(student(), 'students', SID_A), { subscriptionEndsAt: inDays(40) }), false);
+  updateDoc(doc(studentDb, 'students', SID_A), { subscriptionEndsAt: inDays(40) }), false);
 await check('signed-out cannot renew', () =>
-  updateDoc(doc(anon(), 'students', SID_A), { subscriptionEndsAt: inDays(40) }), false);
+  updateDoc(doc(anonDb, 'students', SID_A), { subscriptionEndsAt: inDays(40) }), false);
 
 // The new code: admin creates it stamped with teacher + package; the
 // remembered default package lives on the teacher doc, admin-written.
 await check('admin adds a code inside the teacher package', () =>
-  setDoc(doc(admin(), 'codes', 'TEACHER2'), {
-    code: 'TEACHER2',
+  setDoc(doc(adminDb, 'codes', ADMIN_CODE), {
+    code: ADMIN_CODE,
     teacherId: TEACHER_A,
     packageId: PACKAGE,
     allowedGrades: [3],
@@ -194,8 +211,8 @@ await check('admin adds a code inside the teacher package', () =>
     createdAt: serverTimestamp(),
   }), true);
 await check('teacher cannot create a code', () =>
-  setDoc(doc(teacherA(), 'codes', 'TEACHER3'), {
-    code: 'TEACHER3',
+  setDoc(doc(teacherDb, 'codes', TEACHER_CODE), {
+    code: TEACHER_CODE,
     teacherId: TEACHER_A,
     packageId: PACKAGE,
     allowedGrades: [3],
@@ -206,15 +223,14 @@ await check('teacher cannot create a code', () =>
     createdAt: serverTimestamp(),
   }), false);
 await check('admin remembers the teacher default package', () =>
-  updateDoc(doc(admin(), 'teachers', TEACHER_A), { defaultPackageId: PACKAGE }), true);
+  updateDoc(doc(adminDb, 'teachers', TEACHER_A), { defaultPackageId: PACKAGE }), true);
 await check('teacher cannot set their own default package', () =>
-  updateDoc(doc(teacherA(), 'teachers', TEACHER_A), { defaultPackageId: PACKAGE }), false);
+  updateDoc(doc(teacherDb, 'teachers', TEACHER_A), { defaultPackageId: PACKAGE }), false);
 
-console.log(lines.join('\n'));
 console.log(
   failed
     ? '\nRESULT: FAILED. See the lines above.'
     : '\nRESULT: PASSED. Export, renewal and code-in-package stay admin-only.',
 );
 await testEnv.cleanup();
-if (failed) process.exit(1);
+process.exit(failed ? 1 : 0);
