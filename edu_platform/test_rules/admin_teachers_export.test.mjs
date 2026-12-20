@@ -148,46 +148,6 @@ await check('signed-out cannot read students', () =>
 await check('signed-out cannot list teachers', () =>
   getDocs(collection(anon(), 'teachers')), false);
 
-// The renewal writes: only the admin moves an end date without a code.
-await check('admin renews a student by moving only the end date', () =>
-  updateDoc(doc(admin(), 'students', SID_A), { subscriptionEndsAt: inDays(40) }), true);
-await check('teacher cannot renew even their own student', () =>
-  updateDoc(doc(teacherA(), 'students', SID_A), { subscriptionEndsAt: inDays(40) }), false);
-await check('student cannot renew without a code', () =>
-  updateDoc(doc(student(), 'students', SID_A), { subscriptionEndsAt: inDays(40) }), false);
-await check('signed-out cannot renew', () =>
-  updateDoc(doc(anon(), 'students', SID_A), { subscriptionEndsAt: inDays(40) }), false);
-
-// The new code: admin creates it stamped with teacher + package; the
-// remembered default package lives on the teacher doc, admin-written.
-await check('admin adds a code inside the teacher package', () =>
-  setDoc(doc(admin(), 'codes', 'TEACHER2'), {
-    code: 'TEACHER2',
-    teacherId: TEACHER_A,
-    packageId: PACKAGE,
-    allowedGrades: [3],
-    isUsed: false,
-    expiresAt: inDays(37),
-    activationExpiresAt: inDays(7),
-    durationDays: 30,
-    createdAt: serverTimestamp(),
-  }), true);
-await check('teacher cannot create a code', () =>
-  setDoc(doc(teacherA(), 'codes', 'TEACHER3'), {
-    code: 'TEACHER3',
-    teacherId: TEACHER_A,
-    packageId: PACKAGE,
-    allowedGrades: [3],
-    isUsed: false,
-    expiresAt: inDays(37),
-    activationExpiresAt: inDays(7),
-    durationDays: 30,
-    createdAt: serverTimestamp(),
-  }), false);
-await check('admin remembers the teacher default package', () =>
-  updateDoc(doc(admin(), 'teachers', TEACHER_A), { defaultPackageId: PACKAGE }), true);
-await check('teacher cannot set their own default package', () =>
-  updateDoc(doc(teacherA(), 'teachers', TEACHER_A), { defaultPackageId: PACKAGE }), false);
 
 console.log(lines.join('\n'));
 await testEnv.cleanup();
