@@ -85,6 +85,12 @@ class AdminDashboard extends ConsumerWidget {
                   ),
                   const SizedBox(height: 10),
                   AppButton.secondary(
+                    label: 'المدرسين',
+                    icon: Icons.groups_rounded,
+                    onPressed: () => context.push('/admin/teachers'),
+                  ),
+                  const SizedBox(height: 10),
+                  AppButton.secondary(
                     label: 'بلاغات الدعم الفني',
                     icon: Icons.support_agent_rounded,
                     onPressed: () => context.push('/admin/support'),

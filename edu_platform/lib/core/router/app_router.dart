@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import '../../features/support/presentation/pages/support_contact_page.dart';
 import '../../features/account/presentation/pages/delete_account_page.dart';
 import '../../features/admin/presentation/pages/admin_dashboard.dart';
+import '../../features/admin/presentation/pages/admin_teachers_page.dart';
+import '../../features/admin/domain/models/admin_teacher_students.dart';
 import '../../features/auth/presentation/pages/forgot_password_page.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
 import '../../features/auth/presentation/pages/splash_page.dart';
@@ -106,6 +108,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/admin',
         builder: (context, state) => const AdminDashboard(),
+      ),
+      GoRoute(
+        path: '/admin/teachers',
+        builder: (context, state) => const AdminTeachersPage(),
+      ),
+      GoRoute(
+        path: '/admin/teachers/:teacherId',
+        builder: (context, state) => AdminTeacherStudentsPage(
+          teacherId: state.pathParameters['teacherId']!,
+          teacher: state.extra is AdminTeacherSummary
+              ? state.extra as AdminTeacherSummary
+              : null,
+        ),
       ),
       GoRoute(
         path: '/admin/support',

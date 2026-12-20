@@ -56,24 +56,38 @@ service cloud.firestore {
       return signedIn() && exists(userPath(request.auth.uid));
     }
 
+    // Role helpers are total: a signed-out caller, a missing profile, or
+    // a profile without a role yields a clean false instead of an
+    // evaluation error, so a refused read stays a plain PERMISSION_DENIED.
+    function hasRole(role) {
+      return signedIn()
+        ? (exists(userPath(request.auth.uid))
+            ? get(userPath(request.auth.uid)).data.get('role', '') == role
+            : false)
+        : false;
+    }
+
     function isAdmin() {
-      return hasUserProfile()
-        && get(userPath(request.auth.uid)).data.role == 'admin';
+      return hasRole('admin');
     }
 
     function isTeacher() {
-      return hasUserProfile()
-        && get(userPath(request.auth.uid)).data.role == 'teacher';
+      return hasRole('teacher');
     }
 
     function isStudent() {
-      return hasUserProfile()
-        && get(userPath(request.auth.uid)).data.role == 'student';
+      return hasRole('student');
     }
 
     // The students/{id} document that belongs to the signed-in account.
+    // Total for the same reason: teachers/admins have no studentId field,
+    // and touching it must refuse cleanly, not error.
     function authenticatedStudentId() {
-      return get(userPath(request.auth.uid)).data.studentId;
+      return signedIn()
+        ? (exists(userPath(request.auth.uid))
+            ? get(userPath(request.auth.uid)).data.get('studentId', '')
+            : '')
+        : '';
     }
 
     // ------------------------------------------------------------------
@@ -115,7 +129,7 @@ service cloud.firestore {
     function teacherCanUpdateLecture() {
       let teacher = get(teacherPath(request.auth.uid)).data;
       return isTeacher()
-        && resource.data.teacherId == request.auth.uid
+        && resource.data.get('teacherId', '') == request.auth.uid
         && request.resource.data.teacherId == request.auth.uid
         && request.resource.data.grade is int
         && request.resource.data.grade == resource.data.grade
@@ -594,7 +608,7 @@ service cloud.firestore {
       let lecture = get(lecturePath(lectureId)).data;
       return isStudent()
         && authenticatedStudentId() == studentId
-        && get(studentPath(studentId)).data.authUid == request.auth.uid
+        && get(studentPath(studentId)).data.get('authUid', '') == request.auth.uid
         && studentCanAccessLectureProgress(studentId, lecture)
         // An ended plan may continue a lecture the student already opened, and
         // nothing else: progress is what the lecture XP award is built on, so a
@@ -889,7 +903,7 @@ service cloud.firestore {
     function studentCanAwardXp(studentId) {
       return isStudent()
         && authenticatedStudentId() == studentId
-        && get(studentPath(studentId)).data.authUid == request.auth.uid;
+        && get(studentPath(studentId)).data.get('authUid', '') == request.auth.uid;
     }
 
     // ------------------------------------------------------------------
@@ -932,7 +946,7 @@ service cloud.firestore {
 
     function teacherCanUpdateQuiz() {
       return isTeacher()
-        && resource.data.teacherId == request.auth.uid
+        && resource.data.get('teacherId', '') == request.auth.uid
         && request.resource.data.teacherId == request.auth.uid
         && request.resource.data.lectureId == resource.data.lectureId
         && request.resource.data.grade == resource.data.grade
@@ -1113,7 +1127,7 @@ service cloud.firestore {
     // the quiz, and the only number a student sees is the bounded `score`.
     function teacherCanGradeSubmission() {
       return isTeacher()
-        && resource.data.teacherId == request.auth.uid
+        && resource.data.get('teacherId', '') == request.auth.uid
         && request.resource.data.teacherId == resource.data.teacherId
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['score', 'gradedAt', 'questionScores'])
@@ -1165,10 +1179,10 @@ service cloud.firestore {
 
     match /codes/{codeId} {
       allow get: if isAdmin()
-        || (isTeacher() && resource.data.teacherId == request.auth.uid)
+        || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid)
         || canValidateActivationCode(codeId)
         || canResolveCodeForLogin(codeId);
-      allow list: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
+      allow list: if isAdmin() || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid);
       allow create: if isAdmin() && validGeneratedCode(codeId);
       allow delete: if isAdmin();
       allow update: if isAdmin() || canRedeemCode(codeId)
@@ -1177,8 +1191,8 @@ service cloud.firestore {
 
     match /students/{studentId} {
       allow read: if isAdmin()
-        || (isTeacher() && resource.data.teacherId == request.auth.uid)
-        || (isStudent() && resource.data.authUid == request.auth.uid);
+        || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid)
+        || (isStudent() && resource.data.get('authUid', '') == request.auth.uid);
       allow create: if validStudentRegistration(studentId);
       // Students can no longer rewrite their own record (teacher, grade,
       // score). The one exception is renewing the plan with a code from the
@@ -1195,14 +1209,14 @@ service cloud.firestore {
       // uses: it is their own record, and that flow removes their work with it.
       allow delete: if (
           (isAdmin() && !studentHasWork())
-          || (isStudent() && resource.data.authUid == request.auth.uid)
+          || (isStudent() && resource.data.get('authUid', '') == request.auth.uid)
         );
 
       match /progress/{lectureId} {
         allow read: if isAdmin()
-          || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
+          || (isTeacher() && get(studentPath(studentId)).data.get('teacherId', '') == request.auth.uid)
           || (isStudent() && authenticatedStudentId() == studentId
-              && get(studentPath(studentId)).data.authUid == request.auth.uid);
+              && get(studentPath(studentId)).data.get('authUid', '') == request.auth.uid);
         // The app writes a "just started" document when playback begins, so
         // every claim past the finish line is an update and the clock bounds
         // it. A document created at or past the finish line is refused below.
@@ -1237,7 +1251,7 @@ service cloud.firestore {
       // earned is never taken back by a weaker retake.
       match /quizGates/{lectureId} {
         allow read: if isAdmin()
-          || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
+          || (isTeacher() && get(studentPath(studentId)).data.get('teacherId', '') == request.auth.uid)
           || (isStudent() && authenticatedStudentId() == studentId);
         allow create, update: if validQuizGateReceipt(studentId, lectureId);
         allow delete: if isAdmin();
@@ -1250,9 +1264,9 @@ service cloud.firestore {
       // Awards are create-only, so a source can never be counted twice.
       match /xpAwards/{awardId} {
         allow read: if isAdmin()
-          || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
+          || (isTeacher() && get(studentPath(studentId)).data.get('teacherId', '') == request.auth.uid)
           || (isStudent() && authenticatedStudentId() == studentId
-              && get(studentPath(studentId)).data.authUid == request.auth.uid);
+              && get(studentPath(studentId)).data.get('authUid', '') == request.auth.uid);
         allow create: if studentCanAwardXp(studentId)
           && validXpAwardFields(studentId)
           && validLectureXpAward(studentId, awardId);
@@ -1267,7 +1281,7 @@ service cloud.firestore {
       // that a student cannot clear it afterwards.
       match /examExits/{exitId} {
         allow read: if isAdmin()
-          || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
+          || (isTeacher() && get(studentPath(studentId)).data.get('teacherId', '') == request.auth.uid)
           || (isStudent() && authenticatedStudentId() == studentId);
         allow create: if validExamExit(studentId, exitId);
         allow update, delete: if false;
@@ -1277,7 +1291,7 @@ service cloud.firestore {
       // device with the server time; never rewritten or deleted.
       match /examStarts/{quizId} {
         allow read: if isAdmin()
-          || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
+          || (isTeacher() && get(studentPath(studentId)).data.get('teacherId', '') == request.auth.uid)
           || (isStudent() && authenticatedStudentId() == studentId);
         allow create: if validExamStart(studentId, quizId);
         // Clearing a start is the administrator's way out of one recorded by
@@ -1297,7 +1311,7 @@ service cloud.firestore {
           )
           || (
             isTeacher()
-            && get(studentPath(studentId)).data.teacherId == request.auth.uid
+            && get(studentPath(studentId)).data.get('teacherId', '') == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['resetAllowed', 'resetLogId'])
             && request.resource.data.resetAllowed == true
@@ -1322,12 +1336,12 @@ service cloud.firestore {
       // never rewritten or deleted.
       match /examResets/{resetId} {
         allow read: if isAdmin()
-          || (isTeacher() && get(studentPath(studentId)).data.teacherId == request.auth.uid)
+          || (isTeacher() && get(studentPath(studentId)).data.get('teacherId', '') == request.auth.uid)
           || (isStudent() && authenticatedStudentId() == studentId);
         allow create: if isAdmin()
           || (
             isTeacher()
-            && get(studentPath(studentId)).data.teacherId == request.auth.uid
+            && get(studentPath(studentId)).data.get('teacherId', '') == request.auth.uid
           && request.resource.data.keys().hasOnly(['quizId', 'teacherId', 'resetBy', 'resetAt'])
           && request.resource.data.resetBy == request.auth.uid
           && request.resource.data.quizId is string
@@ -1384,7 +1398,7 @@ service cloud.firestore {
 
     match /lectures/{lectureId} {
       allow read: if isAdmin()
-        || (isTeacher() && resource.data.teacherId == request.auth.uid)
+        || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid)
         || studentCanReadLecture();
       allow create: if isAdmin() || teacherCanCreateLecture();
       allow update: if isAdmin() || teacherCanUpdateLecture();
@@ -1423,7 +1437,7 @@ service cloud.firestore {
       // Readable by the admin, by the teacher who wrote it, and by students of
       // that teacher in the quiz's grade. It never contains the answer key.
       allow get, list: if isAdmin()
-        || (isTeacher() && resource.data.teacherId == request.auth.uid)
+        || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid)
         || (studentCanReadLectureData(resource.data)
             && subscriptionActive(authenticatedStudentId()));
       allow create: if isAdmin() || teacherCanCreateQuiz();
@@ -1458,8 +1472,8 @@ service cloud.firestore {
     }
 
     match /questions/{questionId} {
-      allow read: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid)
-        || (isStudent() && resource.data.studentId == authenticatedStudentId());
+      allow read: if isAdmin() || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid)
+        || (isStudent() && resource.data.get('studentId', '') == authenticatedStudentId());
       allow create: if isStudent()
         && request.resource.data.keys().hasAll(['lectureId', 'studentId', 'teacherId', 'message', 'status', 'createdAt'])
         && request.resource.data.keys().hasOnly(['lectureId', 'studentId', 'teacherId', 'message', 'status', 'createdAt'])
@@ -1477,7 +1491,7 @@ service cloud.firestore {
       allow update: if isAdmin()
         || (
           isTeacher()
-          && resource.data.teacherId == request.auth.uid
+          && resource.data.get('teacherId', '') == request.auth.uid
           && resource.data.status == 'open'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answer', 'status', 'answeredAt'])
           && request.resource.data.answer is string
@@ -1490,8 +1504,8 @@ service cloud.firestore {
 
     match /submissions/{submissionId} {
       allow read: if isAdmin()
-        || (isTeacher() && resource.data.teacherId == request.auth.uid)
-        || (isStudent() && resource.data.studentId == authenticatedStudentId());
+        || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid)
+        || (isStudent() && resource.data.get('studentId', '') == authenticatedStudentId());
       allow create: if validSubmission(submissionId);
       allow update: if isAdmin() || teacherCanGradeSubmission();
       allow delete: if isAdmin();
@@ -1504,8 +1518,8 @@ service cloud.firestore {
     // teacher, so a report cannot be filed about somebody else's student.
     match /supportReports/{reportId} {
       allow read: if isAdmin()
-        || (isTeacher() && resource.data.teacherId == request.auth.uid)
-        || (signedIn() && resource.data.raisedByUid == request.auth.uid);
+        || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid)
+        || (signedIn() && resource.data.get('raisedByUid', '') == request.auth.uid);
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly([
           'summary',
@@ -1544,7 +1558,7 @@ service cloud.firestore {
       // and nobody deletes one, so a filed problem stays filed.
       allow update: if (
           isAdmin()
-          || (isTeacher() && resource.data.teacherId == request.auth.uid)
+          || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid)
         )
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
         && request.resource.data.status in ['new', 'open', 'closed'];
