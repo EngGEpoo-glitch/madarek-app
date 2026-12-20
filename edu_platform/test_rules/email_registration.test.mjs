@@ -471,4 +471,10 @@ await check(
   true,
 );
 
-if (failed) process.exit(1);
+console.log(
+  failed
+    ? '\nRESULT: FAILED. See the lines above.'
+    : '\nRESULT: PASSED. Email registration, consent, privacy and teacher switching hold.',
+);
+await testEnv.cleanup();
+process.exit(failed ? 1 : 0);
