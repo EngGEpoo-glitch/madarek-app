@@ -9,7 +9,6 @@ import '../../../../core/theme/borhan_theme.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../domain/models/subscription_package.dart';
-import '../../domain/repositories/admin_repository.dart';
 import '../../domain/models/teacher_profile.dart';
 import '../providers/admin_providers.dart';
 
@@ -25,7 +24,7 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
   String? _packageId;
   List<String> _generatedCodes = const [];
   bool _isGenerating = false;
-  final _countController = TextEditingController(text: '50');
+  final _countController = TextEditingController();
 
   @override
   void dispose() {
@@ -67,7 +66,7 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
                     onRetry: () => ref.invalidate(teachersProvider),
                   ),
                   data: (items) => _TeacherSelector(
-                    teachers: items,
+                    teachers: items.where((t) => t.isActive).toList(),
                     selectedId: _teacherId,
                     onChanged: (value) => setState(() => _teacherId = value),
                   ),
@@ -94,8 +93,8 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
                   onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     labelText: 'عدد الأكواد',
-                    helperText:
-                        'من ١ إلى ${AdminRepository.maxCodeBatch} كود في المرة الواحدة',
+                    hintText: 'اكتب العدد اللي أنت عايزه',
+                    helperText: 'من ١ لأي عدد — مفيش عدد تلقائي ولا سقف، والعدد الكبير بيتولد على دفعات',
                     prefixIcon: Icon(Icons.confirmation_number_outlined),
                   ),
                 ),
@@ -153,11 +152,31 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
       return;
     }
     final count = _count;
-    if (count == null || count < 1 || count > AdminRepository.maxCodeBatch) {
-      _showMessage(
-        'عدد الأكواد لازم يكون بين ١ و${AdminRepository.maxCodeBatch}.',
-      );
+    if (count == null || count < 1) {
+      _showMessage('اكتب عدد الأكواد الأول، من ١ لأي عدد.');
       return;
+    }
+    if (count > 500) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('عدد كبير'),
+          content: Text(
+            'هتولّد $count كود مرة واحدة. كل كود بيتحفظ في قاعدة البيانات، فاتأكد إن العدد ده هو اللي أنت عايزه فعلًا.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text('ولّد $count كود'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
     }
 
     setState(() => _isGenerating = true);
@@ -169,7 +188,14 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
             packageId: _packageId!,
             count: count,
           );
-      if (mounted) setState(() => _generatedCodes = codes);
+      if (mounted) {
+        setState(() => _generatedCodes = codes);
+        if (codes.length < count) {
+          _showMessage(
+            'اتولد ${codes.length} كود من $count وبعدين حصلت مشكلة. اللي تحت دول موجودين فعلًا، وولّد الباقي في مرة تانية.',
+          );
+        }
+      }
     } on AppFailure catch (failure) {
       _showMessage(failure.message);
     } finally {

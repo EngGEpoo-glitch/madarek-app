@@ -97,11 +97,12 @@ void main() {
   );
 
   test(
-    'Mock admin repository generates 50 unique eight-character codes',
+    'Mock admin repository generates the exact count the admin chose',
     () async {
       final codes = await MockAdminRepository().generateCodes(
         teacherId: 'teacher-001',
         packageId: 'package-30',
+        count: 50,
       );
 
       expect(codes, hasLength(50));

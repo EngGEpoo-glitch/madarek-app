@@ -15,20 +15,26 @@ class TeacherProfile {
   final String email;
   final String phone;
   final List<int> allowedGrades;
+
+  /// False when the admin archived this teacher. Archiving deletes
+  /// nothing and restoring flips this back.
   final bool isActive;
+
+  bool get isArchived => !isActive;
   final int studentCount;
 
   /// The subject this teacher teaches; shown to their students.
   final String subject;
 
-  TeacherProfile copyWith({int? studentCount}) => TeacherProfile(
-    id: id,
-    name: name,
-    email: email,
-    phone: phone,
-    allowedGrades: allowedGrades,
-    isActive: isActive,
-    studentCount: studentCount ?? this.studentCount,
-    subject: subject,
-  );
+  TeacherProfile copyWith({int? studentCount, bool? isActive}) =>
+      TeacherProfile(
+        id: id,
+        name: name,
+        email: email,
+        phone: phone,
+        allowedGrades: allowedGrades,
+        isActive: isActive ?? this.isActive,
+        studentCount: studentCount ?? this.studentCount,
+        subject: subject,
+      );
 }
