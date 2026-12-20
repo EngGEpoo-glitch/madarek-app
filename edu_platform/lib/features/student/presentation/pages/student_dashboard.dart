@@ -13,7 +13,7 @@ import '../../../../core/widgets/loading_view.dart';
 import '../../../../core/widgets/role_dashboard.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/lecture.dart';
-import '../../../../features/lecture/domain/lecture_gate.dart';
+import '../../../../features/lecture/domain/lecture_list_state.dart';
 import '../../../../shared/models/lecture_progress.dart';
 import '../../domain/models/student_profile.dart';
 import '../providers/student_providers.dart';
@@ -70,8 +70,7 @@ class StudentDashboard extends ConsumerWidget {
                 data: (itemsProgress) => _StudentLectureList(
                   lectures: items,
                   progress: itemsProgress,
-                  passedGateLectureIds:
-                      passedGates.asData?.value ?? const {},
+                  passedGateLectureIds: passedGates.asData?.value ?? const {},
                 ),
               ),
             ),
@@ -192,13 +191,21 @@ class _StudentLectureList extends StatelessWidget {
       return const _EmptyLectures();
     }
 
-    final completed = lectures
-        .where((lecture) => progress[lecture.id]?.completed ?? false)
+    // Each lecture is its own numbered unit, no continuous line between
+    // them; the current one carries the gold frame. States come from the
+    // same sequential gate as before.
+    final entries = lectureListEntries(
+      lectures: lectures,
+      progress: progress,
+      passedGateLectureIds: passedGateLectureIds,
+    );
+    final done = entries
+        .where((entry) => entry.state == LectureListState.done)
         .length;
 
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      itemCount: lectures.length + 1,
+      itemCount: entries.length + 1,
       itemBuilder: (context, index) {
         if (index == 0) {
           return Padding(
@@ -211,144 +218,166 @@ class _StudentLectureList extends StatelessWidget {
                     style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
                   ),
                 ),
-                _StatusPill(label: '$completed من ${lectures.length} مكتملة'),
+                _StatusPill(label: '$done من ${entries.length} خلصت'),
               ],
             ),
           );
         }
-
-        final lectureIndex = index - 1;
-        final lecture = lectures[lectureIndex];
-        final previous = lectureIndex == 0
-            ? null
-            : lectures[lectureIndex - 1];
-        final previousProgress = previous == null
-            ? null
-            : progress[previous.id];
-        // A quiz on the previous lecture outranks the video: the next
-        // lecture opens only past 70% in that quiz. Without a quiz, 80%
-        // watched is the gate.
-        final gate = nextLectureGate(
-          isFirst: lectureIndex == 0,
-          previousHasQuiz: previous?.hasQuiz ?? false,
-          previousWatchedPercent: previousProgress?.watchedPercent ?? 0,
-          previousQuizPassed:
-              previous != null && passedGateLectureIds.contains(previous.id),
-        );
-        final isUnlocked = gate == NextLectureGate.open;
-        final ownProgress = progress[lecture.id];
-        final watched = (ownProgress?.watchedPercent ?? 0).clamp(0.0, 1.0);
-        final isCompleted = ownProgress?.completed ?? false;
-        final colors = BorhanColors.of(context);
-
-        return Card(
-          margin: const EdgeInsets.only(bottom: 10),
-          child: InkWell(
-            onTap: isUnlocked
-                ? () => context.push('/lectures/${lecture.id}')
-                : null,
-            borderRadius: BorderRadius.circular(BorhanRadius.card),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: isUnlocked
-                              ? AppTheme.primaryTint
-                              : colors.inset,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Icon(
-                          isCompleted
-                              ? Icons.check_rounded
-                              : isUnlocked
-                              ? Icons.play_arrow_rounded
-                              : Icons.lock_rounded,
-                          color: isCompleted
-                              ? colors.success
-                              : isUnlocked
-                              ? AppTheme.primary
-                              : colors.muted,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'المحاضرة ${lectureIndex + 1}',
-                              style: BorhanType.caption.copyWith(
-                                color: colors.muted,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              lecture.title,
-                              style: BorhanType.cardTitle.copyWith(
-                                color: colors.ink,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              isUnlocked
-                                  ? 'الصف ${lecture.grade} • ${ownProgress == null ? 'لم تبدأ بعد' : '${(watched * 100).round()}% مكتمل'}'
-                                  : gate == NextLectureGate.passPreviousQuiz
-                                  ? 'مقفولة — عدّي 70٪ في كويز المحاضرة السابقة'
-                                  : 'مقفولة — أكمل 80٪ من المحاضرة السابقة',
-                              style: BorhanType.secondary.copyWith(
-                                color: colors.muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      _StatusPill(
-                        label: isCompleted
-                            ? 'مكتملة'
-                            : isUnlocked
-                            ? watched > 0
-                                  ? 'قيد التقدم'
-                                  : 'متاحة'
-                            : 'مقفولة',
-                        success: isCompleted,
-                      ),
-                    ],
-                  ),
-                  if (isUnlocked && watched > 0) ...[
-                    const SizedBox(height: 12),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: LinearProgressIndicator(
-                        value: watched,
-                        minHeight: 7,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        );
+        return _LectureUnit(entry: entries[index - 1]);
       },
     );
   }
 }
 
+/// One lecture as a separate unit: its number, its state, and — when
+/// locked — the plain reason: finish the one before it first.
+class _LectureUnit extends StatelessWidget {
+  const _LectureUnit({required this.entry});
+
+  final LectureListEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = BorhanColors.of(context);
+    final lecture = entry.lecture;
+    final done = entry.state == LectureListState.done;
+    final current = entry.state == LectureListState.current;
+    final locked = entry.state == LectureListState.locked;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: BorhanSpace.md),
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: BorderRadius.circular(BorhanRadius.card),
+        border: Border.all(
+          color: current ? colors.gold : colors.hairline,
+          width: current ? 2 : 1,
+        ),
+        boxShadow: current
+            ? [
+                BoxShadow(
+                  color: colors.gold.withValues(alpha: 0.22),
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
+                ),
+              ]
+            : null,
+      ),
+      child: InkWell(
+        onTap: entry.isOpen
+            ? () => context.push('/lectures/${lecture.id}')
+            : null,
+        borderRadius: BorderRadius.circular(BorhanRadius.card),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: done
+                          ? colors.blue
+                          : current
+                          ? colors.gold
+                          : colors.inset,
+                      shape: BoxShape.circle,
+                    ),
+                    child: done
+                        ? Icon(
+                            Icons.check_rounded,
+                            color: colors.onBlue,
+                            size: 24,
+                          )
+                        : locked
+                        ? Icon(
+                            Icons.lock_rounded,
+                            color: colors.muted,
+                            size: 20,
+                          )
+                        : Text(
+                            '${entry.number}',
+                            style: BorhanType.section.copyWith(
+                              color: colors.goldInk,
+                            ),
+                          ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'المحاضرة ${entry.number}',
+                          style: BorhanType.caption.copyWith(
+                            color: current ? colors.goldDeep : colors.muted,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          lecture.title,
+                          style: BorhanType.cardTitle.copyWith(
+                            color: locked ? colors.muted : colors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          entry.subtitle,
+                          style: BorhanType.secondary.copyWith(
+                            color: colors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _StatusPill(
+                    label: switch (entry.state) {
+                      LectureListState.done => 'خلصت',
+                      LectureListState.current => 'دورك',
+                      LectureListState.locked => 'مقفولة',
+                    },
+                    success: done,
+                    gold: current,
+                  ),
+                ],
+              ),
+              if (entry.isOpen && entry.watchedPercent > 0) ...[
+                const SizedBox(height: 12),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: entry.watchedPercent,
+                    minHeight: 7,
+                    color: done ? colors.blue : colors.gold,
+                    backgroundColor: colors.inset,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _StatusPill extends StatelessWidget {
-  const _StatusPill({required this.label, this.success = false});
+  const _StatusPill({
+    required this.label,
+    this.success = false,
+    this.gold = false,
+  });
 
   final String label;
   final bool success;
+  final bool gold;
 
   @override
   Widget build(BuildContext context) {
@@ -356,7 +385,9 @@ class _StatusPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
-        color: success
+        color: gold
+            ? colors.gold
+            : success
             ? colors.success.withValues(alpha: 0.12)
             : colors.blueSoft,
         borderRadius: BorderRadius.circular(999),
@@ -364,7 +395,12 @@ class _StatusPill extends StatelessWidget {
       child: Text(
         label,
         style: BorhanType.chip.copyWith(
-          color: success ? colors.success : colors.blue,
+          color: gold
+              ? colors.goldInk
+              : success
+              ? colors.success
+              : colors.blue,
+          fontWeight: FontWeight.w800,
         ),
       ),
     );
