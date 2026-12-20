@@ -9,6 +9,10 @@ typedef StudentEmailRegisterCallback = Future<void> Function(
   StudentEmailRegistrationInput input,
 );
 
+typedef StudentGoogleCompleteCallback = Future<void> Function(
+  StudentGoogleCompletionInput input,
+);
+
 const _countries = <({String code, String dial, String label})>[
   (code: 'EG', dial: '+20', label: 'مصر +20'),
   (code: 'SA', dial: '+966', label: 'السعودية +966'),
@@ -25,10 +29,25 @@ const _countries = <({String code, String dial, String label})>[
 /// Colours come from BorhanColors only, never from literals here, so
 /// light and dark stay as designed.
 class StudentEmailRegistrationPage extends StatefulWidget {
-  const StudentEmailRegistrationPage({super.key, this.onRegister});
+  const StudentEmailRegistrationPage({
+    super.key,
+    this.onRegister,
+    this.googleEmail,
+    this.googleName,
+    this.onGoogleComplete,
+  });
 
   /// Injectable for widget tests; null uses the Firebase service.
   final StudentEmailRegisterCallback? onRegister;
+
+  /// Set when the student arrived through Google sign-in: the address is
+  /// already proved, so the form asks only for the activation code, the
+  /// student's data and the terms consent, once.
+  final String? googleEmail;
+  final String? googleName;
+  final StudentGoogleCompleteCallback? onGoogleComplete;
+
+  bool get isGoogleCompletion => googleEmail != null;
 
   @override
   State<StudentEmailRegistrationPage> createState() =>
@@ -43,6 +62,13 @@ class _StudentEmailRegistrationPageState
   final _code = TextEditingController();
   final _studentPhone = TextEditingController();
   final _parentPhone = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.googleName != null) _name.text = widget.googleName!;
+    if (widget.googleEmail != null) _email.text = widget.googleEmail!;
+  }
 
   String _countryCode = 'EG';
   int _grade = 1;
@@ -69,7 +95,8 @@ class _StudentEmailRegistrationPageState
     final input = StudentEmailRegistrationInput(
       name: _name.text,
       email: _email.text,
-      password: _password.text,
+      // Google proved the address; there is no password to validate.
+      password: widget.isGoogleCompletion ? 'google-account' : _password.text,
       activationCode: _code.text,
       studentPhone: normalizePhone(_studentPhone.text, _dial),
       parentPhone: normalizePhone(_parentPhone.text, _dial),
@@ -87,8 +114,30 @@ class _StudentEmailRegistrationPageState
       _error = null;
     });
     try {
-      final register = widget.onRegister ?? StudentEmailAuthService().register;
-      await register(input);
+      if (widget.isGoogleCompletion) {
+        final complete =
+            widget.onGoogleComplete ??
+            (completion) async {
+              await StudentEmailAuthService().completeGoogleRegistration(
+                completion,
+              );
+            };
+        await complete(
+          StudentGoogleCompletionInput(
+            name: input.name,
+            activationCode: input.activationCode,
+            studentPhone: input.studentPhone,
+            parentPhone: input.parentPhone,
+            parentPhoneCountry: input.parentPhoneCountry,
+            grade: input.grade,
+            termsAccepted: input.termsAccepted,
+          ),
+        );
+      } else {
+        final register =
+            widget.onRegister ?? StudentEmailAuthService().register;
+        await register(input);
+      }
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -113,7 +162,13 @@ class _StudentEmailRegistrationPageState
   Widget build(BuildContext context) {
     final colors = BorhanColors.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('إنشاء حساب طالب بالإيميل')),
+      appBar: AppBar(
+        title: Text(
+          widget.isGoogleCompletion
+              ? 'إكمال حسابك'
+              : 'إنشاء حساب طالب بالإيميل',
+        ),
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(20),
@@ -126,7 +181,9 @@ class _StudentEmailRegistrationPageState
               ),
               const SizedBox(height: 16),
               Text(
-                'بعتنا لينك تفعيل على إيميلك. افتح اللينك وبعدين ادخل بإيميلك وكلمة السر.',
+                widget.isGoogleCompletion
+                    ? 'حسابك جاهز. ادخل على طول بحساب جوجل من غير باسورد.'
+                    : 'بعتنا لينك تفعيل على إيميلك. افتح اللينك وبعدين ادخل بإيميلك وكلمة السر.',
                 style: TextStyle(
                   color: colors.ink,
                   fontSize: 16,
@@ -136,17 +193,25 @@ class _StudentEmailRegistrationPageState
               ),
               const SizedBox(height: 24),
               FilledButton(
-                onPressed: () => context.go('/login'),
-                child: const Text('الذهاب لتسجيل الدخول'),
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton(
                 onPressed: () => context.go(
-                  '/student/resend-verification',
-                  extra: _email.text.trim(),
+                  widget.isGoogleCompletion ? '/student' : '/login',
                 ),
-                child: const Text('اللينك ما وصلش؟ إعادة إرسال'),
+                child: Text(
+                  widget.isGoogleCompletion
+                      ? 'الدخول للوحة الطالب'
+                      : 'الذهاب لتسجيل الدخول',
+                ),
               ),
+              if (!widget.isGoogleCompletion) ...[
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  onPressed: () => context.go(
+                    '/student/resend-verification',
+                    extra: _email.text.trim(),
+                  ),
+                  child: const Text('اللينك ما وصلش؟ إعادة إرسال'),
+                ),
+              ],
             ] else ...[
               TextField(
                 controller: _name,
@@ -154,24 +219,35 @@ class _StudentEmailRegistrationPageState
                 textInputAction: TextInputAction.next,
               ),
               const SizedBox(height: 12),
-              TextField(
-                controller: _email,
-                decoration: const InputDecoration(
-                  labelText: 'البريد الإلكتروني (Gmail أو غيره)',
+              if (widget.isGoogleCompletion) ...[
+                ListTile(
+                  leading: Icon(Icons.verified_rounded, color: colors.success),
+                  title: Text(widget.googleEmail!),
+                  subtitle: const Text(
+                    'حساب جوجل متأكد، من غير باسورد ولا لينك تفعيل.',
+                  ),
                 ),
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _password,
-                decoration: const InputDecoration(
-                  labelText: 'كلمة السر (8 على الأقل)',
+                const SizedBox(height: 12),
+              ] else ...[
+                TextField(
+                  controller: _email,
+                  decoration: const InputDecoration(
+                    labelText: 'البريد الإلكتروني (Gmail أو غيره)',
+                  ),
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.next,
                 ),
-                obscureText: true,
-                textInputAction: TextInputAction.next,
-              ),
-              const SizedBox(height: 12),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _password,
+                  decoration: const InputDecoration(
+                    labelText: 'كلمة السر (8 على الأقل)',
+                  ),
+                  obscureText: true,
+                  textInputAction: TextInputAction.next,
+                ),
+                const SizedBox(height: 12),
+              ],
               TextField(
                 controller: _code,
                 decoration: const InputDecoration(
