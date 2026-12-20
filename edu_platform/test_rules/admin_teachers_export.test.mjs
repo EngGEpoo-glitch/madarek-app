@@ -130,9 +130,15 @@ async function check(name, run, shouldPass) {
       console.log(`VULNERABLE  ${name} (allowed)`);
     }
   } catch (error) {
-    const denied = /PERMISSION_DENIED|permission-denied|insufficient/i.test(
-      String(error?.message ?? error),
-    );
+    // A read refusal arrives with the rule-evaluation trace as its message
+    // and the denial on error.code, so both are checked (same as
+    // code_login.test.mjs). The code is the canonical denial signal; any
+    // other error still counts as BROKEN below.
+    const denied =
+      error?.code === 'permission-denied' ||
+      /PERMISSION_DENIED|permission-denied|insufficient/i.test(
+        String(error?.message ?? error),
+      );
     if (!shouldPass && denied) console.log(`OK          ${name} (refused)`);
     else {
       failed = true;
