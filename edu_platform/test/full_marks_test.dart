@@ -86,7 +86,9 @@ Future<void> _handInQuiz(WidgetTester tester) async {
   await tester.pumpAndSettle();
   await tester.tap(find.text('2'));
   await tester.pump();
-  await tester.tap(find.text('تسليم الإجابات'));
+  await tester.tap(find.byKey(const Key('submit-quiz')));
+  await tester.pump();
+  await tester.tap(find.byKey(const Key('confirm-submit')));
   await tester.pumpAndSettle();
 }
 
