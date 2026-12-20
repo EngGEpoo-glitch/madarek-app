@@ -19,9 +19,60 @@ class FirebaseAuthRepository implements AuthRepository {
 
   @override
   Stream<AppUser?> authStateChanges() {
-    return _auth.authStateChanges().asyncMap(
-      (user) => user == null ? null : _readProfile(user),
-    );
+    return _auth.authStateChanges().asyncMap((user) async {
+      if (user == null) return null;
+      if (await _isUnverifiedEmailStudent(user)) {
+        await _auth.signOut();
+        return null;
+      }
+      // A first-time Google account is signed in before the platform
+      // profile exists, while the student completes registration once.
+      // That is a pending registration, not a broken account: report no
+      // user yet and keep the session for the completion form.
+      final profile = await userProfileCache.profileFor(_firestore, user.uid);
+      if (profile.isEmpty) return null;
+      return _readProfile(user);
+    });
+  }
+
+  /// True for a student who registered with a real email and has not
+  /// clicked the verification link yet. Legacy code accounts sign in with
+  /// a synthetic address and are never blocked here. Blocking on the stream
+  /// as well as in [login] means an app restart cannot bypass verification.
+  ///
+  /// The email itself lives in students/{id}/private/contact (admin/owner
+  /// and the student only; the teacher reads the student document for the
+  /// parent number). The terms-consent stamp on the student document is
+  /// the marker of an email registration, so no private read is needed to
+  /// recognise one; the private read is only a cross-check for accounts
+  /// registered before that marker existed.
+  Future<bool> _isUnverifiedEmailStudent(User user) async {
+    final email = user.email;
+    if (user.emailVerified || email == null || email.endsWith('@madarek.com')) {
+      return false;
+    }
+    try {
+      final studentId = await _studentIdFor(user.uid);
+      final snapshot = await _firestore
+          .collection('students')
+          .doc(studentId)
+          .get();
+      final data = snapshot.data();
+      if (data == null) return false;
+      if (data.containsKey('termsAcceptedAt')) return true;
+      if (data['email'] == email) return true;
+      final contact = await _firestore
+          .collection('students')
+          .doc(studentId)
+          .collection('private')
+          .doc('contact')
+          .get();
+      return contact.data()?['email'] == email;
+    } on AppFailure {
+      return false; // Not a student profile (teacher/admin): unchanged.
+    } on FirebaseException {
+      return false;
+    }
   }
 
   @override
@@ -68,6 +119,10 @@ class FirebaseAuthRepository implements AuthRepository {
       // tied to one phone: the first phone binds it and any other is refused
       // with the way out (the teacher clears it).
       if (profile.role == UserRole.student) {
+        if (await _isUnverifiedEmailStudent(user)) {
+          await _auth.signOut();
+          return const AppError(UnverifiedEmailFailure());
+        }
         final studentId = await _studentIdFor(user.uid);
         final outcome = await DeviceBindingService(firestore: _firestore)
             .enforce(studentId: studentId, deviceId: await currentDeviceId());
@@ -204,9 +259,23 @@ class FirebaseAuthRepository implements AuthRepository {
   Future<void> _markEmailVerifiedIfNeeded(User user, String studentId) async {
     try {
       if (!user.emailVerified) return;
+      // Email-registered students keep the flag with the address itself, in
+      // private/contact (admin/owner + student only). Legacy code students
+      // keep it on the student document, exactly as before.
+      final contactRef = _firestore
+          .collection('students')
+          .doc(studentId)
+          .collection('private')
+          .doc('contact');
+      final contact = (await contactRef.get()).data();
+      if (contact != null) {
+        if (contact['recoveryEmailVerified'] == true) return;
+        if (contact['recoveryEmail'] != user.email) return;
+        await contactRef.update({'recoveryEmailVerified': true});
+        return;
+      }
       final ref = _firestore.collection('students').doc(studentId);
-      final snapshot = await ref.get();
-      final data = snapshot.data();
+      final data = (await ref.get()).data();
       if (data == null || data['recoveryEmailVerified'] == true) return;
       if (data['recoveryEmail'] != user.email) return;
       await ref.update({'recoveryEmailVerified': true});

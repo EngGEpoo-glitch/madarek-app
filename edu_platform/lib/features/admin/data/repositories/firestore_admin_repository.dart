@@ -318,6 +318,11 @@ class FirestoreAdminRepository implements AdminRepository {
       }
 
       final packageData = packageSnapshot.data();
+      // Stamped on every generated code so an enrolling student can see
+      // the teacher's name without reading teachers/{id}, which stays
+      // admin/teacher-only. The rules require it to equal the stored
+      // name exactly, so it is copied verbatim, never trimmed.
+      final teacherName = teacherSnapshot.data()?['name'];
       final durationDays = (packageData?['durationDays'] as num?)?.toInt();
       final allowedGrades =
           (teacherSnapshot.data()?['allowedGrades'] as List<dynamic>? ?? [])
@@ -345,6 +350,7 @@ class FirestoreAdminRepository implements AdminRepository {
               packageId: packageId,
               allowedGrades: allowedGrades,
               durationDays: durationDays,
+              teacherName: teacherName,
             ),
           );
         }
@@ -364,6 +370,7 @@ class FirestoreAdminRepository implements AdminRepository {
     required String packageId,
     required List<int> allowedGrades,
     required int durationDays,
+    required Object? teacherName,
   }) async {
     for (var attempt = 0; attempt < 5; attempt++) {
       final codes = _createUniqueCodes(count);
@@ -395,6 +402,8 @@ class FirestoreAdminRepository implements AdminRepository {
           transaction.set(references[index], {
             'code': codes[index],
             'teacherId': teacherId,
+            if (teacherName is String && teacherName.trim().isNotEmpty)
+              'teacherName': teacherName,
             'packageId': packageId,
             'allowedGrades': allowedGrades,
             'isUsed': false,

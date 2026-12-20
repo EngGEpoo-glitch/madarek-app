@@ -15,6 +15,8 @@ import '../../../../core/widgets/borhan_logo.dart';
 import '../../../../core/widgets/theme_toggle_button.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../update/presentation/widgets/update_widgets.dart';
+import '../../data/google_account_picker.dart';
+import '../../data/student_email_auth_service.dart';
 
 enum _Gate { student, teacher }
 
@@ -25,8 +27,19 @@ enum _Gate { student, teacher }
 /// الطالب يكتب كوده (٨ حروف) فيدخل على طول ويظهر اسمه؛ الكود هو
 /// بيانات الدخول نفسها، فمفيش أي بيانات بتتكشف قبل ما الدخول ينجح،
 /// والمحاولات الغلط المتكررة بتتقفل مؤقتًا في الواجهة.
+typedef GoogleSignInCallback = Future<GoogleSignInOutcome?> Function();
+typedef GoogleLinkCallback = Future<GoogleSignInOutcome> Function(
+  GoogleAccountConflict conflict,
+  String password,
+);
+
 class LoginPage extends ConsumerStatefulWidget {
-  const LoginPage({super.key});
+  const LoginPage({super.key, this.onGoogleSignIn, this.onGoogleLink});
+
+  /// Injectable for widget tests; null uses the device Google account
+  /// picker and the Firebase service.
+  final GoogleSignInCallback? onGoogleSignIn;
+  final GoogleLinkCallback? onGoogleLink;
 
   @override
   ConsumerState<LoginPage> createState() => _LoginPageState();
@@ -268,6 +281,26 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           icon: const Icon(Icons.person_add_alt_1_rounded),
           label: const Text('إنشاء حساب جديد كطالب'),
         ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: () => context.go('/student/register-email'),
+          icon: const Icon(Icons.alternate_email_rounded),
+          label: const Text('إنشاء حساب بالإيميل'),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          key: const Key('google-sign-in-button'),
+          onPressed: _isSubmitting ? null : _loginWithGoogle,
+          icon: Text(
+            'G',
+            style: TextStyle(
+              color: colors.gold,
+              fontSize: 18,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          label: const Text('تسجيل بحساب جوجل'),
+        ),
       ],
     );
   }
@@ -306,6 +339,18 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           child: TextButton(
             onPressed: () => context.push('/forgot-password'),
             child: const Text('نسيت كلمة المرور؟'),
+          ),
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: TextButton(
+            onPressed: () => context.push(
+              '/student/resend-verification',
+              extra: _emailController.text.trim().isEmpty
+                  ? null
+                  : _emailController.text.trim(),
+            ),
+            child: const Text('لينك تفعيل الإيميل ما وصلش؟ إعادة إرسال'),
           ),
         ),
       ],
@@ -371,7 +416,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       await Future<void>.delayed(
         Duration(milliseconds: reduceMotion ? 150 : 950),
       );
-      if (mounted) context.go(user.role.route);
+      await _goAfterLogin(user);
     } else {
       _failedAttempts++;
       if (_failedAttempts >= 5) {
@@ -403,12 +448,109 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     try {
       await ref.read(authControllerProvider.notifier).login(email, password);
       final user = ref.read(authControllerProvider);
-      if (mounted && user != null) context.go(user.role.route);
+      if (user != null) await _goAfterLogin(user);
+    } on UnverifiedEmailFailure catch (failure) {
+      // Not a dead end: the student lands on the resend screen with their
+      // email already filled in, and can come straight back to login.
+      _showMessage(failure.message);
+      if (mounted) context.go('/student/resend-verification', extra: email);
     } on AppFailure catch (failure) {
       _showMessage(failure.message);
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
+  }
+
+  /// Google is another door for students: pick the account on the phone,
+  /// no password and no verification link. First time completes the
+  /// activation code and data once; an email that already registered
+  /// with a password links Google to that same account after proving
+  /// the password, so nothing is duplicated or lost.
+  Future<void> _loginWithGoogle() async {
+    setState(() => _isSubmitting = true);
+    try {
+      final outcome = widget.onGoogleSignIn != null
+          ? await widget.onGoogleSignIn!()
+          : await _deviceGoogleSignIn();
+      if (!mounted || outcome == null) return; // Picker cancelled.
+      await _handleGoogleOutcome(outcome);
+    } on StudentEmailAuthException catch (error) {
+      if (mounted) _showMessage(error.message);
+    } catch (_) {
+      if (mounted) {
+        _showMessage('تعذر الدخول بحساب جوجل. حاول تاني أو ادخل بإيميلك.');
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  Future<GoogleSignInOutcome?> _deviceGoogleSignIn() async {
+    final choice = await DeviceGoogleAccountPicker().pick();
+    if (choice == null) return null;
+    return ref.read(studentEmailAuthServiceProvider).signInWithGoogle(choice);
+  }
+
+  Future<void> _handleGoogleOutcome(GoogleSignInOutcome outcome) async {
+    switch (outcome) {
+      case GoogleSignedIn(:final user):
+        ref.read(authControllerProvider.notifier).syncUser(user);
+        await _goAfterLogin(user);
+      case GoogleNeedsCompletion(:final email, :final displayName):
+        if (mounted) {
+          context.go(
+            '/student/complete-google',
+            extra: (email: email, name: displayName),
+          );
+        }
+      case GoogleAccountConflict conflict:
+        await _linkGoogleAccount(conflict);
+    }
+  }
+
+  Future<void> _linkGoogleAccount(GoogleAccountConflict conflict) async {
+    final password = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => _LinkGoogleDialog(email: conflict.email),
+    );
+    if (!mounted || password == null || password.isEmpty) return;
+    try {
+      final outcome = widget.onGoogleLink != null
+          ? await widget.onGoogleLink!(conflict, password)
+          : await ref
+                .read(studentEmailAuthServiceProvider)
+                .linkGoogleWithPassword(
+                  email: conflict.email,
+                  password: password,
+                  credential: conflict.credential,
+                );
+      if (!mounted) return;
+      await _handleGoogleOutcome(outcome);
+    } on StudentEmailAuthException catch (error) {
+      if (mounted) _showMessage(error.message);
+    }
+  }
+
+  /// After a daily sign-in, a student linked to more than one teacher
+  /// chooses who is active today; one teacher goes straight to the
+  /// dashboard. A failed lookup never blocks sign-in: the dashboard,
+  /// with the last active teacher, is the fallback.
+  Future<void> _goAfterLogin(AppUser user) async {
+    if (user.role == UserRole.student) {
+      try {
+        final choices = await ref
+            .read(studentEmailAuthServiceProvider)
+            .teacherChoices();
+        if (!mounted) return;
+        if (decideTeacherEntry(choices) == TeacherEntryDecision.choose) {
+          context.go('/student/choose-teacher');
+          return;
+        }
+      } catch (_) {
+        // Fall through to the dashboard.
+      }
+    }
+    if (mounted) context.go(user.role.route);
   }
 
   void _showMessage(String message) => showAppMessage(context, message);
@@ -702,6 +844,61 @@ class _GoldBurst extends StatelessWidget {
         ],
       ),
       child: child,
+    );
+  }
+}
+
+/// Asks for the password of the account that already owns the email, so
+/// Google links to that same student instead of duplicating them.
+class _LinkGoogleDialog extends StatefulWidget {
+  const _LinkGoogleDialog({required this.email});
+
+  final String email;
+
+  @override
+  State<_LinkGoogleDialog> createState() => _LinkGoogleDialogState();
+}
+
+class _LinkGoogleDialogState extends State<_LinkGoogleDialog> {
+  final _passwordController = TextEditingController();
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('الإيميل ده مسجل قبل كده'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '${widget.email} مسجل بكلمة سر. اكتبها مرة واحدة وهنربط حساب جوجل بنفس حسابك واشتراكك ومدرسينك، من غير حساب جديد.',
+          ),
+          const SizedBox(height: 12),
+          AppPasswordField(
+            controller: _passwordController,
+            labelText: 'كلمة السر',
+            prefixIcon: Icons.lock_outline_rounded,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (value) => Navigator.pop(context, value),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _passwordController.text),
+          child: const Text('ربط حساب جوجل'),
+        ),
+      ],
     );
   }
 }

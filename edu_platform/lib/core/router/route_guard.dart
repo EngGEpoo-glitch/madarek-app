@@ -14,6 +14,9 @@ String? routeRedirect({required AppUser? user, required String location}) {
     '/login',
     '/forgot-password',
     '/student/register',
+    '/student/register-email',
+    '/student/complete-google',
+    '/student/resend-verification',
     '/privacy',
   };
   final isEntryPage = entryPages.contains(location);
@@ -34,8 +37,7 @@ String? routeRedirect({required AppUser? user, required String location}) {
   }
 
   final isRoleRoute =
-      location == user.role.route ||
-      location.startsWith('${user.role.route}/');
+      location == user.role.route || location.startsWith('${user.role.route}/');
   final isLectureRoute =
       location.startsWith('/lectures/') &&
       (user.role == UserRole.teacher || user.role == UserRole.student);

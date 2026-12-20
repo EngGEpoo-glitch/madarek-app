@@ -340,6 +340,16 @@ class RoleDashboard extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 16),
+                if (role == UserRole.student)
+                  _SheetAction(
+                    icon: Icons.school_outlined,
+                    title: 'إضافة مدرس تاني',
+                    subtitle: 'اربط حسابك بمدرس جديد بكود التفعيل بتاعه',
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      context.push('/student/add-teacher');
+                    },
+                  ),
                 _SheetAction(
                   icon: Icons.system_update_alt_rounded,
                   title: 'التحقق من التحديثات',

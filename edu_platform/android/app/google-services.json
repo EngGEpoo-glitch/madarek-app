@@ -12,7 +12,20 @@
           "package_name": "com.madarek.edu"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "254503644674-8sdhlucrk89f7eqglcca29a818a35u5s.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.madarek.edu",
+            "certificate_hash": "19f0a0da74a65c4f59174b7c19367d97212030da"
+          }
+        },
+        {
+          "client_id": "254503644674-g640rnracs78vv8leo4j0207al17qavk.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyAx27knkArgG_bjzCejO8zA1ritOQlx1SQ"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "254503644674-g640rnracs78vv8leo4j0207al17qavk.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

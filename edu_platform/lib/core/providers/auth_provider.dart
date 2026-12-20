@@ -1,10 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import '../../features/auth/data/student_email_auth_service.dart';
 import '../../features/auth/domain/repositories/auth_repository.dart';
 import '../../shared/models/app_user.dart';
 import '../data/user_profile_cache.dart';
 import 'repository_providers.dart';
+
+final studentEmailAuthServiceProvider = Provider<StudentEmailAuthService>(
+  (ref) => StudentEmailAuthService(),
+);
 
 final authStateProvider = StreamProvider<AppUser?>(
   (ref) => ref.watch(authRepositoryProvider).authStateChanges(),

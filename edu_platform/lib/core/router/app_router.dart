@@ -9,6 +9,10 @@ import '../../features/admin/presentation/pages/admin_teachers_page.dart';
 import '../../features/admin/domain/models/admin_teacher_students.dart';
 import '../../features/auth/presentation/pages/forgot_password_page.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
+import '../../features/auth/presentation/pages/add_teacher_code_page.dart';
+import '../../features/auth/presentation/pages/resend_verification_page.dart';
+import '../../features/auth/presentation/pages/student_email_registration_page.dart';
+import '../../features/auth/presentation/pages/teacher_chooser_page.dart';
 import '../../features/auth/presentation/pages/splash_page.dart';
 import '../../features/grading/presentation/pages/grade_submission_page.dart';
 import '../../features/honor_roll/presentation/pages/honor_roll_page.dart';
@@ -66,6 +70,37 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/student/register',
         builder: (context, state) => const StudentRegistrationPage(),
+      ),
+      GoRoute(
+        path: '/student/register-email',
+        builder: (context, state) => const StudentEmailRegistrationPage(),
+      ),
+      GoRoute(
+        path: '/student/complete-google',
+        builder: (context, state) {
+          final extra = state.extra;
+          final args = extra is ({String email, String? name})
+              ? extra
+              : (email: '', name: null);
+          return StudentEmailRegistrationPage(
+            googleEmail: args.email,
+            googleName: args.name,
+          );
+        },
+      ),
+      GoRoute(
+        path: '/student/choose-teacher',
+        builder: (context, state) => const TeacherChooserRoutePage(),
+      ),
+      GoRoute(
+        path: '/student/resend-verification',
+        builder: (context, state) => ResendVerificationPage(
+          initialEmail: state.extra is String ? state.extra as String : null,
+        ),
+      ),
+      GoRoute(
+        path: '/student/add-teacher',
+        builder: (context, state) => const AddTeacherCodePage(),
       ),
       GoRoute(
         path: '/teacher/lectures/new',
