@@ -123,9 +123,15 @@ class FirestoreGradingRepository implements GradingRepository {
     final teacherId = await _requireTeacherId();
     if (studentId.isEmpty) return const [];
     try {
+      // The teacher constraint is part of the query, not just a filter after
+      // it: the rules allow a teacher to read a submission only when it is
+      // theirs, and a list query is refused unless its constraints prove
+      // every matching document satisfies the rule. Filtering on studentId
+      // alone cannot prove that, so the read was refused on the server.
       final snapshot = await _firestore
           .collection('submissions')
           .where('studentId', isEqualTo: studentId)
+          .where('teacherId', isEqualTo: teacherId)
           .get();
       final quizIds = <String>[];
       for (final document in snapshot.docs) {

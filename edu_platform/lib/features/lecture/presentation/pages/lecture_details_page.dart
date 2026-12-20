@@ -3,12 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/widgets/app_message.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/lecture_content_provider.dart';
+import '../../../../core/providers/lecture_provider.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/error_view.dart';
@@ -19,6 +21,8 @@ import '../../../../shared/models/lecture.dart';
 import '../../../../shared/models/lecture_file.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 import '../../domain/lecture_gate.dart';
+import '../../domain/lecture_timeline.dart';
+import '../widgets/lecture_timeline.dart';
 import 'lecture_video_player_page.dart';
 
 class LectureDetailsPage extends ConsumerWidget {
@@ -68,42 +72,57 @@ class _LectureDetails extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+      child: Row(
+        children: [
+          Icon(Icons.menu_book_rounded, color: BorhanColors.of(context).blue),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  lecture.title,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 17,
+                  ),
+                ),
+                Text(
+                  'الصف ${lecture.grade}',
+                  style: TextStyle(color: BorhanColors.of(context).muted),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    // The student sees the lecture as a timeline: video, quick quiz, exam,
+    // files, next lecture — each locked, current or done by the same gate
+    // rules as before. The teacher keeps the working tabs (video link,
+    // file links, creating assessments); nothing is hidden from either.
+    if (!isTeacher) {
+      return RoleDashboard(
+        role: role,
+        child: Column(
+          children: [
+            header,
+            Expanded(child: _StudentLectureTimeline(lecture: lecture)),
+          ],
+        ),
+      );
+    }
+
     return DefaultTabController(
       length: 2,
       child: RoleDashboard(
         role: role,
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-              child: Row(
-                children: [
-                  Icon(
-                  Icons.menu_book_rounded,
-                  color: BorhanColors.of(context).blue,
-                ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          lecture.title,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 17,
-                          ),
-                        ),
-                        Text(
-                          'الصف ${lecture.grade}',
-                          style: TextStyle(color: BorhanColors.of(context).muted),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            header,
             const TabBar(
               tabs: [
                 Tab(text: 'الفيديو'),
@@ -121,6 +140,147 @@ class _LectureDetails extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The student's lecture timeline. Reads the same providers the old tabs
+/// read (progress, quizzes, files) plus the student's results, the passed
+/// quiz gates and the lecture list for the next-lecture step — all already
+/// loaded by the dashboard, so no new collection is read.
+class _StudentLectureTimeline extends ConsumerWidget {
+  const _StudentLectureTimeline({required this.lecture});
+
+  final Lecture lecture;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final quizzes = ref.watch(lectureQuizzesProvider(lecture.id));
+    final files = ref.watch(lectureFilesProvider(lecture.id));
+    final progress = ref
+        .watch(studentLectureProgressProvider)
+        .asData
+        ?.value[lecture.id];
+    final results =
+        ref.watch(studentQuizResultsProvider).asData?.value ?? const [];
+    final passedGates =
+        ref.watch(passedQuizGateLectureIdsProvider).asData?.value ??
+        const <String>{};
+    final lectures = ref.watch(lecturesProvider).asData?.value ?? const [];
+    final index = lectures.indexWhere((item) => item.id == lecture.id);
+    final nextLecture = index >= 0 && index + 1 < lectures.length
+        ? lectures[index + 1]
+        : null;
+
+    if (quizzes.isLoading || files.isLoading) {
+      return const LoadingView();
+    }
+    final quizItems = quizzes.asData?.value ?? const <LectureQuiz>[];
+    final fileItems = files.asData?.value ?? const <LectureFile>[];
+    final videoUrl = lecture.videoUrl?.trim() ?? '';
+
+    final steps = lectureTimelineSteps(
+      hasVideo: videoUrl.isNotEmpty,
+      watchedPercent: progress?.watchedPercent ?? 0,
+      videoCompleted: progress?.completed ?? false,
+      quizzes: quizItems,
+      results: results.where((r) => r.lectureId == lecture.id).toList(),
+      quizGatePassed: passedGates.contains(lecture.id),
+      fileCount: fileItems.length,
+      hasNextLecture: nextLecture != null,
+    );
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        LectureTimeline(
+          steps: steps,
+          child: (step) => switch (step.kind) {
+            LectureStepKind.video =>
+              videoUrl.isEmpty
+                  ? null
+                  : AppButton.primary(
+                      label: (progress?.watchedPercent ?? 0) > 0
+                          ? 'كمّل المشاهدة'
+                          : 'تشغيل الفيديو',
+                      icon: Icons.play_arrow_rounded,
+                      onPressed: () => context.push(
+                        '/lectures/${lecture.id}/video',
+                        extra: VideoPlayerRouteArgs(
+                          lectureId: lecture.id,
+                          videoUrl: videoUrl,
+                          trackProgress: true,
+                        ),
+                      ),
+                    ),
+            LectureStepKind.quiz => _AssessmentTiles(
+              quizzes: quizItems.where((q) => q.type == QuizType.quiz).toList(),
+              locked: step.state == LectureStepState.locked,
+            ),
+            LectureStepKind.exam => _AssessmentTiles(
+              quizzes: quizItems.where((q) => q.type != QuizType.quiz).toList(),
+              locked: step.state == LectureStepState.locked,
+            ),
+            LectureStepKind.files => Column(
+              children: [
+                for (final file in fileItems)
+                  _LectureFileTile(
+                    file: file,
+                    onOpenLink: () => _openFileLink(context, file),
+                  ),
+              ],
+            ),
+            LectureStepKind.nextLecture =>
+              nextLecture == null || step.state == LectureStepState.locked
+                  ? null
+                  : AppButton.secondary(
+                      label: nextLecture.title,
+                      icon: Icons.arrow_forward_rounded,
+                      onPressed: () =>
+                          context.push('/lectures/${nextLecture.id}'),
+                    ),
+          },
+        ),
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          onPressed: () => context.push('/chat/technical-support'),
+          icon: const Icon(Icons.support_agent_outlined),
+          label: const Text('الدعم الفني'),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _openFileLink(BuildContext context, LectureFile file) async {
+    final url = file.url;
+    if (url == null) return;
+    final opened = await launchUrl(
+      Uri.parse(url),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!opened && context.mounted) {
+      showAppMessage(context, 'تعذر فتح اللينك.');
+    }
+  }
+}
+
+class _AssessmentTiles extends StatelessWidget {
+  const _AssessmentTiles({required this.quizzes, required this.locked});
+
+  final List<LectureQuiz> quizzes;
+  final bool locked;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        for (final quiz in quizzes)
+          _QuizTile(
+            quiz: quiz,
+            locked: locked,
+            onTap: locked ? null : () => context.push('/quizzes/${quiz.id}'),
+          ),
+      ],
     );
   }
 }
@@ -266,7 +426,6 @@ class _LectureFilesTab extends ConsumerStatefulWidget {
 }
 
 class _LectureFilesTabState extends ConsumerState<_LectureFilesTab> {
-
   @override
   Widget build(BuildContext context) {
     final files = ref.watch(lectureFilesProvider(widget.lectureId));
@@ -539,10 +698,7 @@ class _QuizTile extends StatelessWidget {
       child: ListTile(
         leading: CircleAvatar(
           backgroundColor: BorhanColors.of(context).inset,
-          child: Icon(
-            Icons.quiz_rounded,
-            color: BorhanColors.of(context).gold,
-          ),
+          child: Icon(Icons.quiz_rounded, color: BorhanColors.of(context).gold),
         ),
         title: Text(
           quiz.title,

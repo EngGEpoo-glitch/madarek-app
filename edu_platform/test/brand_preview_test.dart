@@ -38,6 +38,7 @@ import 'package:madarek/features/lecture/presentation/pages/lecture_details_page
 import 'package:madarek/features/lecture/presentation/pages/take_quiz_page.dart';
 import 'package:madarek/shared/models/app_user.dart';
 import 'package:madarek/core/theme/borhan_theme.dart';
+import 'package:madarek/core/theme/theme_mode_provider.dart';
 
 const _dark = bool.fromEnvironment('BORHAN_DARK');
 const _suffix = _dark ? 'dark' : 'light';
@@ -68,8 +69,17 @@ Future<void> _loadCairo() async {
   }
 }
 
+/// The app defaults to light and restores the saved choice, so a dark
+/// preview has to pin the mode or every *_dark shot of the full app is
+/// really a light one.
+class _FixedThemeMode extends ThemeModeNotifier {
+  @override
+  ThemeMode build() => _dark ? ThemeMode.dark : ThemeMode.light;
+}
+
 Widget _app() => ProviderScope(
   overrides: [
+    themeModeProvider.overrideWith(_FixedThemeMode.new),
     authRepositoryProvider.overrideWithValue(MockAuthRepository()),
     lectureRepositoryProvider.overrideWithValue(MockLectureRepository()),
     lectureContentRepositoryProvider.overrideWithValue(
@@ -115,14 +125,32 @@ void main() {
     await tester.tap(find.text('لدي حساب بالفعل — تسجيل الدخول'));
     await tester.pumpAndSettle();
 
+    // The student gate takes the code alone, and any code lands on the
+    // mock student; staff (and the admin, secretly) use the teacher gate
+    // with email and password. Typing a staff id into the student gate
+    // previews the student dashboard three times.
     for (final (name, identifier) in [
       ('03_student', 'student-001'),
       ('04_teacher', 'teacher-001'),
       ('05_admin', 'admin-001'),
     ]) {
-      await tester.enterText(find.byType(TextField).first, identifier);
-      await tester.enterText(find.byType(TextField).last, 'test-password');
+      if (identifier == 'student-001') {
+        await tester.tap(find.text('طالب'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).first, 'ABC12345');
+      } else {
+        await tester.tap(find.text('مدرس'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byType(TextField).first,
+          '$identifier@madarek.com',
+        );
+        await tester.enterText(find.byType(TextField).last, 'test-password');
+      }
+      await tester.ensureVisible(find.text('دخول'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('دخول'));
+      await tester.pump(const Duration(seconds: 6));
       await tester.pumpAndSettle();
       await _shot(tester, name);
       await tester.tap(find.byTooltip('تسجيل الخروج'));
