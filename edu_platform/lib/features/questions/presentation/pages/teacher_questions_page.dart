@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
@@ -59,13 +60,13 @@ class _TeacherQuestionsPageState extends ConsumerState<TeacherQuestionsPage> {
   Widget build(BuildContext context) {
     final questions = ref.watch(teacherQuestionsProvider);
     final lectureTitles = {
-      for (final lecture in ref.watch(lecturesProvider).asData?.value ??
-          const <Lecture>[])
+      for (final lecture
+          in ref.watch(lecturesProvider).asData?.value ?? const <Lecture>[])
         lecture.id: lecture.title,
     };
     final studentNames = {
-      for (final student in ref.watch(teacherStudentsProvider).asData?.value ??
-          const [])
+      for (final student
+          in ref.watch(teacherStudentsProvider).asData?.value ?? const [])
         student.id: student.name,
     };
 
@@ -101,7 +102,10 @@ class _TeacherQuestionsPageState extends ConsumerState<TeacherQuestionsPage> {
                     Text(
                       'أسئلة الطلاب من شاشة الفيديو تصل هنا.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: BorhanColors.of(context).muted, fontSize: 12),
+                      style: TextStyle(
+                        color: BorhanColors.of(context).muted,
+                        fontSize: 12,
+                      ),
                     ),
                   ],
                 ),
@@ -115,7 +119,10 @@ class _TeacherQuestionsPageState extends ConsumerState<TeacherQuestionsPage> {
             children: [
               Text(
                 'أسئلة الطلاب',
-                style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+                style: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
               const SizedBox(height: 4),
               Text(
@@ -210,7 +217,10 @@ class _QuestionCard extends StatelessWidget {
                 ),
                 Text(
                   formatDateTimeAr(question.createdAt),
-                  style: TextStyle(fontSize: 11, color: BorhanColors.of(context).muted),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: BorhanColors.of(context).muted,
+                  ),
                 ),
               ],
             ),
@@ -219,13 +229,19 @@ class _QuestionCard extends StatelessWidget {
             if (question.answer != null) ...[
               const SizedBox(height: 8),
               Container(
+                key: const Key('teacher-reply'),
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF1EFFE),
+                  // Theme token, not a fixed light tint: the old constant
+                  // stayed pale in dark mode and swallowed the reply text.
+                  color: BorhanColors.of(context).blueSoft,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Text('ردّك: ${question.answer}'),
+                child: Text(
+                  'ردّك: ${question.answer}',
+                  style: TextStyle(color: BorhanColors.of(context).ink),
+                ),
               ),
             ],
             if (onAnswer != null) ...[
@@ -276,7 +292,10 @@ class _AnswerDialogState extends State<_AnswerDialog> {
           children: [
             Text(
               widget.question.message,
-              style: TextStyle(color: BorhanColors.of(context).muted, fontSize: 13),
+              style: TextStyle(
+                color: BorhanColors.of(context).muted,
+                fontSize: 13,
+              ),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -285,9 +304,7 @@ class _AnswerDialogState extends State<_AnswerDialog> {
               minLines: 2,
               maxLines: 5,
               maxLength: 2000,
-              decoration: const InputDecoration(
-                hintText: 'اكتب ردك للطالب...',
-              ),
+              decoration: const InputDecoration(hintText: 'اكتب ردك للطالب...'),
             ),
           ],
         ),
