@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/auth_provider.dart';
@@ -68,6 +69,16 @@ class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
                       archiving: _archivingStudentId == student.id,
                       onReset: () => _reset(student),
                       onArchive: () => _archive(student),
+                      onOpenProfile: () {
+                        try {
+                          context.push(
+                            '/teacher/students/${student.id}/profile',
+                          );
+                        } on GoError {
+                          // Mounted without a router (tests and previews).
+                          return;
+                        }
+                      },
                     ),
                   if (state.hasMore) ...[
                     const SizedBox(height: 8),
@@ -166,6 +177,7 @@ class _StudentDeviceCard extends StatelessWidget {
     required this.archiving,
     required this.onReset,
     required this.onArchive,
+    required this.onOpenProfile,
   });
 
   final ParentReportStudent student;
@@ -173,6 +185,7 @@ class _StudentDeviceCard extends StatelessWidget {
   final bool archiving;
   final VoidCallback onReset;
   final VoidCallback onArchive;
+  final VoidCallback onOpenProfile;
 
   @override
   Widget build(BuildContext context) {
@@ -213,6 +226,13 @@ class _StudentDeviceCard extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              key: Key('student-profile-${student.id}'),
+              onPressed: onOpenProfile,
+              icon: const Icon(Icons.badge_outlined),
+              label: const Text('ملف الطالب'),
             ),
             const SizedBox(height: 10),
             Text(
