@@ -7,6 +7,15 @@ class AppFailure implements Exception {
   String toString() => message;
 }
 
+/// A student who registered with a real email tried to sign in before
+/// clicking the verification link. Typed so the login screen can send them
+/// to the resend-verification screen instead of a dead-end message.
+class UnverifiedEmailFailure extends AppFailure {
+  const UnverifiedEmailFailure([
+    super.message = 'فعّل إيميلك الأول من اللينك اللي بعتتهولك، وبعدين ادخل.',
+  ]);
+}
+
 /// The hand-in was sent and the answer never came back: the work may be on the
 /// server and it may not. It is not the same as a refusal, and the student must
 /// not be told their work failed when nobody knows.
