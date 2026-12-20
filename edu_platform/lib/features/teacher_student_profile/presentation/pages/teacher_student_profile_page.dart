@@ -117,6 +117,7 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
                 context.go('/teacher/students');
               } on GoError {
                 // Mounted without a router (tests and previews): stay here.
+                return;
               }
             },
             icon: const Icon(Icons.arrow_back_rounded),
@@ -228,35 +229,35 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
           ),
         ],
         const SizedBox(height: 24),
-        _SectionTitle('المحاضرات ونسبة المشاهدة'),
+        const _SectionTitle('المحاضرات ونسبة المشاهدة'),
         const SizedBox(height: 8),
         if (profile.entries.isEmpty)
-          _EmptyLine('لا توجد محاضرات لصف هذا الطالب بعد.')
+          const _EmptyLine('لا توجد محاضرات لصف هذا الطالب بعد.')
         else
           for (final entry in profile.entries) _LectureWatchTile(entry: entry),
         const SizedBox(height: 24),
-        _SectionTitle('درجات الكويزات'),
+        const _SectionTitle('درجات الكويزات'),
         const SizedBox(height: 8),
         _ResultsList(
           results: profile.quizResults,
           emptyText: 'لا توجد كويزات مسلّمة بعد.',
         ),
         const SizedBox(height: 24),
-        _SectionTitle('درجات الامتحانات (الشوامل)'),
+        const _SectionTitle('درجات الامتحانات (الشوامل)'),
         const SizedBox(height: 8),
         _ResultsList(
           results: profile.examResults,
           emptyText: 'لا توجد امتحانات مسلّمة بعد.',
         ),
         const SizedBox(height: 24),
-        _SectionTitle('درجات الواجبات'),
+        const _SectionTitle('درجات الواجبات'),
         const SizedBox(height: 8),
         _ResultsList(
           results: profile.homeworkResults,
           emptyText: 'لا توجد واجبات مسلّمة بعد.',
         ),
         const SizedBox(height: 24),
-        _SectionTitle('النشاط'),
+        const _SectionTitle('النشاط'),
         const SizedBox(height: 8),
         _EmptyLine(
           'سلّم ${profile.submissions.length} اختبارًا وواجبًا، '

@@ -73,6 +73,7 @@ class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
                           );
                         } on GoError {
                           // Mounted without a router (tests and previews).
+                          return;
                         }
                       },
                     ),

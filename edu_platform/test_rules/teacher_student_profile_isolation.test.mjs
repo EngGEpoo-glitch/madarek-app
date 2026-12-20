@@ -87,18 +87,18 @@ async function check(name, promise, allowed) {
 // Every read the profile screen performs, as one caller.
 function profileReads(db) {
   return [
-    ['student document', getDoc(doc(db, 'students', SID))],
-    ['progress document', getDoc(doc(db, 'students', SID, 'progress', LECTURE))],
-    ['progress list', getDocs(collection(db, 'students', SID, 'progress'))],
-    ['xp awards list', getDocs(collection(db, 'students', SID, 'xpAwards'))],
-    ['submission document', getDoc(doc(db, 'submissions', SUBMISSION))],
+    ['student document', () => getDoc(doc(db, 'students', SID))],
+    ['progress document', () => getDoc(doc(db, 'students', SID, 'progress', LECTURE))],
+    ['progress list', () => getDocs(collection(db, 'students', SID, 'progress'))],
+    ['xp awards list', () => getDocs(collection(db, 'students', SID, 'xpAwards'))],
+    ['submission document', () => getDoc(doc(db, 'submissions', SUBMISSION))],
     [
       'submissions by student',
-      getDocs(query(collection(db, 'submissions'), where('studentId', '==', SID))),
+      () => getDocs(query(collection(db, 'submissions'), where('studentId', '==', SID))),
     ],
     [
       'teacher lectures for the grade',
-      getDocs(
+      () => getDocs(
         query(
           collection(db, 'lectures'),
           where('teacherId', '==', TEACHER),
@@ -110,20 +110,20 @@ function profileReads(db) {
 }
 
 const ownTeacher = testEnv.authenticatedContext(TEACHER).firestore();
-for (const [name, promise] of profileReads(ownTeacher)) {
-  await check(`own teacher reads ${name}`, promise, true);
+for (const [name, read] of profileReads(ownTeacher)) {
+  await check(`own teacher reads ${name}`, read(), true);
 }
 
 const admin = testEnv.authenticatedContext(ADMIN).firestore();
-for (const [name, promise] of profileReads(admin)) {
-  await check(`admin reads ${name}`, promise, true);
+for (const [name, read] of profileReads(admin)) {
+  await check(`admin reads ${name}`, read(), true);
 }
 
 // Another teacher gets nothing of this student, including through the list
 // queries the profile uses, and cannot list the first teacher's students.
 const otherTeacher = testEnv.authenticatedContext(OTHER_TEACHER).firestore();
-for (const [name, promise] of profileReads(otherTeacher)) {
-  await check(`other teacher cannot read ${name}`, promise, false);
+for (const [name, read] of profileReads(otherTeacher)) {
+  await check(`other teacher cannot read ${name}`, read(), false);
 }
 await check(
   "other teacher cannot list the first teacher's students",
@@ -138,12 +138,12 @@ await check(
 
 // Another student and a signed-out caller get nothing either.
 const otherStudent = testEnv.authenticatedContext(OTHER_STUDENT).firestore();
-for (const [name, promise] of profileReads(otherStudent)) {
-  await check(`other student cannot read ${name}`, promise, false);
+for (const [name, read] of profileReads(otherStudent)) {
+  await check(`other student cannot read ${name}`, read(), false);
 }
 const signedOut = testEnv.unauthenticatedContext().firestore();
-for (const [name, promise] of profileReads(signedOut)) {
-  await check(`signed-out caller cannot read ${name}`, promise, false);
+for (const [name, read] of profileReads(signedOut)) {
+  await check(`signed-out caller cannot read ${name}`, read(), false);
 }
 
 await testEnv.cleanup();

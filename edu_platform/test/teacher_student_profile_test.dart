@@ -166,9 +166,9 @@ void main() {
 
     test('out-of-range and non-numeric watch values are clamped', () {
       final profile = _profile(
-        watchRecords: [
-          const LectureWatchRecord(lectureId: 'lecture-1', watchedPercent: 1.7),
-          const LectureWatchRecord(lectureId: 'lecture-2', watchedPercent: -0.5),
+        watchRecords: const [
+          LectureWatchRecord(lectureId: 'lecture-1', watchedPercent: 1.7),
+          LectureWatchRecord(lectureId: 'lecture-2', watchedPercent: -0.5),
           LectureWatchRecord(lectureId: 'lecture-3', watchedPercent: double.nan),
         ],
       );
