@@ -161,8 +161,8 @@ await check('signed-out cannot renew', () =>
 // The new code: admin creates it stamped with teacher + package; the
 // remembered default package lives on the teacher doc, admin-written.
 await check('admin adds a code inside the teacher package', () =>
-  setDoc(doc(admin(), 'codes', 'NEWCODE2'), {
-    code: 'NEWCODE2',
+  setDoc(doc(admin(), 'codes', 'TEACHER2'), {
+    code: 'TEACHER2',
     teacherId: TEACHER_A,
     packageId: PACKAGE,
     allowedGrades: [3],
@@ -173,8 +173,8 @@ await check('admin adds a code inside the teacher package', () =>
     createdAt: serverTimestamp(),
   }), true);
 await check('teacher cannot create a code', () =>
-  setDoc(doc(teacherA(), 'codes', 'NEWCODE3'), {
-    code: 'NEWCODE3',
+  setDoc(doc(teacherA(), 'codes', 'TEACHER3'), {
+    code: 'TEACHER3',
     teacherId: TEACHER_A,
     packageId: PACKAGE,
     allowedGrades: [3],
