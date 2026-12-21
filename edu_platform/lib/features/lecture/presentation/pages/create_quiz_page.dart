@@ -8,7 +8,9 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/lecture_content_provider.dart';
+import '../../../../shared/drive_image_link.dart';
 import '../../../../shared/models/lecture_quiz.dart';
+import '../widgets/question_image.dart';
 
 /// Creating an assessment, and editing one the teacher already made. The
 /// form is the same because the fields are the same; editing loads the quiz
@@ -247,8 +249,39 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
               controller: question.text,
               minLines: 1,
               maxLines: 3,
-              decoration: const InputDecoration(labelText: 'نص السؤال'),
+              decoration: const InputDecoration(
+                labelText: 'نص السؤال (اختياري لو فيه صورة)',
+              ),
             ),
+            const SizedBox(height: 8),
+            TextField(
+              key: Key('question-image-link-$index'),
+              controller: question.imageLink,
+              keyboardType: TextInputType.url,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'لينك صورة السؤال من درايف (اختياري)',
+                hintText: 'https://drive.google.com/file/d/...',
+                prefixIcon: Icon(Icons.image_outlined),
+                helperText: 'اتأكد إن مشاركتها «أي حد معاه اللينك».',
+              ),
+            ),
+            if (question.imageLink.text.trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              if (driveImageIdFromLink(question.imageLink.text) == null)
+                Text(
+                  'ده مش لينك صورة من درايف. الصق لينك مشاركة الملف نفسه، '
+                  'مش لينك فولدر.',
+                  style: TextStyle(
+                    color: BorhanColors.of(context).danger,
+                    fontWeight: FontWeight.w600,
+                  ),
+                )
+              else
+                QuestionImage(
+                  imageDriveId: driveImageIdFromLink(question.imageLink.text),
+                ),
+            ],
             const SizedBox(height: 8),
             DropdownButtonFormField<QuizQuestionType>(
               initialValue: question.type,
@@ -312,7 +345,18 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
           : <String>[];
       final points = int.tryParse(fields.points.text.trim());
       final answer = fields.answer.text.trim();
-      if (fields.text.text.trim().isEmpty ||
+      final imageLink = fields.imageLink.text.trim();
+      final imageDriveId = imageLink.isEmpty
+          ? null
+          : driveImageIdFromLink(imageLink);
+      if (imageLink.isNotEmpty && imageDriveId == null) {
+        _showMessage(
+          'لينك صورة السؤال ${index + 1} مش لينك ملف من درايف. '
+          'راجعه أو سيبه فاضي.',
+        );
+        return;
+      }
+      if ((fields.text.text.trim().isEmpty && imageDriveId == null) ||
           answer.isEmpty ||
           points == null ||
           points < 1 ||
@@ -332,6 +376,7 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
           options: options,
           correctAnswer: answer,
           points: points,
+          imageDriveId: imageDriveId,
         ),
       );
     }
@@ -378,6 +423,7 @@ class _QuestionFields {
   _QuestionFields()
     : id = null,
       text = TextEditingController(),
+      imageLink = TextEditingController(),
       options = TextEditingController(),
       answer = TextEditingController(),
       points = TextEditingController(text: '1'),
@@ -386,6 +432,13 @@ class _QuestionFields {
   _QuestionFields.fromQuestion(QuizQuestion question)
     : id = question.id,
       text = TextEditingController(text: question.text),
+      // Only the file id was stored; the link the teacher pasted is
+      // rebuilt from it so the field reads as they left it.
+      imageLink = TextEditingController(
+        text: question.hasImage
+            ? driveImageShareUrl(question.imageDriveId!)
+            : '',
+      ),
       options = TextEditingController(text: question.options.join('\n')),
       answer = TextEditingController(text: question.correctAnswer),
       points = TextEditingController(text: '${question.points}'),
@@ -393,6 +446,7 @@ class _QuestionFields {
 
   final String? id;
   final TextEditingController text;
+  final TextEditingController imageLink;
   final TextEditingController options;
   final TextEditingController answer;
   final TextEditingController points;
@@ -400,6 +454,7 @@ class _QuestionFields {
 
   void dispose() {
     text.dispose();
+    imageLink.dispose();
     options.dispose();
     answer.dispose();
     points.dispose();
