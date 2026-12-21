@@ -13,6 +13,15 @@ abstract interface class LectureContentRepository {
 
   Future<void> saveVideoUrl(String lectureId, String videoUrl);
 
+  /// The owning teacher renames the lecture and replaces (or clears) its
+  /// video link. The grade is not a parameter on purpose: the students, the
+  /// sequence chain and the gates are all keyed to it, so it never moves.
+  Future<void> updateLecture({
+    required String lectureId,
+    required String title,
+    required String videoUrl,
+  });
+
   Future<List<LectureFile>> getFiles(String lectureId);
 
   /// Saves a link to material the teacher keeps elsewhere, so nothing is
@@ -23,6 +32,19 @@ abstract interface class LectureContentRepository {
     required String url,
   });
 
+  /// The owning teacher renames a file link or points it somewhere else.
+  Future<void> updateFileLink({
+    required String lectureId,
+    required String fileId,
+    required String name,
+    required String url,
+  });
+
+  /// The owning teacher removes a file link from the lecture.
+  Future<void> deleteFileLink({
+    required String lectureId,
+    required String fileId,
+  });
 
   Future<List<LectureQuiz>> getQuizzes(String lectureId);
 
@@ -32,6 +54,24 @@ abstract interface class LectureContentRepository {
     required String lectureId,
     required String title,
     required QuizType type,
+    required int timeLimitMinutes,
+    required bool randomizeQuestions,
+    required List<QuizQuestion> questions,
+  });
+
+  /// The quiz as its owning teacher edits it: answer key merged in, plus
+  /// whether students have already handed it in.
+  Future<QuizForEdit> getQuizForEdit(String quizId);
+
+  /// The owning teacher edits the title, the time limit, the shuffling and
+  /// the questions (text, options, correct answers and points). The type,
+  /// the lecture and the grade never move. The previous version is archived
+  /// in the same write, so submissions already handed in keep the questions,
+  /// total, score and >70% gate they earned; the edit applies to students
+  /// who have not handed in yet.
+  Future<LectureQuiz> updateQuiz({
+    required String quizId,
+    required String title,
     required int timeLimitMinutes,
     required bool randomizeQuestions,
     required List<QuizQuestion> questions,

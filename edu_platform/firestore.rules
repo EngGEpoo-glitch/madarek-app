@@ -1129,8 +1129,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'lectureId', 'teacherId', 'grade', 'title', 'type',
           'timeLimitMinutes', 'randomizeQuestions', 'totalScore',
-          'questions', 'createdAt'
+          'questions', 'createdAt', 'version'
         ])
+        && (!('version' in data) || data.version == 1)
         && data.lectureId is string
         && lecture.teacherId == request.auth.uid
         && data.teacherId == request.auth.uid
@@ -1152,32 +1153,94 @@ service cloud.firestore {
         && data.createdAt == request.time;
     }
 
-    function teacherCanUpdateQuiz() {
+    // The owning teacher edits their assessment: title, clock, shuffling,
+    // questions, answers (through the answerKey subcollection) and points.
+    // Editing stays open after students hand in, because the edit cannot
+    // reach them: a submission carries its own total and score, the >70%
+    // gate receipt is a separate document, and the app archives the version
+    // being replaced in the same batch so grading reads the questions the
+    // student actually answered. What never moves here is the identity of
+    // the assessment: its lecture, grade, type, owner, creation time and
+    // the hand-in lock. Another teacher, a student and a signed-out caller
+    // all fail the owner check.
+    function teacherCanUpdateQuiz(quizId) {
+      let data = request.resource.data;
+      let affected = data.diff(resource.data).affectedKeys();
       return isTeacher()
         && resource.data.get('teacherId', '') == request.auth.uid
-        && request.resource.data.teacherId == request.auth.uid
-        && request.resource.data.lectureId == resource.data.lectureId
-        && request.resource.data.grade == resource.data.grade
-        && request.resource.data.questions is list
-        && request.resource.data.questions.size() > 0
-        && request.resource.data.questions.size() <= 100
-        // Once the first student hands in, the assessment they answered is the
-        // one that gets graded. Rewriting it afterwards re-bases grades that
-        // were already earned.
-        // The lock belongs to the first hand-in: a teacher cannot lift it to
-        // reopen an assessment whose grades are already in.
-        && (
-          !('locked' in request.resource.data)
-          || request.resource.data.locked == resource.data.locked
-        )
-        && (
-          resource.data.get('locked', false) != true
-          || (
-            request.resource.data.questions == resource.data.questions
-            && request.resource.data.totalScore == resource.data.totalScore
-            && request.resource.data.type == resource.data.type
-          )
-        );
+        && data.teacherId == request.auth.uid
+        && data.lectureId == resource.data.lectureId
+        && data.grade == resource.data.grade
+        && data.type == resource.data.type
+        && affected.hasOnly([
+          'title', 'timeLimitMinutes', 'randomizeQuestions', 'totalScore',
+          'questions', 'version', 'updatedAt'
+        ])
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 200
+        && data.timeLimitMinutes is int
+        && data.timeLimitMinutes >= 0
+        && data.timeLimitMinutes <= 600
+        && data.randomizeQuestions is bool
+        && data.totalScore is int
+        && data.totalScore >= 1
+        && data.totalScore <= 10000
+        && data.questions is list
+        && data.questions.size() > 0
+        && data.questions.size() <= 100
+        // Every edit steps the version forward by one and files the
+        // version being replaced in the same batch, so an archive under a
+        // version number always means that version and no edit can slip
+        // past the students who answered the old one. A quiz written
+        // before versions existed is version 1.
+        && data.version == resource.data.get('version', 1) + 1
+        && existsAfter(
+             /databases/$(database)/documents/quizzes/$(quizId)
+               /versions/$(string(resource.data.get('version', 1)))
+           )
+        && (!('updatedAt' in affected) || data.updatedAt == request.time);
+    }
+
+    // An archived quiz version: the questions, total and answer key a
+    // submission was answered against, filed by the owning teacher in the
+    // same batch that replaces them. Teacher-only, like the answer key it
+    // carries, and immutable once filed.
+    function validQuizVersionDocument(quizId, versionId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+          'version', 'title', 'type', 'timeLimitMinutes',
+          'randomizeQuestions', 'totalScore', 'questions', 'answerKey',
+          'archivedAt'
+        ])
+        && data.version is int
+        && data.version >= 1
+        && versionId == string(data.version)
+        // The archive is the version the quiz is leaving, proven against
+        // the quiz as it stands before this batch: a teacher cannot file
+        // an archive for a version that never was, or rewrite history
+        // under a number students already answered.
+        && data.version == get(quizPath(quizId)).data.get('version', 1)
+        && data.title is string
+        && data.title.size() <= 200
+        && data.type == get(quizPath(quizId)).data.type
+        && data.timeLimitMinutes is int
+        && data.timeLimitMinutes >= 0
+        && data.timeLimitMinutes <= 600
+        && data.randomizeQuestions is bool
+        && data.totalScore is int
+        && data.totalScore >= 1
+        && data.totalScore <= 10000
+        && data.questions is list
+        && data.questions.size() > 0
+        && data.questions.size() <= 100
+        && data.answerKey is map
+        && data.answerKey.keys().size() <= 100
+        && data.archivedAt == request.time
+        // Filed only as part of the edit that replaces this version, never
+        // on its own: a stray archive would block the real edit later.
+        && getAfter(quizPath(quizId)).data.get('version', 1)
+             == data.version + 1;
     }
 
     function teacherOwnsQuiz(quizId) {
@@ -1275,6 +1338,16 @@ service cloud.firestore {
         && student.grade == quiz.grade
         && studentWatchedQuizLecture(data.studentId, quiz.lectureId)
         && data.totalScore == quiz.totalScore
+        // The version answered and the title as it read then, stamped by
+        // the app so a later teacher edit cannot rename or re-base this
+        // result. Optional: a hand-in from a build that predates editing
+        // carries neither and is version 1 by definition. When present
+        // they must be the quiz's own, never invented.
+        && (
+          !('quizVersion' in data)
+          || data.quizVersion == quiz.get('version', 1)
+        )
+        && (!('quizTitle' in data) || data.quizTitle == quiz.title)
         && data.answers is map
         // At least one answer: the hand-in writes the quiz lock in the same
         // batch, so an empty submission would lock the assessment for the whole
@@ -1303,7 +1376,8 @@ service cloud.firestore {
             quiz.type == 'quiz'
             && data.keys().hasOnly([
               'quizId', 'lectureId', 'studentId', 'teacherId',
-              'answers', 'totalScore', 'submittedAt', 'score'
+              'answers', 'totalScore', 'submittedAt', 'score',
+              'quizVersion', 'quizTitle'
             ])
             && data.score is int
             && data.score >= 0
@@ -1313,12 +1387,13 @@ service cloud.firestore {
             quiz.type != 'quiz'
             && data.keys().hasOnly([
               'quizId', 'lectureId', 'studentId', 'teacherId',
-              'answers', 'totalScore', 'submittedAt'
+              'answers', 'totalScore', 'submittedAt',
+              'quizVersion', 'quizTitle'
             ])
-            // Locking the assessment is what makes its questions final, and the
-            // lock is written by the same batch that hands the work in: one
-            // write proves both. A hand-in without the lock, or a lock without
-            // a hand-in, is refused.
+            // The lock records that students have handed this assessment
+            // in, and it is written by the same batch that hands the work
+            // in: one write proves both. A hand-in without the lock, or a
+            // lock without a hand-in, is refused.
             && getAfter(quizPath(data.quizId)).data.get('locked', false) == true
           )
         );
@@ -1661,7 +1736,23 @@ service cloud.firestore {
             && request.resource.data.url.matches('^https://[^ ]+$')
             && isLectureMaterialLink(request.resource.data.url)
           );
-        allow update: if false;
+        // The owning teacher renames the link or points it elsewhere. The
+        // shape stays link-only, the creation time stays, and nobody else
+        // writes here.
+        allow update: if isAdmin()
+          || (
+            isTeacher()
+            && get(lecturePath(lectureId)).data.teacherId == request.auth.uid
+            && request.resource.data.keys().hasOnly(['name', 'url', 'createdAt'])
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.name is string
+            && request.resource.data.name.size() > 0
+            && request.resource.data.name.size() <= 200
+            && request.resource.data.url is string
+            && request.resource.data.url.size() <= 2000
+            && request.resource.data.url.matches('^https://[^ ]+$')
+            && isLectureMaterialLink(request.resource.data.url)
+          );
         allow delete: if isAdmin()
           || (isTeacher() && get(lecturePath(lectureId)).data.teacherId == request.auth.uid);
       }
@@ -1676,7 +1767,7 @@ service cloud.firestore {
             && subscriptionActive(authenticatedStudentId()));
       allow create: if isAdmin() || teacherCanCreateQuiz();
       allow update: if isAdmin()
-        || teacherCanUpdateQuiz()
+        || teacherCanUpdateQuiz(quizId)
         // The lock is written by the student handing the assessment in, in the
         // same batch. It may only be set, never cleared, and only alongside a
         // submission from this same student for this same quiz.
@@ -1694,14 +1785,39 @@ service cloud.firestore {
         );
       // Same as a lecture: a quiz that students answered is not deleted by the
       // teacher who wrote it. It is locked after the first hand-in, and the
-      // admin removes it.
+      // admin removes it. Editing it is the owner's, above; deleting never is.
       allow delete: if isAdmin();
+
+      match /versions/{versionId} {
+        allow read: if isAdmin() || teacherOwnsQuiz(quizId);
+        allow create: if isAdmin()
+          || (teacherOwnsQuiz(quizId)
+              && validQuizVersionDocument(quizId, versionId));
+        // An archive that could be rewritten would be no archive.
+        allow update, delete: if isAdmin();
+      }
 
       match /answerKey/{questionId} {
         allow read: if isAdmin() || teacherOwnsQuiz(quizId);
         allow create: if isAdmin()
-          || (teacherOwnsQuizAfterWrite(quizId) && validAnswerKeyDocument());
-        allow update, delete: if isAdmin() || teacherOwnsQuiz(quizId);
+          || (teacherOwnsQuizAfterWrite(quizId) && validAnswerKeyDocument()
+              && (
+                // Creating the quiz, or adding a question in an edit whose
+                // version steps forward in the same batch.
+                !exists(quizPath(quizId))
+                || getAfter(quizPath(quizId)).data.get('version', 1)
+                     == get(quizPath(quizId)).data.get('version', 1) + 1
+              ));
+        // Changing or removing an answer only happens inside that same
+        // edit batch, after the old key is archived with its version.
+        allow update: if isAdmin()
+          || (teacherOwnsQuiz(quizId) && validAnswerKeyDocument()
+              && getAfter(quizPath(quizId)).data.get('version', 1)
+                   == get(quizPath(quizId)).data.get('version', 1) + 1);
+        allow delete: if isAdmin()
+          || (teacherOwnsQuiz(quizId)
+              && getAfter(quizPath(quizId)).data.get('version', 1)
+                   == get(quizPath(quizId)).data.get('version', 1) + 1);
       }
     }
 

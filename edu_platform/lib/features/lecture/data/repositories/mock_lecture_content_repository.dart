@@ -29,10 +29,32 @@ class MockLectureContentRepository implements LectureContentRepository {
   Future<void> saveVideoUrl(String lectureId, String videoUrl) async {}
 
   @override
+  Future<void> updateLecture({
+    required String lectureId,
+    required String title,
+    required String videoUrl,
+  }) async {}
+
+  @override
   Future<void> addFileLink({
     required String lectureId,
     required String name,
     required String url,
+  }) async {}
+
+  @override
+  @override
+  Future<void> updateFileLink({
+    required String lectureId,
+    required String fileId,
+    required String name,
+    required String url,
+  }) async {}
+
+  @override
+  Future<void> deleteFileLink({
+    required String lectureId,
+    required String fileId,
   }) async {}
 
   @override
@@ -84,6 +106,34 @@ class MockLectureContentRepository implements LectureContentRepository {
       (sum, question) => sum + question.points,
     ),
     questions: questions,
+  );
+
+  @override
+  @override
+  Future<QuizForEdit> getQuizForEdit(String quizId) async =>
+      QuizForEdit(quiz: await getQuiz(quizId), hasSubmissions: false);
+
+  @override
+  Future<LectureQuiz> updateQuiz({
+    required String quizId,
+    required String title,
+    required int timeLimitMinutes,
+    required bool randomizeQuestions,
+    required List<QuizQuestion> questions,
+  }) async => LectureQuiz(
+    id: quizId,
+    lectureId: 'lecture-001',
+    teacherId: 'teacher-001',
+    title: title,
+    type: QuizType.quiz,
+    timeLimitMinutes: timeLimitMinutes,
+    randomizeQuestions: randomizeQuestions,
+    totalScore: questions.fold<int>(
+      0,
+      (sum, question) => sum + question.points,
+    ),
+    questions: questions,
+    version: 2,
   );
 
   @override

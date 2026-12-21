@@ -76,19 +76,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const StudentEmailRegistrationPage(),
       ),
       GoRoute(
-        path: '/student/complete-google',
-        builder: (context, state) {
-          final extra = state.extra;
-          final args = extra is ({String email, String? name})
-              ? extra
-              : (email: '', name: null);
-          return StudentEmailRegistrationPage(
-            googleEmail: args.email,
-            googleName: args.name,
-          );
-        },
-      ),
-      GoRoute(
         path: '/student/choose-teacher',
         builder: (context, state) => const TeacherChooserRoutePage(),
       ),
@@ -110,6 +97,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/lectures/:lectureId/quizzes/new',
         builder: (context, state) =>
             CreateQuizPage(lectureId: state.pathParameters['lectureId']!),
+      ),
+      GoRoute(
+        path: '/lectures/:lectureId/quizzes/:quizId/edit',
+        builder: (context, state) => CreateQuizPage(
+          lectureId: state.pathParameters['lectureId']!,
+          quizId: state.pathParameters['quizId']!,
+        ),
       ),
       GoRoute(
         path: '/quizzes/:quizId',

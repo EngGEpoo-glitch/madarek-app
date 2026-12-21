@@ -56,10 +56,7 @@ class FirestoreGradingRepository implements GradingRepository {
       // after another, so the queue opens after a few round trips rather than
       // one per submission.
       final quizzes = await loadEach<LectureQuiz?>(quizIds, _loadQuiz);
-      final studentNames = await loadEach<String>(
-        studentIds,
-        _loadStudentName,
-      );
+      final studentNames = await loadEach<String>(studentIds, _loadStudentName);
 
       final submissions = <GradingSubmission>[];
       for (final document in documents) {
@@ -82,7 +79,10 @@ class FirestoreGradingRepository implements GradingRepository {
             lectureId: data['lectureId'] as String? ?? quiz?.lectureId ?? '',
             studentId: studentId,
             studentName: studentNames[studentId] ?? 'طالب',
-            quizTitle: quiz?.title ?? 'اختبار لم يعد متاحًا',
+            quizTitle:
+                data['quizTitle'] as String? ??
+                quiz?.title ??
+                'اختبار لم يعد متاحًا',
             type: quiz?.type ?? QuizType.quiz,
             totalScore:
                 (data['totalScore'] as num?)?.toInt() ?? quiz?.totalScore ?? 0,
@@ -91,9 +91,7 @@ class FirestoreGradingRepository implements GradingRepository {
             questions: const [],
             answers: const {},
             score: (data['score'] as num?)?.toInt(),
-            submittedAt: submittedAt is Timestamp
-                ? submittedAt.toDate()
-                : null,
+            submittedAt: submittedAt is Timestamp ? submittedAt.toDate() : null,
             gradedAt: gradedAt is Timestamp ? gradedAt.toDate() : null,
           ),
         );
@@ -119,7 +117,9 @@ class FirestoreGradingRepository implements GradingRepository {
   }
 
   @override
-  Future<List<GradingSubmission>> getStudentSubmissions(String studentId) async {
+  Future<List<GradingSubmission>> getStudentSubmissions(
+    String studentId,
+  ) async {
     final teacherId = await _requireTeacherId();
     if (studentId.isEmpty) return const [];
     try {
@@ -153,7 +153,10 @@ class FirestoreGradingRepository implements GradingRepository {
             lectureId: data['lectureId'] as String? ?? quiz?.lectureId ?? '',
             studentId: studentId,
             studentName: '',
-            quizTitle: quiz?.title ?? 'اختبار لم يعد متاحًا',
+            quizTitle:
+                data['quizTitle'] as String? ??
+                quiz?.title ??
+                'اختبار لم يعد متاحًا',
             type: quiz?.type ?? QuizType.exam,
             totalScore:
                 (data['totalScore'] as num?)?.toInt() ?? quiz?.totalScore ?? 0,
@@ -198,8 +201,15 @@ class FirestoreGradingRepository implements GradingRepository {
       }
 
       final quizId = data['quizId'] as String? ?? '';
-      final quiz = await _loadQuiz(quizId);
-      final answerKey = await _loadAnswerKey(quizId, quiz);
+      final quizVersion = (data['quizVersion'] as num?)?.toInt() ?? 1;
+      // Grade the version this student answered. If the teacher edited the
+      // quiz after the hand-in, the archived questions and key are the ones
+      // the answers belong to; the current quiz is for students who have
+      // not handed in yet.
+      final archived = await _loadArchivedVersion(quizId, quizVersion);
+      final quiz = archived?.quiz ?? await _loadQuiz(quizId);
+      final answerKey =
+          archived?.answerKey ?? await _loadAnswerKey(quizId, quiz);
       final questions = [
         for (final question in quiz?.questions ?? const <QuizQuestion>[])
           question.correctAnswer.isEmpty && answerKey.containsKey(question.id)
@@ -238,11 +248,15 @@ class FirestoreGradingRepository implements GradingRepository {
         lectureId: data['lectureId'] as String? ?? quiz?.lectureId ?? '',
         studentId: studentId,
         studentName: await _loadStudentName(studentId),
-        quizTitle: quiz?.title ?? 'اختبار لم يعد متاحًا',
+        quizTitle:
+            data['quizTitle'] as String? ??
+            quiz?.title ??
+            'اختبار لم يعد متاحًا',
         type: quiz?.type ?? QuizType.quiz,
         totalScore:
             (data['totalScore'] as num?)?.toInt() ?? quiz?.totalScore ?? 0,
         questions: questions,
+        quizVersion: quizVersion,
         answers: answers,
         score: (data['score'] as num?)?.toInt(),
         submittedAt: submittedAt is Timestamp ? submittedAt.toDate() : null,
@@ -261,9 +275,7 @@ class FirestoreGradingRepository implements GradingRepository {
   }) async {
     final teacherId = await _requireTeacherId();
     try {
-      final reference = _firestore
-          .collection('submissions')
-          .doc(submissionId);
+      final reference = _firestore.collection('submissions').doc(submissionId);
       final snapshot = await reference.get();
       final data = snapshot.data();
       if (data == null) throw const AppFailure('هذا التسليم غير موجود.');
@@ -275,8 +287,7 @@ class FirestoreGradingRepository implements GradingRepository {
         0,
         (total, mark) => total + mark,
       );
-      if (questionScores.values.any((mark) => mark < 0) ||
-          score > totalScore) {
+      if (questionScores.values.any((mark) => mark < 0) || score > totalScore) {
         throw const AppFailure('مجموع الدرجات خارج حدود الاختبار.');
       }
       // `score` is the grade the student's results screen reads, and `gradedAt`
@@ -322,10 +333,7 @@ class FirestoreGradingRepository implements GradingRepository {
     final user = _auth.currentUser;
     if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
     try {
-      final data = (await _firestore
-              .collection('users')
-              .doc(user.uid)
-              .get())
+      final data = (await _firestore.collection('users').doc(user.uid).get())
           .data();
       if (data?['role'] != 'teacher') {
         throw const AppFailure('التصحيح متاح للمدرس فقط.');
@@ -352,6 +360,49 @@ class FirestoreGradingRepository implements GradingRepository {
         randomizeQuestions: data['randomizeQuestions'] == true,
         totalScore: (data['totalScore'] as num?)?.toInt() ?? 0,
         questions: _parseQuestions(data['questions']),
+        version: (data['version'] as num?)?.toInt() ?? 1,
+      );
+    } on FirebaseException {
+      return null;
+    }
+  }
+
+  /// The archived copy of [version], or null when the quiz still is that
+  /// version (nothing was edited after this hand-in) or the archive cannot
+  /// be read, in which case grading falls back to the current quiz exactly
+  /// as it did before editing existed.
+  Future<({LectureQuiz quiz, Map<String, String> answerKey})?>
+  _loadArchivedVersion(String quizId, int version) async {
+    if (quizId.isEmpty) return null;
+    try {
+      final snapshot = await _firestore
+          .collection('quizzes')
+          .doc(quizId)
+          .collection('versions')
+          .doc('$version')
+          .get();
+      final data = snapshot.data();
+      if (data == null) return null;
+      final rawKey = data['answerKey'];
+      return (
+        quiz: LectureQuiz(
+          id: quizId,
+          lectureId: '',
+          teacherId: '',
+          title: data['title'] as String? ?? '',
+          type: quizTypeFromString(data['type'] as String?),
+          timeLimitMinutes: (data['timeLimitMinutes'] as num?)?.toInt() ?? 0,
+          randomizeQuestions: data['randomizeQuestions'] == true,
+          totalScore: (data['totalScore'] as num?)?.toInt() ?? 0,
+          questions: _parseQuestions(data['questions']),
+          version: version,
+        ),
+        answerKey: {
+          if (rawKey is Map)
+            for (final entry in rawKey.entries)
+              if (entry.key is String && entry.value is String)
+                entry.key as String: entry.value as String,
+        },
       );
     } on FirebaseException {
       return null;
@@ -389,11 +440,8 @@ class FirestoreGradingRepository implements GradingRepository {
   Future<String> _loadStudentName(String studentId) async {
     if (studentId.isEmpty) return 'طالب';
     try {
-      final data = (await _firestore
-              .collection('students')
-              .doc(studentId)
-              .get())
-          .data();
+      final data =
+          (await _firestore.collection('students').doc(studentId).get()).data();
       final name = data?['name'];
       if (name is String && name.trim().isNotEmpty) return name.trim();
     } on FirebaseException {

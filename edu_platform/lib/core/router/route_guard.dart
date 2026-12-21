@@ -15,7 +15,6 @@ String? routeRedirect({required AppUser? user, required String location}) {
     '/forgot-password',
     '/student/register',
     '/student/register-email',
-    '/student/complete-google',
     '/student/resend-verification',
     '/privacy',
   };
@@ -32,7 +31,9 @@ String? routeRedirect({required AppUser? user, required String location}) {
   // Writing an assessment is the teacher's job. A student opening the editor
   // could do nothing with it, because the rules refuse the write, but the
   // screen should never be reachable in the first place.
-  if (location.endsWith('/quizzes/new') && user.role != UserRole.teacher) {
+  if ((location.endsWith('/quizzes/new') || location.endsWith('/edit')) &&
+      location.contains('/quizzes/') &&
+      user.role != UserRole.teacher) {
     return user.role.route;
   }
 

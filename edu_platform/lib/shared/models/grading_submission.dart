@@ -22,6 +22,7 @@ class GradingSubmission {
     this.submittedAt,
     this.gradedAt,
     this.questionScores = const {},
+    this.quizVersion = 1,
   });
 
   final String id;
@@ -38,6 +39,11 @@ class GradingSubmission {
   final DateTime? submittedAt;
   final DateTime? gradedAt;
   final Map<String, int> questionScores;
+
+  /// The quiz version this student answered. Grading reads that version's
+  /// archived questions and key, so a later teacher edit never re-bases
+  /// work that was already handed in.
+  final int quizVersion;
 
   bool get isGraded => score != null;
 

@@ -129,11 +129,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
 
   @override
   Future<void> saveVideoUrl(String lectureId, String videoUrl) async {
-    final normalizedUrl = videoUrl.trim();
-    final uri = Uri.tryParse(normalizedUrl);
-    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
-      throw const AppFailure('أدخل رابط فيديو صالحًا يبدأ بـ https://');
-    }
+    final normalizedUrl = _checkedVideoUrl(videoUrl);
 
     try {
       await _firestore.collection('lectures').doc(lectureId).update({
@@ -142,6 +138,50 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       });
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر حفظ رابط الفيديو.');
+    }
+  }
+
+  /// An empty link clears the video; anything else must be a full https
+  /// link, which is also all the rules accept.
+  String _checkedVideoUrl(String videoUrl) {
+    final normalizedUrl = videoUrl.trim();
+    if (normalizedUrl.isEmpty) return '';
+    final uri = Uri.tryParse(normalizedUrl);
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      throw const AppFailure('أدخل رابط فيديو صالحًا يبدأ بـ https://');
+    }
+    return normalizedUrl;
+  }
+
+  @override
+  Future<void> updateLecture({
+    required String lectureId,
+    required String title,
+    required String videoUrl,
+  }) async {
+    final user = _auth.currentUser;
+    final normalizedTitle = title.trim();
+    if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
+    if (normalizedTitle.isEmpty || normalizedTitle.length > 200) {
+      throw const AppFailure('أدخل عنوان محاضرة صحيحًا.');
+    }
+    final normalizedUrl = _checkedVideoUrl(videoUrl);
+    try {
+      // The rules already refuse anybody but the owning teacher; checking
+      // here too turns a bare permission error into a sentence.
+      final lecture = await getLecture(lectureId);
+      if (lecture.teacherId != user.uid) {
+        throw const AppFailure('المحاضرة دي مش بتاعتك، فمش هتقدر تعدّلها.');
+      }
+      // Title and video only. The grade, the sequence and the chain stay
+      // exactly as they are, so no student, gate or progress record moves.
+      await _firestore.collection('lectures').doc(lectureId).update({
+        'title': normalizedTitle,
+        'videoUrl': normalizedUrl,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر حفظ تعديل المحاضرة.');
     }
   }
 
@@ -154,13 +194,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     required String name,
     required String url,
   }) async {
-    final trimmedName = name.trim();
-    final trimmedUrl = url.trim();
-    if (trimmedName.isEmpty) throw const AppFailure('اكتب اسم الملف.');
-    final parsed = Uri.tryParse(trimmedUrl);
-    if (parsed == null || parsed.scheme != 'https' || !parsed.hasAuthority) {
-      throw const AppFailure('اللينك لازم يبدأ بـ https ويكون رابط كامل.');
-    }
+    final (trimmedName, trimmedUrl) = _checkedFileLink(name, url);
     try {
       await _firestore
           .collection('lectures')
@@ -173,6 +207,58 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
           });
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر حفظ اللينك.');
+    }
+  }
+
+  (String, String) _checkedFileLink(String name, String url) {
+    final trimmedName = name.trim();
+    final trimmedUrl = url.trim();
+    if (trimmedName.isEmpty || trimmedName.length > 200) {
+      throw const AppFailure('اكتب اسم الملف.');
+    }
+    final parsed = Uri.tryParse(trimmedUrl);
+    if (parsed == null || parsed.scheme != 'https' || !parsed.hasAuthority) {
+      throw const AppFailure('اللينك لازم يبدأ بـ https ويكون رابط كامل.');
+    }
+    return (trimmedName, trimmedUrl);
+  }
+
+  @override
+  Future<void> updateFileLink({
+    required String lectureId,
+    required String fileId,
+    required String name,
+    required String url,
+  }) async {
+    final (trimmedName, trimmedUrl) = _checkedFileLink(name, url);
+    try {
+      // Name and link only; createdAt stays, and the rules refuse anybody
+      // but the teacher who owns the lecture.
+      await _firestore
+          .collection('lectures')
+          .doc(lectureId)
+          .collection('files')
+          .doc(fileId)
+          .update({'name': trimmedName, 'url': trimmedUrl});
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر حفظ تعديل اللينك.');
+    }
+  }
+
+  @override
+  Future<void> deleteFileLink({
+    required String lectureId,
+    required String fileId,
+  }) async {
+    try {
+      await _firestore
+          .collection('lectures')
+          .doc(lectureId)
+          .collection('files')
+          .doc(fileId)
+          .delete();
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر حذف اللينك.');
     }
   }
 
@@ -246,6 +332,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
               totalScore: (data['totalScore'] as num?)?.toInt() ?? 0,
               questions: _parseQuestions(data['questions']),
               locked: data['locked'] == true,
+              version: (data['version'] as num?)?.toInt() ?? 1,
             );
           })
           .toList(growable: false);
@@ -271,6 +358,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         totalScore: (data['totalScore'] as num?)?.toInt() ?? 0,
         questions: _parseQuestions(data['questions']),
         locked: data['locked'] == true,
+        version: (data['version'] as num?)?.toInt() ?? 1,
       );
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تحميل الاختبار.');
@@ -289,24 +377,11 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     final user = _auth.currentUser;
     final normalizedTitle = title.trim();
     if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
-    final totalScore = questions.fold<int>(
-      0,
-      (total, question) => total + question.points,
+    final totalScore = _checkedQuizTotal(
+      title: normalizedTitle,
+      timeLimitMinutes: timeLimitMinutes,
+      questions: questions,
     );
-    if (normalizedTitle.isEmpty ||
-        timeLimitMinutes < 1 ||
-        questions.isEmpty ||
-        questions.any(
-          (question) =>
-              question.text.trim().isEmpty ||
-              question.correctAnswer.trim().isEmpty ||
-              question.points < 1 ||
-              (question.type == QuizQuestionType.multipleChoice &&
-                  (question.options.length < 2 ||
-                      !question.options.contains(question.correctAnswer))),
-        )) {
-      throw const AppFailure('أكمل بيانات الاختبار بصورة صحيحة.');
-    }
 
     try {
       final lecture = await getLecture(lectureId);
@@ -334,6 +409,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
                     isPractice ? question.toJson() : question.toPublicJson(),
               )
               .toList(),
+          'version': 1,
           'createdAt': FieldValue.serverTimestamp(),
         });
       // The lecture carries the flag so the dashboard and the rules know the
@@ -363,6 +439,206 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       );
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر إنشاء الاختبار.');
+    }
+  }
+
+  /// The one shape a quiz may be saved in, creating or editing: a title, a
+  /// sane clock, and questions whose correct answer is one of their options.
+  /// Returns the total the questions add up to.
+  int _checkedQuizTotal({
+    required String title,
+    required int timeLimitMinutes,
+    required List<QuizQuestion> questions,
+  }) {
+    final ids = questions.map((question) => question.id).toSet();
+    if (title.isEmpty ||
+        title.length > 200 ||
+        timeLimitMinutes < 1 ||
+        timeLimitMinutes > 600 ||
+        questions.isEmpty ||
+        questions.length > 100 ||
+        ids.length != questions.length ||
+        questions.any(
+          (question) =>
+              question.id.isEmpty ||
+              question.text.trim().isEmpty ||
+              question.correctAnswer.trim().isEmpty ||
+              question.points < 1 ||
+              (question.type == QuizQuestionType.multipleChoice &&
+                  (question.options.length < 2 ||
+                      !question.options.contains(question.correctAnswer))),
+        )) {
+      throw const AppFailure('أكمل بيانات الاختبار بصورة صحيحة.');
+    }
+    return questions.fold<int>(0, (total, question) => total + question.points);
+  }
+
+  @override
+  Future<QuizForEdit> getQuizForEdit(String quizId) async {
+    final user = _auth.currentUser;
+    if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
+    try {
+      final quiz = await getQuiz(quizId);
+      if (quiz.teacherId != user.uid) {
+        throw const AppFailure('الاختبار ده مش بتاعك، فمش هتقدر تعدّله.');
+      }
+      var questions = quiz.questions;
+      if (quiz.type != QuizType.quiz) {
+        // Exams and homework keep the key where only this teacher reads it;
+        // the editor is the one place it comes back into the questions.
+        final key = await _firestore
+            .collection('quizzes')
+            .doc(quizId)
+            .collection('answerKey')
+            .get();
+        final answers = {
+          for (final document in key.docs)
+            if (document.data()['answer'] is String)
+              document.id: document.data()['answer'] as String,
+        };
+        questions = [
+          for (final question in questions)
+            answers.containsKey(question.id)
+                ? question.withCorrectAnswer(answers[question.id]!)
+                : question,
+        ];
+      }
+      // One document is enough to know students have handed this in; the
+      // editor warns, it does not count. The teacher constraint is part of
+      // the query because the rules prove a list read from its constraints.
+      final handedIn = quiz.locked
+          ? true
+          : (await _firestore
+                    .collection('submissions')
+                    .where('quizId', isEqualTo: quizId)
+                    .where('teacherId', isEqualTo: user.uid)
+                    .limit(1)
+                    .get())
+                .docs
+                .isNotEmpty;
+      return QuizForEdit(
+        quiz: LectureQuiz(
+          id: quiz.id,
+          lectureId: quiz.lectureId,
+          teacherId: quiz.teacherId,
+          title: quiz.title,
+          type: quiz.type,
+          timeLimitMinutes: quiz.timeLimitMinutes,
+          randomizeQuestions: quiz.randomizeQuestions,
+          totalScore: quiz.totalScore,
+          questions: questions,
+          locked: quiz.locked,
+          version: quiz.version,
+        ),
+        hasSubmissions: handedIn,
+      );
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر تحميل الاختبار للتعديل.');
+    }
+  }
+
+  @override
+  Future<LectureQuiz> updateQuiz({
+    required String quizId,
+    required String title,
+    required int timeLimitMinutes,
+    required bool randomizeQuestions,
+    required List<QuizQuestion> questions,
+  }) async {
+    final user = _auth.currentUser;
+    final normalizedTitle = title.trim();
+    if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
+    final totalScore = _checkedQuizTotal(
+      title: normalizedTitle,
+      timeLimitMinutes: timeLimitMinutes,
+      questions: questions,
+    );
+    try {
+      final reference = _firestore.collection('quizzes').doc(quizId);
+      final snapshot = await reference.get();
+      final data = snapshot.data();
+      if (data == null) throw const AppFailure('الاختبار غير موجود.');
+      if (data['teacherId'] != user.uid) {
+        throw const AppFailure('الاختبار ده مش بتاعك، فمش هتقدر تعدّله.');
+      }
+      final type = quizTypeFromString(data['type'] as String?);
+      final isPractice = type == QuizType.quiz;
+      final currentVersion = (data['version'] as num?)?.toInt() ?? 1;
+
+      // The answer key as it stands, read before anything moves: it is
+      // archived with the old version and diffed against the edit.
+      final oldAnswers = <String, String>{};
+      if (!isPractice) {
+        final key = await reference.collection('answerKey').get();
+        for (final document in key.docs) {
+          final answer = document.data()['answer'];
+          if (answer is String) oldAnswers[document.id] = answer;
+        }
+      }
+
+      final batch = _firestore.batch();
+      // Archive the version being replaced, in the same write as the edit.
+      // A student who already handed in answered exactly these questions
+      // against exactly this key and total, and grading reads the archive
+      // by the version stamped on their submission. Their score and their
+      // >70% gate receipt are separate documents this write never touches,
+      // so the edit reaches only students who have not handed in yet.
+      batch.set(reference.collection('versions').doc('$currentVersion'), {
+        'version': currentVersion,
+        'title': data['title'] as String? ?? '',
+        'type': type.value,
+        'timeLimitMinutes': (data['timeLimitMinutes'] as num?)?.toInt() ?? 0,
+        'randomizeQuestions': data['randomizeQuestions'] == true,
+        'totalScore': (data['totalScore'] as num?)?.toInt() ?? 0,
+        'questions': data['questions'] ?? const [],
+        'answerKey': oldAnswers,
+        'archivedAt': FieldValue.serverTimestamp(),
+      });
+      batch.update(reference, {
+        'title': normalizedTitle,
+        'timeLimitMinutes': timeLimitMinutes,
+        'randomizeQuestions': randomizeQuestions,
+        'totalScore': totalScore,
+        'questions': questions
+            .map(
+              (question) =>
+                  isPractice ? question.toJson() : question.toPublicJson(),
+            )
+            .toList(),
+        'version': currentVersion + 1,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      if (!isPractice) {
+        final keptIds = questions.map((question) => question.id).toSet();
+        for (final question in questions) {
+          if (oldAnswers[question.id] != question.correctAnswer) {
+            batch.set(reference.collection('answerKey').doc(question.id), {
+              'answer': question.correctAnswer,
+            });
+          }
+        }
+        for (final removedId in oldAnswers.keys) {
+          if (!keptIds.contains(removedId)) {
+            batch.delete(reference.collection('answerKey').doc(removedId));
+          }
+        }
+      }
+      await batch.commit();
+      return LectureQuiz(
+        id: quizId,
+        lectureId: data['lectureId'] as String? ?? '',
+        teacherId: user.uid,
+        title: normalizedTitle,
+        type: type,
+        timeLimitMinutes: timeLimitMinutes,
+        randomizeQuestions: randomizeQuestions,
+        totalScore: totalScore,
+        questions: List.unmodifiable(questions),
+        locked: data['locked'] == true,
+        version: currentVersion + 1,
+      );
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر حفظ تعديل الاختبار.');
     }
   }
 
@@ -409,6 +685,11 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         'teacherId': quiz.teacherId,
         'answers': answers,
         'totalScore': quiz.totalScore,
+        // The version answered and the title as it read then: if the
+        // teacher edits the quiz afterwards, this result keeps its own
+        // questions (in the archive), total, score and name.
+        'quizVersion': quiz.version,
+        'quizTitle': quiz.title,
         'score': ?score,
         'submittedAt': FieldValue.serverTimestamp(),
       };
@@ -700,7 +981,10 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
             id: document.id,
             quizId: quizId,
             lectureId: data['lectureId'] as String? ?? quiz?.lectureId ?? '',
-            quizTitle: quiz?.title ?? 'اختبار لم يعد متاحًا',
+            quizTitle:
+                data['quizTitle'] as String? ??
+                quiz?.title ??
+                'اختبار لم يعد متاحًا',
             type: quiz?.type ?? QuizType.quiz,
             totalScore:
                 (data['totalScore'] as num?)?.toInt() ?? quiz?.totalScore ?? 0,

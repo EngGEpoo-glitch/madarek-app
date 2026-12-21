@@ -97,6 +97,7 @@ class LectureQuiz {
     required this.totalScore,
     this.questions = const [],
     this.locked = false,
+    this.version = 1,
   });
 
   final String id;
@@ -109,10 +110,29 @@ class LectureQuiz {
   final int totalScore;
   final List<QuizQuestion> questions;
 
-  /// Set by the first hand-in, in the same write that hands the work in. Once
-  /// set, the questions, the total and the type are final: the grades coming
-  /// back are for the assessment the students actually answered.
+  /// Set by the first hand-in, in the same write that hands the work in. It
+  /// records that students have answered this assessment; it no longer makes
+  /// the questions final. The owning teacher may still edit them, and the
+  /// edit applies to students who have not handed in yet: every edit archives
+  /// the previous [version] first, and a submission keeps the version it
+  /// answered, its own total and its own score, so results and the >70% gate
+  /// already earned never move.
   final bool locked;
+
+  /// Bumped on every teacher edit. Quizzes written before editing existed
+  /// carry no field and are version 1.
+  final int version;
+}
+
+/// What the quiz editor loads: the quiz with its answer key merged in (for
+/// exams and homework the key lives in a teacher-only subcollection), and
+/// whether anybody has handed it in yet, which is what the editor warns
+/// about before an edit.
+class QuizForEdit {
+  const QuizForEdit({required this.quiz, required this.hasSubmissions});
+
+  final LectureQuiz quiz;
+  final bool hasSubmissions;
 }
 
 /// The receipt for a handed-in assessment. [score] is only set for practice
