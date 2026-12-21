@@ -321,6 +321,12 @@ class FirestoreStudentRepository implements StudentRepository {
         parentPhone: data['parentPhone'] as String? ?? '',
         subscriptionEndsAt: (data['subscriptionEndsAt'] as Timestamp?)
             ?.toDate(),
+        // Already on the document just read — no extra read, no rules
+        // change. The lecture watermark shows this code, never the name.
+        activationCode: switch (data['activationCode']) {
+          final String code when code.trim().isNotEmpty => code.trim(),
+          _ => null,
+        },
       );
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تحميل بيانات الطالب.');
