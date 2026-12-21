@@ -7,6 +7,7 @@ class StudentProfile {
     required this.parentPhone,
     this.subscriptionEndsAt,
     this.subject = '',
+    this.activationCode,
   });
 
   final String id;
@@ -18,6 +19,13 @@ class StudentProfile {
   /// The subject the student's teacher teaches (رياضيات، فيزياء...), from the
   /// teacher's own record. Empty until the admin sets it.
   final String subject;
+
+  /// The student's own activation code, read from the student document the
+  /// app already loads. It exists for one surface only: the moving
+  /// watermark over a YouTube lecture, which carries the code and never
+  /// the student's name. Null on a legacy account whose document has no
+  /// code stamped on it; the watermark then shows a brand fallback.
+  final String? activationCode;
 
   /// The date the plan was paid through. Null on an account that predates
   /// plans, which the rules treat as paid.

@@ -27,5 +27,6 @@ class MockStudentRepository implements StudentRepository {
     grade: 3,
     parentPhone: '01000000000',
     subject: 'رياضيات',
+    activationCode: 'BRHN0001',
   );
 }
