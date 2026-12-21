@@ -1151,6 +1151,276 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     }
   }
 
+  @override
+  Future<void> deleteLecture(String lectureId) async {
+    final user = _auth.currentUser;
+    if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
+    try {
+      final lectureReference = _firestore.collection('lectures').doc(lectureId);
+      final lectureData = (await lectureReference.get()).data();
+      if (lectureData == null) {
+        throw const AppFailure('المحاضرة غير موجودة.');
+      }
+      if (lectureData['teacherId'] != user.uid) {
+        throw const AppFailure('حذف المحاضرة متاح للمدرس صاحبها فقط.');
+      }
+
+      final quizzes = await _firestore
+          .collection('quizzes')
+          .where('lectureId', isEqualTo: lectureId)
+          .where('teacherId', isEqualTo: user.uid)
+          .get();
+      final quizIds = [for (final quiz in quizzes.docs) quiz.id];
+      final submissions = await _firestore
+          .collection('submissions')
+          .where('lectureId', isEqualTo: lectureId)
+          .where('teacherId', isEqualTo: user.uid)
+          .get();
+      final submitterIds = {
+        for (final submission in submissions.docs)
+          if (submission.data()['studentId'] is String)
+            submission.data()['studentId'] as String,
+      };
+      final attendance = await _firestore
+          .collection('attendance')
+          .where('lectureId', isEqualTo: lectureId)
+          .where('teacherId', isEqualTo: user.uid)
+          .get();
+      final questions = await _firestore
+          .collection('questions')
+          .where('lectureId', isEqualTo: lectureId)
+          .where('teacherId', isEqualTo: user.uid)
+          .get();
+      final files = await lectureReference.collection('files').get();
+      final studentIds = await _studentIdsOfTeacher(user.uid);
+
+      // Everything that hangs off the lecture goes first, in batches; the
+      // lecture itself goes last, because the rules check its ownership
+      // while its children's records are being removed. XP awards are
+      // deliberately not collected here: points already earned stay.
+      final childRefs = <DocumentReference<Map<String, dynamic>>>[
+        for (final submission in submissions.docs) submission.reference,
+        for (final record in attendance.docs) record.reference,
+        for (final question in questions.docs) question.reference,
+        for (final file in files.docs) file.reference,
+      ];
+      for (final quiz in quizzes.docs) {
+        final answerKey = await quiz.reference.collection('answerKey').get();
+        childRefs.addAll([for (final key in answerKey.docs) key.reference]);
+        // Archived quiz versions go with the quiz; nothing may point at a
+        // quiz that no longer exists.
+        final versions = await quiz.reference.collection('versions').get();
+        childRefs.addAll([for (final version in versions.docs) version.reference]);
+      }
+      // Progress and the quiz-gate receipt are keyed by the lecture id under
+      // every student, and an exam start by the quiz id, so those refs are
+      // known without reading them; deleting one that was never written is
+      // a no-op the rules allow. Exits and resets have no fixed id, so they
+      // are read for the students who handed work in — the ones who can
+      // have a trail the teacher sees.
+      for (final studentId in studentIds) {
+        final student = _firestore.collection('students').doc(studentId);
+        childRefs.add(student.collection('progress').doc(lectureId));
+        childRefs.add(student.collection('quizGates').doc(lectureId));
+        for (final quizId in quizIds) {
+          childRefs.add(student.collection('examStarts').doc(quizId));
+        }
+      }
+      childRefs.addAll(
+        await _examTrailRefs(studentIds: submitterIds, quizIds: quizIds),
+      );
+      childRefs.addAll([for (final quiz in quizzes.docs) quiz.reference]);
+      await _commitDeletes(childRefs);
+
+      // Re-link the chain behind the deleted lecture in the same batch that
+      // removes it: the next lecture's gate must answer to the previous
+      // surviving lecture, not to a document that no longer exists, and
+      // every later lecture moves one place up.
+      final relink = await _relinkAfterDelete(
+        teacherId: user.uid,
+        deleted: lectureData,
+        deletedId: lectureId,
+      );
+      final batch = _firestore.batch();
+      for (final (reference, data) in relink) {
+        batch.update(reference, data);
+      }
+      batch.delete(lectureReference);
+      await batch.commit();
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر حذف المحاضرة.');
+    }
+  }
+
+  @override
+  Future<void> deleteQuiz(String quizId) async {
+    final user = _auth.currentUser;
+    if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
+    try {
+      final quizReference = _firestore.collection('quizzes').doc(quizId);
+      final quizData = (await quizReference.get()).data();
+      if (quizData == null) throw const AppFailure('الاختبار غير موجود.');
+      if (quizData['teacherId'] != user.uid) {
+        throw const AppFailure('حذف الاختبار متاح للمدرس صاحبه فقط.');
+      }
+      final lectureId = quizData['lectureId'] as String? ?? '';
+
+      final submissions = await _firestore
+          .collection('submissions')
+          .where('quizId', isEqualTo: quizId)
+          .where('teacherId', isEqualTo: user.uid)
+          .get();
+      final submitterIds = {
+        for (final submission in submissions.docs)
+          if (submission.data()['studentId'] is String)
+            submission.data()['studentId'] as String,
+      };
+      final answerKey = await quizReference.collection('answerKey').get();
+      final versions = await quizReference.collection('versions').get();
+      final studentIds = await _studentIdsOfTeacher(user.uid);
+
+      final childRefs = <DocumentReference<Map<String, dynamic>>>[
+        for (final submission in submissions.docs) submission.reference,
+        for (final key in answerKey.docs) key.reference,
+        for (final version in versions.docs) version.reference,
+        for (final studentId in studentIds)
+          _firestore
+              .collection('students')
+              .doc(studentId)
+              .collection('examStarts')
+              .doc(quizId),
+      ];
+      // The gate receipt that opened the next lecture names the quiz it was
+      // earned in. It only exists for a student who handed work in, and it
+      // only goes if this quiz is the one named — a receipt earned in
+      // another quiz of the same lecture still counts.
+      for (final studentId in submitterIds) {
+        final gate = _firestore
+            .collection('students')
+            .doc(studentId)
+            .collection('quizGates')
+            .doc(lectureId);
+        final gateData = (await gate.get()).data();
+        if (gateData?['quizId'] == quizId) childRefs.add(gate);
+      }
+      childRefs.addAll(
+        await _examTrailRefs(studentIds: submitterIds, quizIds: [quizId]),
+      );
+      await _commitDeletes(childRefs);
+
+      final batch = _firestore.batch()..delete(quizReference);
+      // The lecture's flag says the next lecture is gated by a quiz here.
+      // If this was the last one, the flag must clear with it, or students
+      // who had not passed yet would be gated by a quiz that is gone.
+      if (lectureId.isNotEmpty) {
+        final siblings = await _firestore
+            .collection('quizzes')
+            .where('lectureId', isEqualTo: lectureId)
+            .where('teacherId', isEqualTo: user.uid)
+            .get();
+        final lectureReference = _firestore
+            .collection('lectures')
+            .doc(lectureId);
+        final lectureExists = (await lectureReference.get()).exists;
+        if (lectureExists && siblings.docs.every((doc) => doc.id == quizId)) {
+          batch.update(lectureReference, {
+            'hasQuiz': false,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      }
+      await batch.commit();
+    } on FirebaseException catch (error) {
+      throw AppFailure(error.message ?? 'تعذر حذف الاختبار.');
+    }
+  }
+
+  Future<List<String>> _studentIdsOfTeacher(String teacherId) async {
+    final students = await _firestore
+        .collection('students')
+        .where('teacherId', isEqualTo: teacherId)
+        .get();
+    return [for (final student in students.docs) student.id];
+  }
+
+  /// Exam exits and reset records for [quizIds] under [studentIds]. These
+  /// are the trail of an assessment; when the assessment is deleted the
+  /// trail goes with it, or it would point at a quiz that no longer exists.
+  Future<List<DocumentReference<Map<String, dynamic>>>> _examTrailRefs({
+    required Set<String> studentIds,
+    required List<String> quizIds,
+  }) async {
+    final refs = <DocumentReference<Map<String, dynamic>>>[];
+    for (final studentId in studentIds) {
+      final student = _firestore.collection('students').doc(studentId);
+      for (final quizId in quizIds) {
+        for (final collection in ['examExits', 'examResets']) {
+          final trail = await student
+              .collection(collection)
+              .where('quizId', isEqualTo: quizId)
+              .get();
+          refs.addAll([for (final record in trail.docs) record.reference]);
+        }
+      }
+    }
+    return refs;
+  }
+
+  /// The updates that close the gap a deleted lecture leaves in its chain:
+  /// the lecture after it points at the deleted one's predecessor, and it
+  /// and every later lecture in the same grade move one sequence place up.
+  /// A legacy lecture without a sequence has no chain to close.
+  Future<List<(DocumentReference<Map<String, dynamic>>, Map<String, dynamic>)>>
+  _relinkAfterDelete({
+    required String teacherId,
+    required Map<String, dynamic> deleted,
+    required String deletedId,
+  }) async {
+    final sequence = (deleted['sequence'] as num?)?.toInt() ?? 0;
+    final grade = (deleted['grade'] as num?)?.toInt();
+    if (sequence < 1 || grade == null) return const [];
+    final mine = await _firestore
+        .collection('lectures')
+        .where('teacherId', isEqualTo: teacherId)
+        .get();
+    final later =
+        mine.docs.where((doc) {
+          final data = doc.data();
+          return doc.id != deletedId &&
+              (data['grade'] as num?)?.toInt() == grade &&
+              ((data['sequence'] as num?)?.toInt() ?? 0) > sequence;
+        }).toList()..sort(
+          (a, b) => ((a.data()['sequence'] as num?)?.toInt() ?? 0).compareTo(
+            (b.data()['sequence'] as num?)?.toInt() ?? 0,
+          ),
+        );
+    return [
+      for (final (index, doc) in later.indexed)
+        (
+          doc.reference,
+          {
+            'sequence': ((doc.data()['sequence'] as num).toInt()) - 1,
+            if (index == 0)
+              'previousLectureId': deleted['previousLectureId'] as String?,
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+        ),
+    ];
+  }
+
+  /// Deletes [refs] in batches under Firestore's 500-write batch limit.
+  Future<void> _commitDeletes(
+    List<DocumentReference<Map<String, dynamic>>> refs,
+  ) async {
+    for (var start = 0; start < refs.length; start += 450) {
+      final batch = _firestore.batch();
+      for (final ref in refs.skip(start).take(450)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+  }
+
   Lecture _lectureFromData(String id, Map<String, dynamic> data) {
     final createdAt = data['createdAt'];
     return Lecture.fromJson({

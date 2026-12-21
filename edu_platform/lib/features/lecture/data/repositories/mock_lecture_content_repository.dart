@@ -26,6 +26,12 @@ class MockLectureContentRepository implements LectureContentRepository {
   );
 
   @override
+  Future<void> deleteLecture(String lectureId) async {}
+
+  @override
+  Future<void> deleteQuiz(String quizId) async {}
+
+  @override
   Future<void> saveVideoUrl(String lectureId, String videoUrl) async {}
 
   @override
