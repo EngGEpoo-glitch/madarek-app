@@ -1261,6 +1261,76 @@ service cloud.firestore {
         && getAfter(quizPath(quizId)).data.teacherId == request.auth.uid;
     }
 
+    // The teacher who owns a lecture may remove it, and the chain behind it
+    // is closed in the same batch: every later lecture in the grade moves
+    // one sequence place up, and the one that pointed at the deleted
+    // lecture points at its predecessor instead. Only those fields move, the
+    // sequence only ever drops by exactly one, and the new predecessor must
+    // be the caller's own lecture in the same grade sitting exactly one
+    // place before — checked with getAfter, because the predecessor's own
+    // place may be moving in the same batch. The gate a student meets is
+    // then the previous surviving lecture's, unchanged in kind.
+    function teacherCanRelinkLecture() {
+      let data = request.resource.data;
+      return isTeacher()
+        && resource.data.get('teacherId', '') == request.auth.uid
+        && data.teacherId == request.auth.uid
+        && data.grade == resource.data.grade
+        && data.diff(resource.data).affectedKeys()
+             .hasOnly(['sequence', 'previousLectureId', 'updatedAt'])
+        && data.sequence is int
+        && resource.data.get('sequence', 0) is int
+        && data.sequence == resource.data.get('sequence', 0) - 1
+        && data.sequence >= 1
+        && data.updatedAt == request.time
+        && (
+          (data.sequence == 1 && data.get('previousLectureId', null) == null)
+          || (
+            data.sequence > 1
+            && data.previousLectureId is string
+            && getAfter(lecturePath(data.previousLectureId)).data.teacherId
+                 == request.auth.uid
+            && getAfter(lecturePath(data.previousLectureId)).data.grade
+                 == data.grade
+            && getAfter(lecturePath(data.previousLectureId)).data
+                 .get('sequence', 0) == data.sequence - 1
+          )
+        );
+    }
+
+    // The lecture flag that gates the next lecture on a quiz here may be
+    // cleared by its owner — the app clears it when the lecture's last quiz
+    // is deleted, so nobody is gated by a quiz that no longer exists. Only
+    // the flag moves, and only from set to clear; setting it stays with
+    // quiz creation, in teacherCanUpdateLecture.
+    function teacherCanClearQuizFlag() {
+      return isTeacher()
+        && resource.data.get('teacherId', '') == request.auth.uid
+        && request.resource.data.teacherId == request.auth.uid
+        && resource.data.get('hasQuiz', false) == true
+        && request.resource.data.hasQuiz == false
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['hasQuiz', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // A student's record of work in one of the caller's lectures — progress
+    // or the quiz-gate receipt — may be removed by that lecture's owner,
+    // which is what deleting the lecture does. A document that was never
+    // written deletes as a no-op, so the app can clear every student's
+    // record without reading each one first.
+    function teacherOwnsLectureRecord(lectureId) {
+      return isTeacher()
+        && (
+          resource == null
+          || (
+            exists(lecturePath(lectureId))
+            && get(lecturePath(lectureId)).data.get('teacherId', '')
+                 == request.auth.uid
+          )
+        );
+    }
+
     // Answer-key documents hold one correct answer per question and are only
     // readable by the teacher who owns the quiz (and the platform admin).
     function validAnswerKeyDocument() {
@@ -1549,7 +1619,7 @@ service cloud.firestore {
             request.resource.data.watchedPercent == resource.data.watchedPercent
             || progressMatchesClock(resource.data, request.resource.data, lectureId)
           );
-        allow delete: if isAdmin();
+        allow delete: if isAdmin() || teacherOwnsLectureRecord(lectureId);
       }
 
       // The receipt that opens the next lecture. Written with the hand-in,
@@ -1561,7 +1631,7 @@ service cloud.firestore {
           || (isTeacher() && get(studentPath(studentId)).data.get('teacherId', '') == request.auth.uid)
           || (isStudent() && authenticatedStudentId() == studentId);
         allow create, update: if validQuizGateReceipt(studentId, lectureId);
-        allow delete: if isAdmin();
+        allow delete: if isAdmin() || teacherOwnsLectureRecord(lectureId);
       }
 
       // XP is awarded by the student's own device for work it just did, and the
@@ -1591,7 +1661,12 @@ service cloud.firestore {
           || (isTeacher() && get(studentPath(studentId)).data.get('teacherId', '') == request.auth.uid)
           || (isStudent() && authenticatedStudentId() == studentId);
         allow create: if validExamExit(studentId, exitId);
-        allow update, delete: if false;
+        allow update: if false;
+        // The trail goes with the assessment it belongs to: when the owning
+        // teacher deletes the quiz, its exits are deleted with it. The
+        // student who left still cannot clear one.
+        allow delete: if isTeacher()
+          && resource.data.get('teacherId', '') == request.auth.uid;
       }
 
       // The moment an assessment was opened. Written once by the student's
@@ -1604,7 +1679,10 @@ service cloud.firestore {
         // Clearing a start is the administrator's way out of one recorded by
         // mistake, or on a phone that died mid-exam. Deleting is not editing:
         // no recorded time is rewritten, the record goes.
-        allow delete: if isAdmin();
+        allow delete: if isAdmin()
+          || (isTeacher()
+              && (resource == null
+                  || resource.data.get('teacherId', '') == request.auth.uid));
         // One more attempt is the teacher's decision, not the student's. The
         // teacher sets resetAllowed, and the student's next start consumes it in
         // the same write: the flag goes back to false, so one permission buys
@@ -1658,7 +1736,11 @@ service cloud.firestore {
                == get(studentPath(studentId)).data.teacherId
           && request.resource.data.resetAt == request.time
           );
-        allow update, delete: if false;
+        allow update: if false;
+        // Same as the exits: the reset trail is deleted with its quiz, by
+        // the quiz's owner only.
+        allow delete: if isTeacher()
+          && resource.data.get('teacherId', '') == request.auth.uid;
       }
 
     }
@@ -1700,7 +1782,10 @@ service cloud.firestore {
         || (isStudent()
             && resource.data.studentId == authenticatedStudentId());
       allow create, update: if validAttendance();
-      allow delete: if isAdmin();
+      // Attendance is a record of one lecture; deleting that lecture takes
+      // its attendance with it, by the lecture's owner.
+      allow delete: if isAdmin()
+        || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid);
     }
 
     // One enrollment per student-teacher pair, created only by spending
@@ -1718,12 +1803,15 @@ service cloud.firestore {
         || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid)
         || studentCanReadLecture();
       allow create: if isAdmin() || teacherCanCreateLecture();
-      allow update: if isAdmin() || teacherCanUpdateLecture();
-      // Removing a lecture takes its quizzes, its files and its questions with
-      // it, and nothing in the app ever needed to do that. A teacher can still
-      // fix or replace what is in it; the platform admin is the one who removes
-      // it.
-      allow delete: if isAdmin();
+      allow update: if isAdmin() || teacherCanUpdateLecture()
+        || teacherCanRelinkLecture() || teacherCanClearQuizFlag();
+      // The owning teacher may remove their lecture. The app deletes what
+      // hangs off it first — quizzes, results, files, questions, attendance,
+      // progress — and re-links the chain behind it in the same batch as
+      // this delete; XP awards are never deleted. Another teacher, a
+      // student, or anyone else is refused here whatever their client shows.
+      allow delete: if isAdmin()
+        || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid);
 
       match /files/{fileId} {
         allow read: if canReadLectureFile(lectureId);
@@ -1791,18 +1879,23 @@ service cloud.firestore {
                /databases/$(database)/documents/submissions/$(authenticatedStudentId() + '_' + quizId)
              ).data.quizId == quizId
         );
-      // Same as a lecture: a quiz that students answered is not deleted by the
-      // teacher who wrote it. It is locked after the first hand-in, and the
-      // admin removes it. Editing it is the owner's, above; deleting never is.
-      allow delete: if isAdmin();
+      // Same as a lecture: the owning teacher may remove their quiz, and
+      // the app deletes its results and trail first and clears the
+      // lecture's quiz flag if it was the last one. The lock still makes
+      // its questions final while it exists; deleting is the owner's call,
+      // nobody else's.
+      allow delete: if isAdmin()
+        || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid);
 
       match /versions/{versionId} {
         allow read: if isAdmin() || teacherOwnsQuiz(quizId);
         allow create: if isAdmin()
           || (teacherOwnsQuiz(quizId)
               && validQuizVersionDocument(quizId, versionId));
-        // An archive that could be rewritten would be no archive.
-        allow update, delete: if isAdmin();
+        // An archive that could be rewritten would be no archive. The
+        // owning teacher may only remove archives with the quiz itself.
+        allow update: if isAdmin();
+        allow delete: if isAdmin() || teacherOwnsQuiz(quizId);
       }
 
       match /answerKey/{questionId} {
@@ -1857,7 +1950,10 @@ service cloud.firestore {
           && request.resource.data.status == 'answered'
           && request.resource.data.answeredAt == request.time
         );
-      allow delete: if isAdmin();
+      // A question about a lecture goes with the lecture, deleted by the
+      // teacher it was asked of.
+      allow delete: if isAdmin()
+        || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid);
     }
 
     match /submissions/{submissionId} {
@@ -1866,7 +1962,11 @@ service cloud.firestore {
         || (isStudent() && resource.data.get('studentId', '') == authenticatedStudentId());
       allow create: if validSubmission(submissionId);
       allow update: if isAdmin() || teacherCanGradeSubmission();
-      allow delete: if isAdmin();
+      // A result is deleted with its quiz or lecture, by the teacher who
+      // owns them. The student who handed it in cannot delete it, and the
+      // XP it earned is a separate, undeletable award.
+      allow delete: if isAdmin()
+        || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid);
     }
 
     // A problem a user reported from the support chat. The chat cannot settle
