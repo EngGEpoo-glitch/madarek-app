@@ -3,7 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/error/failures.dart';
+import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/providers/lecture_content_provider.dart';
 import '../../../../core/providers/lecture_provider.dart';
+import '../../../../core/widgets/app_message.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/borhan_theme.dart';
 import '../../../../core/widgets/app_button.dart';
@@ -14,6 +17,7 @@ import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/grading_submission.dart';
 import '../../../../shared/models/lecture.dart';
 import '../../../grading/presentation/providers/grading_providers.dart';
+import '../../../lecture/presentation/widgets/owner_item_actions.dart';
 
 class TeacherDashboard extends ConsumerWidget {
   const TeacherDashboard({super.key});
@@ -275,11 +279,71 @@ class _TeacherAction extends StatelessWidget {
   }
 }
 
-class _TeacherLectureCard extends StatelessWidget {
+class _TeacherLectureCard extends ConsumerStatefulWidget {
   const _TeacherLectureCard({required this.lecture, required this.number});
 
   final Lecture lecture;
   final int number;
+
+  @override
+  ConsumerState<_TeacherLectureCard> createState() =>
+      _TeacherLectureCardState();
+}
+
+class _TeacherLectureCardState extends ConsumerState<_TeacherLectureCard> {
+  bool _deleting = false;
+
+  Lecture get lecture => widget.lecture;
+
+  /// Only the teacher who owns the lecture gets the long-press menu. The
+  /// dashboard already lists the teacher's own lectures, but the check is
+  /// against the owner id itself, so a lecture that ever appears here from
+  /// another teacher still cannot be edited or deleted from this card —
+  /// and the rules refuse it server-side either way.
+  bool get _isOwner {
+    final user = ref.read(authControllerProvider);
+    return user?.role == UserRole.teacher && lecture.teacherId == user?.id;
+  }
+
+  void _open() => context.push('/lectures/${lecture.id}');
+
+  Future<void> _onLongPress() async {
+    if (!_isOwner || _deleting) return;
+    final action = await showOwnerItemMenu(context, title: lecture.title);
+    if (!mounted || action == null) return;
+    switch (action) {
+      case OwnerItemAction.open:
+        _open();
+      case OwnerItemAction.edit:
+        // Lecture editing lives in the lecture page's teacher tab (title,
+        // video link, file links; the grade stays locked), so edit opens
+        // that page.
+        _open();
+      case OwnerItemAction.delete:
+        await _delete();
+    }
+  }
+
+  Future<void> _delete() async {
+    final confirmed = await confirmOwnerDelete(
+      context,
+      title: lecture.title,
+      consequences: lectureDeleteConsequences,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _deleting = true);
+    try {
+      await ref
+          .read(lectureContentRepositoryProvider)
+          .deleteLecture(lecture.id);
+      ref.invalidate(lecturesProvider);
+      if (mounted) showAppMessage(context, 'حُذفت المحاضرة.');
+    } on AppFailure catch (failure) {
+      if (mounted) showAppMessage(context, failure.message);
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -287,7 +351,8 @@ class _TeacherLectureCard extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: InkWell(
-        onTap: () => context.push('/lectures/${lecture.id}'),
+        onTap: _deleting ? null : _open,
+        onLongPress: _deleting ? null : _onLongPress,
         borderRadius: BorderRadius.circular(BorhanRadius.card),
         child: Padding(
           padding: const EdgeInsets.all(14),
@@ -312,7 +377,7 @@ class _TeacherLectureCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'المحاضرة $number',
+                      'المحاضرة ${widget.number}',
                       style: BorhanType.caption.copyWith(color: colors.muted),
                     ),
                     const SizedBox(height: 2),
@@ -323,14 +388,19 @@ class _TeacherLectureCard extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       'الصف ${lecture.grade}',
-                      style: BorhanType.secondary.copyWith(
-                        color: colors.muted,
-                      ),
+                      style: BorhanType.secondary.copyWith(color: colors.muted),
                     ),
                   ],
                 ),
               ),
-              Icon(Icons.chevron_left_rounded, color: colors.muted),
+              if (_deleting)
+                const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                Icon(Icons.chevron_left_rounded, color: colors.muted),
             ],
           ),
         ),
