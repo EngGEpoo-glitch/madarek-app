@@ -1,7 +1,10 @@
-// An assessment becomes final when the first student hands it in. This file
-// proves the lock is tied to a hand-in in both directions: a hand-in without the
-// lock is refused, a lock without a hand-in is refused, and once locked the
-// questions, the total and the type stop moving.
+// The first hand-in locks an assessment, and the lock records that students
+// have answered it. This file proves the lock is tied to a hand-in in both
+// directions: a hand-in without the lock is refused, a lock without a
+// hand-in is refused, and the lock itself can never be lifted. The owning
+// teacher may still edit the questions afterwards (edit_lecture_quiz proves
+// that path, archive included), but never by a bare write that skips the
+// archive, and never the type.
 import { readFileSync } from 'node:fs';
 import {
   initializeTestEnvironment,
@@ -171,7 +174,7 @@ await check(
 );
 
 await check(
-  'attack: rewrite the questions after the lock',
+  'attack: rewrite the questions after the lock without archiving',
   () =>
     updateDoc(doc(teacherDb, 'quizzes', EXAM), {
       questions: [
@@ -182,7 +185,7 @@ await check(
 );
 
 await check(
-  'attack: raise the total after the lock',
+  'attack: raise the total after the lock without archiving',
   () => updateDoc(doc(teacherDb, 'quizzes', EXAM), { totalScore: 20 }),
   false,
 );
@@ -194,8 +197,20 @@ await check(
 );
 
 await check(
-  'a teacher may still edit a quiz nobody handed in',
-  () => updateDoc(doc(teacherDb, 'quizzes', OTHER), { title: 'عنوان جديد' }),
+  'a teacher may still edit a quiz nobody handed in, archiving version 1',
+  () => {
+    const batch = writeBatch(teacherDb);
+    batch.set(doc(teacherDb, 'quizzes', OTHER, 'versions', '1'), {
+      version: 1, title: 'امتحان', type: 'exam', timeLimitMinutes: 10,
+      randomizeQuestions: false, totalScore: 10,
+      questions: quiz().questions, answerKey: {},
+      archivedAt: serverTimestamp(),
+    });
+    batch.update(doc(teacherDb, 'quizzes', OTHER), {
+      title: 'عنوان جديد', version: 2, updatedAt: serverTimestamp(),
+    });
+    return batch.commit();
+  },
   true,
 );
 
