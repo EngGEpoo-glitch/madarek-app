@@ -297,17 +297,20 @@ class _VideoTab extends ConsumerStatefulWidget {
 
 class _VideoTabState extends ConsumerState<_VideoTab> {
   late final TextEditingController _urlController;
+  late final TextEditingController _titleController;
   bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
     _urlController = TextEditingController(text: widget.lecture.videoUrl ?? '');
+    _titleController = TextEditingController(text: widget.lecture.title);
   }
 
   @override
   void dispose() {
     _urlController.dispose();
+    _titleController.dispose();
     super.dispose();
   }
 
@@ -318,6 +321,33 @@ class _VideoTabState extends ConsumerState<_VideoTab> {
       padding: const EdgeInsets.all(20),
       children: [
         if (widget.isTeacher) ...[
+          TextField(
+            key: const Key('lecture-title-field'),
+            controller: _titleController,
+            decoration: const InputDecoration(
+              labelText: 'عنوان المحاضرة',
+              prefixIcon: Icon(Icons.menu_book_rounded),
+            ),
+          ),
+          const SizedBox(height: 12),
+          // The grade is shown locked, with the reason on the field itself:
+          // the students who see this lecture, its place in the sequence
+          // and the gates between lectures are all keyed to the grade, so
+          // moving it would move the lecture away from its own students.
+          TextFormField(
+            key: const Key('lecture-grade-field'),
+            initialValue: 'الصف ${widget.lecture.grade}',
+            enabled: false,
+            decoration: const InputDecoration(
+              labelText: 'الصف الدراسي (مقفول)',
+              prefixIcon: Icon(Icons.lock_rounded),
+              helperText:
+                  'الصف ما بيتغيّرش بعد الإنشاء، لأن الطلاب والترتيب '
+                  'والبوابات مربوطين بيه.',
+              helperMaxLines: 2,
+            ),
+          ),
+          const SizedBox(height: 12),
           TextField(
             controller: _urlController,
             keyboardType: TextInputType.url,
@@ -337,7 +367,7 @@ class _VideoTabState extends ConsumerState<_VideoTab> {
             ),
           ),
           AppButton.primary(
-            label: _isSaving ? 'جارٍ الحفظ...' : 'حفظ رابط الفيديو',
+            label: _isSaving ? 'جارٍ الحفظ...' : 'حفظ تعديل المحاضرة',
             icon: Icons.save_outlined,
             onPressed: _isSaving ? null : _saveUrl,
           ),
@@ -402,9 +432,14 @@ class _VideoTabState extends ConsumerState<_VideoTab> {
     try {
       await ref
           .read(lectureContentRepositoryProvider)
-          .saveVideoUrl(widget.lecture.id, _urlController.text);
+          .updateLecture(
+            lectureId: widget.lecture.id,
+            title: _titleController.text,
+            videoUrl: _urlController.text,
+          );
       ref.invalidate(lectureByIdProvider(widget.lecture.id));
-      _showMessage('تم حفظ رابط الفيديو.');
+      ref.invalidate(lecturesProvider);
+      _showMessage('تم حفظ تعديل المحاضرة.');
     } on AppFailure catch (failure) {
       _showMessage(failure.message);
     } finally {
@@ -471,6 +506,12 @@ class _LectureFilesTabState extends ConsumerState<_LectureFilesTab> {
                     itemBuilder: (context, index) => _LectureFileTile(
                       file: items[index],
                       onOpenLink: () => _openLink(items[index]),
+                      onEdit: widget.isTeacher && items[index].isLink
+                          ? () => _editFileLink(items[index])
+                          : null,
+                      onDelete: widget.isTeacher
+                          ? () => _deleteFileLink(items[index])
+                          : null,
                     ),
                   ),
           ),
@@ -540,6 +581,99 @@ class _LectureFilesTabState extends ConsumerState<_LectureFilesTab> {
     }
   }
 
+  Future<void> _editFileLink(LectureFile file) async {
+    final nameController = TextEditingController(text: file.name);
+    final urlController = TextEditingController(text: file.url ?? '');
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const Key('edit-file-link'),
+        title: const Text('تعديل لينك ملف'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameController,
+              decoration: const InputDecoration(labelText: 'اسم الملف'),
+            ),
+            TextField(
+              controller: urlController,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(
+                labelText: 'لينك الملف',
+                hintText: 'https://drive.google.com/...',
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'الملف بيفضل على درايف، والتطبيق بيفتحه. اتأكد إن المشاركة '
+              '«أي حد معاه اللينك».',
+              style: TextStyle(fontSize: 12),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('حفظ التعديل'),
+          ),
+        ],
+      ),
+    );
+    if (saved != true) return;
+    try {
+      await ref
+          .read(lectureContentRepositoryProvider)
+          .updateFileLink(
+            lectureId: widget.lectureId,
+            fileId: file.id,
+            name: nameController.text,
+            url: urlController.text,
+          );
+      ref.invalidate(lectureFilesProvider(widget.lectureId));
+      _showMessage('اتحفظ التعديل.');
+    } on AppFailure catch (failure) {
+      _showMessage(failure.message);
+    }
+  }
+
+  Future<void> _deleteFileLink(LectureFile file) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حذف لينك الملف؟'),
+        content: Text(
+          '«${file.name}» هيتشال من المحاضرة ومش هيظهر للطلاب. '
+          'الملف نفسه على درايف مش هيتمسح.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await ref
+          .read(lectureContentRepositoryProvider)
+          .deleteFileLink(lectureId: widget.lectureId, fileId: file.id);
+      ref.invalidate(lectureFilesProvider(widget.lectureId));
+      _showMessage('اتحذف اللينك من المحاضرة.');
+    } on AppFailure catch (failure) {
+      _showMessage(failure.message);
+    }
+  }
+
   Future<void> _openLink(LectureFile file) async {
     final url = file.url;
     if (url == null) return;
@@ -554,10 +688,19 @@ class _LectureFilesTabState extends ConsumerState<_LectureFilesTab> {
 }
 
 class _LectureFileTile extends StatelessWidget {
-  const _LectureFileTile({required this.file, this.onOpenLink});
+  const _LectureFileTile({
+    required this.file,
+    this.onOpenLink,
+    this.onEdit,
+    this.onDelete,
+  });
 
   final LectureFile file;
   final VoidCallback? onOpenLink;
+
+  /// The owning teacher's edit and delete, shown only in the teacher's tab.
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -574,7 +717,27 @@ class _LectureFileTile extends StatelessWidget {
           ),
           title: Text(file.name),
           subtitle: const Text('لينك — بيفتح بره التطبيق'),
-          trailing: const Icon(Icons.open_in_new_rounded),
+          trailing: onEdit == null && onDelete == null
+              ? const Icon(Icons.open_in_new_rounded)
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (onEdit != null)
+                      IconButton(
+                        key: Key('edit-file-${file.id}'),
+                        tooltip: 'تعديل اللينك',
+                        onPressed: onEdit,
+                        icon: const Icon(Icons.edit_outlined),
+                      ),
+                    if (onDelete != null)
+                      IconButton(
+                        key: Key('delete-file-${file.id}'),
+                        tooltip: 'حذف اللينك',
+                        onPressed: onDelete,
+                        icon: const Icon(Icons.delete_outline),
+                      ),
+                  ],
+                ),
         ),
       );
     }
@@ -588,6 +751,14 @@ class _LectureFileTile extends StatelessWidget {
           Icons.picture_as_pdf_rounded,
           color: BorhanColors.of(context).muted,
         ),
+        trailing: onDelete == null
+            ? null
+            : IconButton(
+                key: Key('delete-file-${file.id}'),
+                tooltip: 'حذف الملف',
+                onPressed: onDelete,
+                icon: const Icon(Icons.delete_outline),
+              ),
         title: Text(file.name),
         subtitle: Text(
           'ملف قديم (${sizeInMb.toStringAsFixed(1)} MB) — التحميل اتوقف، '
@@ -672,7 +843,19 @@ class _LectureQuizzesTab extends ConsumerWidget {
                       _QuizTile(
                         quiz: quiz,
                         locked: !quizOpen,
-                        onTap: isTeacher || !quizOpen
+                        editForTeacher: isTeacher,
+                        onTap: isTeacher
+                            ? () async {
+                                final edited = await context.push<bool>(
+                                  '/lectures/${lecture.id}/quizzes/${quiz.id}/edit',
+                                );
+                                if (edited == true) {
+                                  ref.invalidate(
+                                    lectureQuizzesProvider(lecture.id),
+                                  );
+                                }
+                              }
+                            : !quizOpen
                             ? null
                             : () => context.push('/quizzes/${quiz.id}'),
                       ),
@@ -685,11 +868,20 @@ class _LectureQuizzesTab extends ConsumerWidget {
 }
 
 class _QuizTile extends StatelessWidget {
-  const _QuizTile({required this.quiz, this.onTap, this.locked = false});
+  const _QuizTile({
+    required this.quiz,
+    this.onTap,
+    this.locked = false,
+    this.editForTeacher = false,
+  });
 
   final LectureQuiz quiz;
   final VoidCallback? onTap;
   final bool locked;
+
+  /// In the teacher's list the tile is the way into the editor, so it says
+  /// so with an edit mark instead of a chevron.
+  final bool editForTeacher;
 
   @override
   Widget build(BuildContext context) {
@@ -709,7 +901,14 @@ class _QuizTile extends StatelessWidget {
               ? 'مقفول — أكمل 80٪ من المحاضرة'
               : '${quiz.type.label} • ${quiz.timeLimitMinutes} دقيقة • ${quiz.totalScore} درجة',
         ),
-        trailing: locked
+        trailing: editForTeacher
+            ? IconButton(
+                key: Key('edit-quiz-${quiz.id}'),
+                tooltip: 'تعديل الاختبار',
+                onPressed: onTap,
+                icon: const Icon(Icons.edit_outlined),
+              )
+            : locked
             ? const Icon(Icons.lock_rounded)
             : onTap == null
             ? null

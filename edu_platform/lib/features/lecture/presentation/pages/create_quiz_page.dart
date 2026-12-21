@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/borhan_theme.dart';
 import '../../../../core/widgets/app_message.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -7,10 +10,20 @@ import '../../../../core/error/failures.dart';
 import '../../../../core/providers/lecture_content_provider.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 
+/// Creating an assessment, and editing one the teacher already made. The
+/// form is the same because the fields are the same; editing loads the quiz
+/// (answer key included, for its owner only), keeps every question's id so
+/// handed-in answers still point at their question, and warns before saving
+/// when students have already handed in.
 class CreateQuizPage extends ConsumerStatefulWidget {
-  const CreateQuizPage({super.key, required this.lectureId});
+  const CreateQuizPage({super.key, required this.lectureId, this.quizId});
 
   final String lectureId;
+
+  /// Null creates a new assessment; set, it edits that one.
+  final String? quizId;
+
+  bool get isEditing => quizId != null;
 
   @override
   ConsumerState<CreateQuizPage> createState() => _CreateQuizPageState();
@@ -23,6 +36,47 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
   QuizType _type = QuizType.quiz;
   bool _randomize = false;
   bool _saving = false;
+  bool _loading = false;
+  bool _hasSubmissions = false;
+  String? _loadError;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isEditing) _loadForEdit();
+  }
+
+  Future<void> _loadForEdit() async {
+    setState(() => _loading = true);
+    try {
+      final edit = await ref
+          .read(lectureContentRepositoryProvider)
+          .getQuizForEdit(widget.quizId!);
+      if (!mounted) return;
+      final quiz = edit.quiz;
+      setState(() {
+        _title.text = quiz.title;
+        _minutes.text = '${quiz.timeLimitMinutes}';
+        _type = quiz.type;
+        _randomize = quiz.randomizeQuestions;
+        _hasSubmissions = edit.hasSubmissions;
+        for (final question in _questions) {
+          question.dispose();
+        }
+        _questions
+          ..clear()
+          ..addAll(quiz.questions.map(_QuestionFields.fromQuestion));
+        if (_questions.isEmpty) _questions.add(_QuestionFields());
+        _loading = false;
+      });
+    } on AppFailure catch (failure) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = failure.message;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -35,56 +89,138 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('إنشاء اختبار')),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          TextField(
-            controller: _title,
-            decoration: const InputDecoration(labelText: 'عنوان الاختبار'),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<QuizType>(
-            initialValue: _type,
-            decoration: const InputDecoration(labelText: 'النوع'),
-            items: [
-              for (final type in QuizType.values)
-                DropdownMenuItem(value: type, child: Text(type.label)),
-            ],
-            onChanged: (value) {
-              if (value != null) setState(() => _type = value);
-            },
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _minutes,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'المدة بالدقائق'),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            value: _randomize,
-            title: const Text('ترتيب عشوائي للأسئلة'),
-            onChanged: (value) => setState(() => _randomize = value),
-          ),
-          for (var index = 0; index < _questions.length; index++)
-            _questionCard(index),
-          OutlinedButton.icon(
-            onPressed: () => setState(() => _questions.add(_QuestionFields())),
-            icon: const Icon(Icons.add),
-            label: const Text('إضافة سؤال'),
-          ),
-          const SizedBox(height: 12),
-          FilledButton(
-            onPressed: _saving ? null : _save,
-            child: Text(_saving ? 'جارٍ الحفظ...' : 'حفظ الاختبار'),
-          ),
-        ],
+  Widget build(BuildContext context) {
+    final colors = BorhanColors.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.isEditing ? 'تعديل الاختبار' : 'إنشاء اختبار'),
       ),
-    ),
-  );
+      body: SafeArea(
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _loadError != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(_loadError!, textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: _loadForEdit,
+                        child: const Text('حاول مرة أخرى'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : ListView(
+                padding: const EdgeInsets.all(20),
+                children: [
+                  if (_hasSubmissions) ...[
+                    Container(
+                      key: const Key('quiz-edit-submissions-warning'),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: colors.blueSoft,
+                        borderRadius: BorderRadius.circular(BorhanRadius.tile),
+                        border: Border.all(color: colors.gold),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.warning_amber_rounded,
+                            color: colors.goldDeep,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'خد بالك: فيه طلاب سلّموا الاختبار ده بالفعل. '
+                              'نتائجهم ودرجاتهم وفتح المحاضرة اللي بعدها '
+                              '(أكتر من 70٪) هتفضل ثابتة زي ما هي، والتعديل '
+                              'ده هيتطبق على اللي لسه ما سلّمش بس.',
+                              style: TextStyle(
+                                color: colors.ink,
+                                fontWeight: FontWeight.w600,
+                                height: 1.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  TextField(
+                    controller: _title,
+                    decoration: const InputDecoration(
+                      labelText: 'عنوان الاختبار',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (widget.isEditing)
+                    InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'النوع (مقفول)',
+                        helperText: 'النوع ما بيتغيّرش بعد الإنشاء.',
+                      ),
+                      child: Text(_type.label),
+                    )
+                  else
+                    DropdownButtonFormField<QuizType>(
+                      initialValue: _type,
+                      decoration: const InputDecoration(labelText: 'النوع'),
+                      items: [
+                        for (final type in QuizType.values)
+                          DropdownMenuItem(
+                            value: type,
+                            child: Text(type.label),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) setState(() => _type = value);
+                      },
+                    ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _minutes,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'المدة بالدقائق',
+                    ),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _randomize,
+                    title: const Text('ترتيب عشوائي للأسئلة'),
+                    onChanged: (value) => setState(() => _randomize = value),
+                  ),
+                  for (var index = 0; index < _questions.length; index++)
+                    _questionCard(index),
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        setState(() => _questions.add(_QuestionFields())),
+                    icon: const Icon(Icons.add),
+                    label: const Text('إضافة سؤال'),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: _saving ? null : _save,
+                    child: Text(
+                      _saving
+                          ? 'جارٍ الحفظ...'
+                          : widget.isEditing
+                          ? 'حفظ التعديل'
+                          : 'حفظ الاختبار',
+                    ),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
 
   Widget _questionCard(int index) {
     final question = _questions[index];
@@ -157,7 +293,10 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
 
   Future<void> _save() async {
     final minutes = int.tryParse(_minutes.text.trim());
-    if (_title.text.trim().isEmpty || minutes == null || minutes < 1) {
+    if (_title.text.trim().isEmpty ||
+        minutes == null ||
+        minutes < 1 ||
+        minutes > 600) {
       _showMessage('أدخل عنوانًا ومدة صحيحة.');
       return;
     }
@@ -184,7 +323,10 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
       }
       questions.add(
         QuizQuestion(
-          id: 'q${index + 1}',
+          // An edited question keeps its id, so answers already handed in
+          // still point at it in the archived version. A new question gets
+          // an id no deleted question ever had.
+          id: fields.id ?? 'q${DateTime.now().microsecondsSinceEpoch}-$index',
           text: fields.text.text.trim(),
           type: fields.type,
           options: options,
@@ -196,18 +338,32 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
 
     setState(() => _saving = true);
     try {
-      await ref
-          .read(lectureContentRepositoryProvider)
-          .createQuiz(
-            lectureId: widget.lectureId,
-            title: _title.text,
-            type: _type,
-            timeLimitMinutes: minutes,
-            randomizeQuestions: _randomize,
-            questions: questions,
-          );
+      final repository = ref.read(lectureContentRepositoryProvider);
+      if (widget.isEditing) {
+        await repository.updateQuiz(
+          quizId: widget.quizId!,
+          title: _title.text,
+          timeLimitMinutes: minutes,
+          randomizeQuestions: _randomize,
+          questions: questions,
+        );
+      } else {
+        await repository.createQuiz(
+          lectureId: widget.lectureId,
+          title: _title.text,
+          type: _type,
+          timeLimitMinutes: minutes,
+          randomizeQuestions: _randomize,
+          questions: questions,
+        );
+      }
       ref.invalidate(lectureQuizzesProvider(widget.lectureId));
-      if (mounted) context.pop(true);
+      if (widget.isEditing) {
+        ref.invalidate(quizByIdProvider(widget.quizId!));
+      }
+      if (mounted && (GoRouter.maybeOf(context)?.canPop() ?? false)) {
+        context.pop(true);
+      }
     } on AppFailure catch (failure) {
       _showMessage(failure.message);
     } finally {
@@ -219,11 +375,28 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
 }
 
 class _QuestionFields {
-  final text = TextEditingController();
-  final options = TextEditingController();
-  final answer = TextEditingController();
-  final points = TextEditingController(text: '1');
-  QuizQuestionType type = QuizQuestionType.multipleChoice;
+  _QuestionFields()
+    : id = null,
+      text = TextEditingController(),
+      options = TextEditingController(),
+      answer = TextEditingController(),
+      points = TextEditingController(text: '1'),
+      type = QuizQuestionType.multipleChoice;
+
+  _QuestionFields.fromQuestion(QuizQuestion question)
+    : id = question.id,
+      text = TextEditingController(text: question.text),
+      options = TextEditingController(text: question.options.join('\n')),
+      answer = TextEditingController(text: question.correctAnswer),
+      points = TextEditingController(text: '${question.points}'),
+      type = question.type;
+
+  final String? id;
+  final TextEditingController text;
+  final TextEditingController options;
+  final TextEditingController answer;
+  final TextEditingController points;
+  QuizQuestionType type;
 
   void dispose() {
     text.dispose();
