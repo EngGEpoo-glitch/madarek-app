@@ -1,3 +1,5 @@
+import '../drive_image_link.dart';
+
 enum QuizType { quiz, exam, homework }
 
 enum QuizQuestionType { multipleChoice, shortAnswer }
@@ -15,6 +17,7 @@ class QuizQuestion {
     required this.options,
     required this.correctAnswer,
     required this.points,
+    this.imageDriveId,
   });
 
   final String id;
@@ -24,6 +27,17 @@ class QuizQuestion {
   final String correctAnswer;
   final int points;
 
+  /// The Google Drive file id of the question's image, when the teacher
+  /// attached one. Only the id is stored, never the share link; the
+  /// display address is rebuilt from the id on a fixed Drive host. The
+  /// question text may be empty when an image carries the question.
+  final String? imageDriveId;
+
+  bool get hasImage => isDriveFileId(imageDriveId);
+
+  /// Where the image renders from, or null when there is no usable image.
+  String? get imageDisplayUrl => driveImageDisplayUrl(imageDriveId);
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'text': text,
@@ -31,6 +45,7 @@ class QuizQuestion {
     'options': options,
     'correctAnswer': correctAnswer,
     'points': points,
+    if (hasImage) 'imageDriveId': imageDriveId,
   };
 
   /// The question as students are allowed to see it: no answer key.
@@ -40,6 +55,7 @@ class QuizQuestion {
     'type': type.name,
     'options': options,
     'points': points,
+    if (hasImage) 'imageDriveId': imageDriveId,
   };
 
   /// The same question with its answer key filled in, for the teacher's view of
@@ -51,6 +67,7 @@ class QuizQuestion {
     options: options,
     correctAnswer: answer,
     points: points,
+    imageDriveId: imageDriveId,
   );
 
   factory QuizQuestion.fromJson(Map<String, dynamic> json) => QuizQuestion(
@@ -62,6 +79,11 @@ class QuizQuestion {
         .toList(),
     correctAnswer: json['correctAnswer'] as String? ?? '',
     points: (json['points'] as num?)?.toInt() ?? 0,
+    // Anything that is not a Drive file id is dropped here, so a stored
+    // value can never become an arbitrary image address.
+    imageDriveId: isDriveFileId(json['imageDriveId'] as String?)
+        ? json['imageDriveId'] as String
+        : null,
   );
 }
 

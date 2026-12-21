@@ -162,8 +162,9 @@ Widget _app(_EditRepository repository, Widget home, ThemeMode mode) =>
             GoRoute(path: '/', builder: (context, state) => home),
             GoRoute(
               path: '/lectures/:lectureId/quizzes/:quizId/edit',
-              builder: (context, state) =>
-                  const Scaffold(body: Center(child: Text('شاشة التعديل'))),
+              builder: (context, state) => const Scaffold(
+                body: Center(child: Text('شاشة التعديل')),
+              ),
             ),
           ],
         ),

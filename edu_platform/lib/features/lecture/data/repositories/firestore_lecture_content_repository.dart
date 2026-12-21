@@ -461,7 +461,11 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         questions.any(
           (question) =>
               question.id.isEmpty ||
-              question.text.trim().isEmpty ||
+              // The text may be empty when an image carries the question,
+              // but one of the two must be there, and an image id must be
+              // a Drive file id and nothing else.
+              (question.text.trim().isEmpty && !question.hasImage) ||
+              (question.imageDriveId != null && !question.hasImage) ||
               question.correctAnswer.trim().isEmpty ||
               question.points < 1 ||
               (question.type == QuizQuestionType.multipleChoice &&

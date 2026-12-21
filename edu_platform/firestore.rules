@@ -1117,6 +1117,14 @@ service cloud.firestore {
     // ------------------------------------------------------------------
     // Quizzes and submissions
     // ------------------------------------------------------------------
+    // A question may carry a Google Drive image as an `imageDriveId`
+    // inside the questions list. Rules cannot walk a list of maps, so the
+    // id itself is not checked here; the least-privilege boundary is the
+    // one already around the whole document: only the owning teacher
+    // creates or edits a quiz, and the app rebuilds the display address
+    // from a validated file id on a fixed Drive host, dropping anything
+    // that is not an id. No new collection, read or write opens for the
+    // image, and the share link itself is never stored.
     function teacherCanCreateQuiz() {
       let data = request.resource.data;
       let lecture = get(lecturePath(data.lectureId)).data;

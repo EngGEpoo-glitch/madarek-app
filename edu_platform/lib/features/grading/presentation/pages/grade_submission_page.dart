@@ -18,6 +18,7 @@ import '../../../exam/presentation/widgets/exam_exit_notice.dart';
 import '../providers/grading_providers.dart';
 import '../../../../shared/utils/date_label.dart';
 import '../widgets/grading_labels.dart';
+import '../../../lecture/presentation/widgets/question_image.dart';
 
 /// One submission, question by question: the student's answer next to the
 /// model answer, the automatic result, and a mark the teacher sets or overrides.
@@ -251,7 +252,10 @@ class _SubmissionHeader extends StatelessWidget {
                 Expanded(
                   child: Text(
                     'سُلّم في ${formatDateTimeAr(submission.submittedAt)}',
-                    style: TextStyle(fontSize: 11, color: BorhanColors.of(context).faint),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: BorhanColors.of(context).faint,
+                    ),
                   ),
                 ),
               ],
@@ -313,12 +317,21 @@ class _QuestionCard extends StatelessWidget {
                 ),
                 Text(
                   pointsLabel(question.points),
-                  style: TextStyle(fontSize: 12, color: BorhanColors.of(context).faint),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: BorhanColors.of(context).faint,
+                  ),
                 ),
               ],
             ),
-            const SizedBox(height: 6),
-            Text(question.text),
+            if (question.text.trim().isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(question.text),
+            ],
+            if (question.hasImage) ...[
+              const SizedBox(height: 10),
+              QuestionImage(imageDriveId: question.imageDriveId),
+            ],
             const SizedBox(height: 10),
             Container(
               width: double.infinity,
@@ -335,14 +348,19 @@ class _QuestionCard extends StatelessWidget {
                 children: [
                   Text(
                     'إجابة الطالب',
-                    style: TextStyle(fontSize: 11, color: BorhanColors.of(context).muted),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: BorhanColors.of(context).muted,
+                    ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     answer.isEmpty ? 'لم يجب' : answer,
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
-                      color: answer.isEmpty ? BorhanColors.of(context).faint : null,
+                      color: answer.isEmpty
+                          ? BorhanColors.of(context).faint
+                          : null,
                     ),
                   ),
                 ],

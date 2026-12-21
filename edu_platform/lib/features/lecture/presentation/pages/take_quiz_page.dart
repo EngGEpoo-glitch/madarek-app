@@ -17,6 +17,7 @@ import '../../../exam/data/exam_start_repository.dart';
 import '../../../exam/presentation/widgets/exam_guard.dart';
 import '../../../celebration/presentation/widgets/full_marks_celebration.dart';
 import '../../../student/presentation/providers/xp_providers.dart';
+import '../widgets/question_image.dart';
 
 class TakeQuizPage extends ConsumerStatefulWidget {
   const TakeQuizPage({super.key, required this.quizId});
@@ -194,9 +195,18 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '${index + 1}. ${question.text} (${question.points} درجة)',
+            question.text.trim().isEmpty
+                ? '${index + 1}. (${question.points} درجة)'
+                : '${index + 1}. ${question.text} (${question.points} درجة)',
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
+          // The image sits above the choices, view-only: tap zooms inside
+          // the app, and the Drive link itself is never shown.
+          if (question.hasImage) ...[
+            const SizedBox(height: 10),
+            QuestionImage(imageDriveId: question.imageDriveId),
+            const SizedBox(height: 6),
+          ],
           if (question.type == QuizQuestionType.multipleChoice)
             RadioGroup<String>(
               groupValue: _answers[question.id],
