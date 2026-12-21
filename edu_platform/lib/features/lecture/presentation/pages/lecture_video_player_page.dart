@@ -16,6 +16,7 @@ import '../../../../shared/models/xp_award.dart';
 import '../../../student/presentation/providers/xp_providers.dart';
 import '../../../attendance/domain/attendance.dart';
 import '../../../attendance/presentation/attendance_form_dialog.dart';
+import '../../../student/presentation/providers/student_providers.dart';
 
 class VideoPlayerRouteArgs {
   const VideoPlayerRouteArgs({
@@ -388,6 +389,17 @@ class _LectureVideoPlayerPageState
                   if (_youtubeId != null)
                     YoutubeLecturePlayer(
                       videoId: _youtubeId!,
+                      // The watermark carries the student's code only —
+                      // never the name. A preview that is not tracking a
+                      // student (a teacher's) passes no code and the
+                      // player shows its brand fallback instead.
+                      studentCode: widget.arguments.trackProgress
+                          ? ref
+                                .watch(currentStudentProvider)
+                                .asData
+                                ?.value
+                                .activationCode
+                          : null,
                       onPosition: widget.arguments.trackProgress
                           ? _onEmbeddedPosition
                           : null,
