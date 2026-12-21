@@ -202,6 +202,16 @@ await check('owner clears an already-clear quiz flag',
     hasQuiz: false, updatedAt: serverTimestamp(),
   }), false);
 
+// Records that only go with their parent are never deleted on their own,
+// even by the owner: attendance with its lecture, the archive and the
+// answer key with their quiz.
+await check('owner deletes attendance on its own',
+  () => deleteDoc(doc(teacher, 'attendance', `${STUDENT}_${L2}`)), false);
+await check('owner deletes the quiz archive on its own',
+  () => deleteDoc(doc(teacher, 'quizzes', QUIZ, 'versions', '1')), false);
+await check('owner deletes an answer key on its own',
+  () => deleteDoc(doc(teacher, 'quizzes', QUIZ, 'answerKey', 'q1')), false);
+
 // The app reads the exam trail by quiz before deleting it.
 await check('owner lists exam exits for their quiz',
   () => getDocs(query(
@@ -215,11 +225,11 @@ await check("another teacher lists exam exits for the quiz",
   )), false);
 
 // The owner's cascade: everything hanging off the lecture and its quiz,
-// including records that were never written for this student.
+// including records that were never written for this student. Attendance
+// is not here: it only goes in the batch that deletes the lecture itself.
 await check('owner deletes the lecture trail in one batch', () => {
   const batch = writeBatch(teacher);
   batch.delete(doc(teacher, 'submissions', 'sub-1'));
-  batch.delete(doc(teacher, 'attendance', `${STUDENT}_${L2}`));
   batch.delete(doc(teacher, 'questions', 'question-1'));
   batch.delete(doc(teacher, 'lectures', L2, 'files', 'file-1'));
   batch.delete(doc(teacher, 'quizzes', QUIZ, 'answerKey', 'q1'));
@@ -235,12 +245,14 @@ await check('owner deletes the lecture trail in one batch', () => {
   return batch.commit();
 }, true);
 
-// Re-linking the chain and deleting the lecture land together.
+// Re-linking the chain, deleting the lecture and its attendance land
+// together: attendance only goes with the lecture itself.
 await check('owner re-links the next lecture and deletes the lecture', () => {
   const batch = writeBatch(teacher);
   batch.update(doc(teacher, 'lectures', L3), {
     sequence: 2, previousLectureId: L1, updatedAt: serverTimestamp(),
   });
+  batch.delete(doc(teacher, 'attendance', `${STUDENT}_${L2}`));
   batch.delete(doc(teacher, 'lectures', L2));
   return batch.commit();
 }, true);
