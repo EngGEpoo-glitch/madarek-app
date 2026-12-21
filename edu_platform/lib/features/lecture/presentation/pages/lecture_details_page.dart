@@ -23,6 +23,7 @@ import '../../../../shared/models/lecture_quiz.dart';
 import '../../domain/lecture_gate.dart';
 import '../../domain/lecture_timeline.dart';
 import '../widgets/lecture_timeline.dart';
+import '../widgets/owner_item_actions.dart';
 import 'lecture_video_player_page.dart';
 
 class LectureDetailsPage extends ConsumerWidget {
@@ -786,6 +787,7 @@ class _LectureQuizzesTab extends ConsumerWidget {
             ?.watchedPercent ??
         0;
     final quizOpen = isTeacher || quizUnlocked(watchedPercent);
+    final user = ref.watch(authControllerProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -844,25 +846,157 @@ class _LectureQuizzesTab extends ConsumerWidget {
                         quiz: quiz,
                         locked: !quizOpen,
                         editForTeacher: isTeacher,
+                        // A teacher tapping their quiz goes to its editor;
+                        // the long-press menu (open / edit / delete) is the
+                        // owning teacher's alone, and open is the preview.
                         onTap: isTeacher
-                            ? () async {
-                                final edited = await context.push<bool>(
-                                  '/lectures/${lecture.id}/quizzes/${quiz.id}/edit',
-                                );
-                                if (edited == true) {
-                                  ref.invalidate(
-                                    lectureQuizzesProvider(lecture.id),
-                                  );
-                                }
-                              }
+                            ? () => _editQuiz(context, ref, quiz)
                             : !quizOpen
                             ? null
                             : () => context.push('/quizzes/${quiz.id}'),
+                        onLongPress:
+                            isTeacher &&
+                                user?.role == UserRole.teacher &&
+                                quiz.teacherId == user?.id
+                            ? () => _ownerActions(context, ref, quiz)
+                            : null,
                       ),
                   ],
                 ),
         ),
       ],
+    );
+  }
+
+  Future<void> _ownerActions(
+    BuildContext context,
+    WidgetRef ref,
+    LectureQuiz quiz,
+  ) async {
+    final action = await showOwnerItemMenu(context, title: quiz.title);
+    if (!context.mounted || action == null) return;
+    switch (action) {
+      case OwnerItemAction.open:
+        await _previewQuiz(context, quiz);
+      case OwnerItemAction.edit:
+        await _editQuiz(context, ref, quiz);
+      case OwnerItemAction.delete:
+        final confirmed = await confirmOwnerDelete(
+          context,
+          title: quiz.title,
+          consequences: quizDeleteConsequences,
+        );
+        if (!confirmed || !context.mounted) return;
+        try {
+          await ref.read(lectureContentRepositoryProvider).deleteQuiz(quiz.id);
+          ref.invalidate(lectureQuizzesProvider(lecture.id));
+          ref.invalidate(lectureByIdProvider(lecture.id));
+          if (context.mounted) {
+            showAppMessage(context, 'حُذف الاختبار.');
+          }
+        } on AppFailure catch (failure) {
+          if (context.mounted) showAppMessage(context, failure.message);
+        }
+    }
+  }
+
+  /// Quiz editing opens the real editor (batch 4): title, time,
+  /// randomization, questions, answers and marks, archived by version so
+  /// hand-ins and the >70% gate never change retroactively.
+  Future<void> _editQuiz(
+    BuildContext context,
+    WidgetRef ref,
+    LectureQuiz quiz,
+  ) async {
+    final edited = await context.push<bool>(
+      '/lectures/${lecture.id}/quizzes/${quiz.id}/edit',
+    );
+    if (edited == true) {
+      ref.invalidate(lectureQuizzesProvider(lecture.id));
+    }
+  }
+
+  /// The teacher's read-only look at their own quiz: its questions and
+  /// options as the student sees them. The answer key of an exam or
+  /// homework never leaves its teacher-only subcollection, so it is not
+  /// shown here; a practice quiz carries its answers in the document and
+  /// they are marked.
+  Future<void> _previewQuiz(BuildContext context, LectureQuiz quiz) {
+    final colors = BorhanColors.of(context);
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: colors.card,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(BorhanRadius.sheet),
+        ),
+      ),
+      builder: (context) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.85,
+          ),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+            shrinkWrap: true,
+            children: [
+              Text(
+                quiz.title,
+                style: BorhanType.cardTitle.copyWith(color: colors.ink),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${quiz.type.label} • ${quiz.timeLimitMinutes} دقيقة • '
+                '${quiz.totalScore} درجة • ${quiz.questions.length} سؤال',
+                style: BorhanType.secondary.copyWith(color: colors.muted),
+              ),
+              const SizedBox(height: 14),
+              for (final (index, question) in quiz.questions.indexed) ...[
+                Text(
+                  '${index + 1}. ${question.text}',
+                  style: BorhanType.body.copyWith(color: colors.ink),
+                ),
+                for (final option in question.options)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(0, 4, 18, 0),
+                    child: Row(
+                      children: [
+                        Icon(
+                          option == question.correctAnswer &&
+                                  question.correctAnswer.isNotEmpty
+                              ? Icons.check_circle_rounded
+                              : Icons.circle_outlined,
+                          size: 16,
+                          color:
+                              option == question.correctAnswer &&
+                                  question.correctAnswer.isNotEmpty
+                              ? colors.success
+                              : colors.muted,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            option,
+                            style: BorhanType.bodySmall.copyWith(
+                              color: colors.muted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 14),
+              ],
+              if (quiz.type != QuizType.quiz)
+                Text(
+                  'الإجابات الصحيحة محفوظة بأمان ولا تظهر هنا.',
+                  style: BorhanType.secondary.copyWith(color: colors.muted),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -871,12 +1005,14 @@ class _QuizTile extends StatelessWidget {
   const _QuizTile({
     required this.quiz,
     this.onTap,
+    this.onLongPress,
     this.locked = false,
     this.editForTeacher = false,
   });
 
   final LectureQuiz quiz;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final bool locked;
 
   /// In the teacher's list the tile is the way into the editor, so it says
@@ -914,6 +1050,7 @@ class _QuizTile extends StatelessWidget {
             ? null
             : const Icon(Icons.chevron_left_rounded),
         onTap: onTap,
+        onLongPress: onLongPress,
       ),
     );
   }
