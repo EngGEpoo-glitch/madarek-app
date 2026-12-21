@@ -77,46 +77,49 @@ Future<void> _close(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('a failed hand-in keeps the answers and retries the same attempt', (
-    tester,
-  ) async {
-    final content = _FailingHandIn();
-    await _open(tester, _page(content));
+  testWidgets(
+    'a failed hand-in keeps the answers and retries the same attempt',
+    (tester) async {
+      final content = _FailingHandIn();
+      await _open(tester, _page(content));
 
-    await tester.tap(find.text('٤'));
-    await tester.pump();
-    await tester.tap(find.text('تسليم الإجابات'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.text('٤'));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('submit-quiz')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('confirm-submit')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
-    // The failure is said out loud.
-    expect(find.text('تعذر تسليم الاختبار.'), findsOneWidget);
+      // The failure is said out loud.
+      expect(find.text('تعذر تسليم الاختبار.'), findsOneWidget);
 
-    // The answer is still chosen and the hand-in can be tried again.
-    final answer = tester.widget<RadioListTile<String>>(
-      find.widgetWithText(RadioListTile<String>, '٤'),
-    );
-    expect(answer.value, '٤');
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'تسليم الإجابات'),
-          )
-          .onPressed,
-      isNotNull,
-    );
+      // The answer is still chosen and the hand-in can be tried again.
+      final answer = tester.widget<RadioListTile<String>>(
+        find.widgetWithText(RadioListTile<String>, '٤'),
+      );
+      expect(answer.value, '٤');
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'التسليم'))
+            .onPressed,
+        isNotNull,
+      );
 
-    await tester.tap(find.text('تسليم الإجابات'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.byKey(const Key('submit-quiz')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('confirm-submit')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
-    // Two attempts, the same answers, the same attempt id: the retry writes the
-    // same document instead of handing the work in a second time.
-    expect(content.attemptIds.length, 2);
-    expect(content.attemptIds.first, isNotNull);
-    expect(content.attemptIds.first, content.attemptIds.last);
-    expect(content.sentAnswers.last, {'q1': '٤'});
+      // Two attempts, the same answers, the same attempt id: the retry writes the
+      // same document instead of handing the work in a second time.
+      expect(content.attemptIds.length, 2);
+      expect(content.attemptIds.first, isNotNull);
+      expect(content.attemptIds.first, content.attemptIds.last);
+      expect(content.sentAnswers.last, {'q1': '٤'});
 
-    await _close(tester);
-  });
+      await _close(tester);
+    },
+  );
 }

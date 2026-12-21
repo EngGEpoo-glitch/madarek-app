@@ -112,28 +112,31 @@ Future<void> _close(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('an answer written before the app closed comes back with its attempt', (
-    tester,
-  ) async {
-    final drafts = InMemoryAnswerDraftStore();
-    await drafts.save(owner: 'student-a', draft: _draft('٤'));
-    final content = _RecordingHandIn();
+  testWidgets(
+    'an answer written before the app closed comes back with its attempt',
+    (tester) async {
+      final drafts = InMemoryAnswerDraftStore();
+      await drafts.save(owner: 'student-a', draft: _draft('٤'));
+      final content = _RecordingHandIn();
 
-    await _open(tester, _page(content: content, drafts: drafts));
+      await _open(tester, _page(content: content, drafts: drafts));
 
-    final restored = tester.widget<RadioListTile<String>>(
-      find.widgetWithText(RadioListTile<String>, '٤'),
-    );
-    expect(restored.value, '٤');
+      final restored = tester.widget<RadioListTile<String>>(
+        find.widgetWithText(RadioListTile<String>, '٤'),
+      );
+      expect(restored.value, '٤');
 
-    await tester.tap(find.text('تسليم الإجابات'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byKey(const Key('submit-quiz')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('confirm-submit')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
 
-    // The attempt that survived the closing is the attempt that is handed in.
-    expect(content.attemptIds, ['attempt-7']);
-    await _close(tester);
-  });
+      // The attempt that survived the closing is the attempt that is handed in.
+      expect(content.attemptIds, ['attempt-7']);
+      await _close(tester);
+    },
+  );
 
   testWidgets('a draft belongs to the account that wrote it', (tester) async {
     final drafts = InMemoryAnswerDraftStore();
@@ -172,7 +175,9 @@ void main() {
 
     await tester.tap(find.text('٤'));
     await tester.pump();
-    await tester.tap(find.text('تسليم الإجابات'));
+    await tester.tap(find.byKey(const Key('submit-quiz')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('confirm-submit')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
@@ -180,13 +185,17 @@ void main() {
     await _close(tester);
   });
 
-  testWidgets('an unconfirmed hand-in says so and keeps the answers', (tester) async {
+  testWidgets('an unconfirmed hand-in says so and keeps the answers', (
+    tester,
+  ) async {
     final drafts = InMemoryAnswerDraftStore();
     await _open(tester, _page(content: _UnconfirmedHandIn(), drafts: drafts));
 
     await tester.tap(find.text('٤'));
     await tester.pump();
-    await tester.tap(find.text('تسليم الإجابات'));
+    await tester.tap(find.byKey(const Key('submit-quiz')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('confirm-submit')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
@@ -200,13 +209,17 @@ void main() {
     await _close(tester);
   });
 
-  testWidgets('a refused hand-in says it failed and keeps the answers', (tester) async {
+  testWidgets('a refused hand-in says it failed and keeps the answers', (
+    tester,
+  ) async {
     final drafts = InMemoryAnswerDraftStore();
     await _open(tester, _page(content: _FailingHandIn(), drafts: drafts));
 
     await tester.tap(find.text('٤'));
     await tester.pump();
-    await tester.tap(find.text('تسليم الإجابات'));
+    await tester.tap(find.byKey(const Key('submit-quiz')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('confirm-submit')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
@@ -219,7 +232,9 @@ void main() {
     await _close(tester);
   });
 
-  testWidgets('the draft is removed once the hand-in is confirmed', (tester) async {
+  testWidgets('the draft is removed once the hand-in is confirmed', (
+    tester,
+  ) async {
     final drafts = InMemoryAnswerDraftStore();
     await _open(tester, _page(content: _RecordingHandIn(), drafts: drafts));
 
@@ -227,7 +242,9 @@ void main() {
     await tester.pump();
     expect(await drafts.read(owner: 'student-a', quizId: 'quiz-1'), isNotNull);
 
-    await tester.tap(find.text('تسليم الإجابات'));
+    await tester.tap(find.byKey(const Key('submit-quiz')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('confirm-submit')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 

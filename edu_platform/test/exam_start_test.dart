@@ -45,8 +45,7 @@ class _QuizContent extends MockLectureContentRepository {
     required String quizId,
     required Map<String, String> answers,
     String? attemptId,
-  }) async =>
-      const QuizSubmissionResult(submissionId: 'sub-1', totalScore: 1);
+  }) async => const QuizSubmissionResult(submissionId: 'sub-1', totalScore: 1);
 }
 
 /// A start that comes back with no time on it, which is what a swallowed
@@ -162,7 +161,7 @@ void main() {
     );
 
     expect(find.text('سلّمت هذا الاختبار بالفعل'), findsOneWidget);
-    expect(find.text('تسليم الإجابات'), findsNothing);
+    expect(find.text('التسليم'), findsNothing);
 
     await _close(tester);
   });
@@ -180,7 +179,7 @@ void main() {
     );
 
     expect(find.text('انتهى وقت الاختبار'), findsOneWidget);
-    expect(find.text('تسليم الإجابات'), findsNothing);
+    expect(find.text('التسليم'), findsNothing);
 
     await _close(tester);
   });
@@ -199,7 +198,7 @@ void main() {
 
     // Ten minutes allowed, two already spent: about eight are left.
     expect(find.textContaining('07:5'), findsOneWidget);
-    expect(find.text('تسليم الإجابات'), findsOneWidget);
+    expect(find.text('التسليم'), findsOneWidget);
 
     await _close(tester);
   });
@@ -211,7 +210,7 @@ void main() {
 
     expect(find.text('تعذر بدء الاختبار'), findsOneWidget);
     expect(find.text('حاول مرة أخرى'), findsOneWidget);
-    expect(find.text('تسليم الإجابات'), findsNothing);
+    expect(find.text('التسليم'), findsNothing);
 
     await _close(tester);
   });
@@ -229,7 +228,7 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
 
     expect(find.text('بدون وقت'), findsOneWidget);
-    expect(find.text('تسليم الإجابات'), findsOneWidget);
+    expect(find.text('التسليم'), findsOneWidget);
 
     await _close(tester);
   });
@@ -240,7 +239,7 @@ void main() {
     await _open(tester, _page(starts: _EmptyStarts()));
 
     expect(find.text('تعذر بدء الاختبار'), findsOneWidget);
-    expect(find.text('تسليم الإجابات'), findsNothing);
+    expect(find.text('التسليم'), findsNothing);
 
     await _close(tester);
   });
@@ -249,11 +248,14 @@ void main() {
     final starts = InMemoryExamStartRepository(startedAt: DateTime.now());
     await _open(
       tester,
-      _page(starts: starts, content: _QuizContent(type: QuizType.quiz)),
+      _page(
+        starts: starts,
+        content: _QuizContent(type: QuizType.quiz),
+      ),
     );
 
     expect(starts.started, isEmpty);
-    expect(find.text('تسليم الإجابات'), findsOneWidget);
+    expect(find.text('التسليم'), findsOneWidget);
 
     await _close(tester);
   });
