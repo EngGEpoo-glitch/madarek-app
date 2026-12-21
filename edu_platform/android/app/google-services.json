@@ -22,6 +22,14 @@
           }
         },
         {
+          "client_id": "254503644674-9l26cd43o9okr9j56gjhlotmc69puros.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.madarek.edu",
+            "certificate_hash": "0256f4bf8ed6c52819f24a24707105ae78b94e8c"
+          }
+        },
+        {
           "client_id": "254503644674-g640rnracs78vv8leo4j0207al17qavk.apps.googleusercontent.com",
           "client_type": 3
         }
