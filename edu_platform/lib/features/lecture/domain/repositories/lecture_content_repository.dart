@@ -11,6 +11,20 @@ abstract interface class LectureContentRepository {
 
   Future<Lecture> getLecture(String lectureId);
 
+  /// Deletes a lecture the signed-in teacher owns, with everything that
+  /// hangs off it: its quizzes and their results, its files, its questions,
+  /// its attendance records, and every student's progress in it. The
+  /// lectures after it are re-linked so their gate answers to the previous
+  /// surviving lecture. XP awards are never touched: points a student
+  /// already earned stay earned. The rules refuse this for anyone but the
+  /// owning teacher (and the admin).
+  Future<void> deleteLecture(String lectureId);
+
+  /// Deletes a quiz the signed-in teacher owns, with every student's result
+  /// in it. If it was the lecture's last quiz, the lecture stops gating the
+  /// next one on a quiz that no longer exists. XP awards stay.
+  Future<void> deleteQuiz(String quizId);
+
   Future<void> saveVideoUrl(String lectureId, String videoUrl);
 
   /// The owning teacher renames the lecture and replaces (or clears) its
