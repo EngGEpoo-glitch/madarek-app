@@ -16,6 +16,7 @@ import '../../../../shared/models/xp_award.dart';
 import '../../../student/presentation/providers/xp_providers.dart';
 import '../../../attendance/domain/attendance.dart';
 import '../../../attendance/presentation/attendance_form_dialog.dart';
+import '../../../exam/presentation/widgets/secure_screen_scope.dart';
 import '../../../student/presentation/providers/student_providers.dart';
 
 class VideoPlayerRouteArgs {
@@ -376,152 +377,162 @@ class _LectureVideoPlayerPageState
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('فيديو المحاضرة')),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 900),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  if (_youtubeId != null)
-                    YoutubeLecturePlayer(
-                      videoId: _youtubeId!,
-                      // The watermark carries the student's code only —
-                      // never the name. A preview that is not tracking a
-                      // student (a teacher's) passes no code and the
-                      // player shows its brand fallback instead.
-                      studentCode: widget.arguments.trackProgress
-                          ? ref
-                                .watch(currentStudentProvider)
-                                .asData
-                                ?.value
-                                .activationCode
-                          : null,
-                      onPosition: widget.arguments.trackProgress
-                          ? _onEmbeddedPosition
-                          : null,
-                    )
-                  else
-                    AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: ColoredBox(
-                        color: Colors.black,
-                        child: _linkOnly
-                            ? _ExternalVideoNotice(
-                                url: widget.arguments.videoUrl,
-                                note: _linkNote,
-                              )
-                            : _error != null
-                            ? Center(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(20),
-                                  child: Text(
-                                    _error!,
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(color: Colors.white),
+    // Screenshots and screen recording are blocked for exactly as long as
+    // this screen is open, and nowhere else in the app. The scope clears
+    // the flag when the screen leaves; a second phone pointed at the
+    // screen is beyond what any window flag can stop.
+    return SecureScreenScope(
+      child: Scaffold(
+        appBar: AppBar(title: const Text('فيديو المحاضرة')),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 900),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    if (_youtubeId != null)
+                      YoutubeLecturePlayer(
+                        videoId: _youtubeId!,
+                        // The watermark carries the student's code only —
+                        // never the name. A preview that is not tracking a
+                        // student (a teacher's) passes no code and the
+                        // player shows its brand fallback instead.
+                        studentCode: widget.arguments.trackProgress
+                            ? ref
+                                  .watch(currentStudentProvider)
+                                  .asData
+                                  ?.value
+                                  .activationCode
+                            : null,
+                        onPosition: widget.arguments.trackProgress
+                            ? _onEmbeddedPosition
+                            : null,
+                      )
+                    else
+                      AspectRatio(
+                        aspectRatio: 16 / 9,
+                        child: ColoredBox(
+                          color: Colors.black,
+                          child: _linkOnly
+                              ? _ExternalVideoNotice(
+                                  url: widget.arguments.videoUrl,
+                                  note: _linkNote,
+                                )
+                              : _error != null
+                              ? Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(20),
+                                    child: Text(
+                                      _error!,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              )
-                            : _chewieController == null
-                            ? const Center(
-                                child: CircularProgressIndicator(
-                                  color: Colors.white,
-                                ),
-                              )
-                            : Chewie(controller: _chewieController!),
+                                )
+                              : _chewieController == null
+                              ? const Center(
+                                  child: CircularProgressIndicator(
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : Chewie(controller: _chewieController!),
+                        ),
                       ),
-                    ),
-                  if (widget.arguments.trackProgress) ...[
-                    const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        const Expanded(
+                    if (widget.arguments.trackProgress) ...[
+                      const SizedBox(height: 18),
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'تقدم المشاهدة',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          ValueListenableBuilder<double>(
+                            valueListenable: _progress,
+                            builder: (context, progress, _) =>
+                                Text('${(progress * 100).round()}٪'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      ValueListenableBuilder<double>(
+                        valueListenable: _progress,
+                        builder: (context, progress, _) =>
+                            LinearProgressIndicator(value: progress),
+                      ),
+                      if (_isSavingProgress)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 10),
+                          child: Text('جارٍ حفظ تقدمك...'),
+                        ),
+                      if (_progressSaved)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 10),
                           child: Text(
-                            'تقدم المشاهدة',
-                            style: TextStyle(fontWeight: FontWeight.w700),
+                            'اكتمل الفيديو المطلوب وفتحت المحاضرة التالية.',
                           ),
                         ),
-                        ValueListenableBuilder<double>(
-                          valueListenable: _progress,
-                          builder: (context, progress, _) =>
-                              Text('${(progress * 100).round()}٪'),
+                      if (_progressSaveAttempted &&
+                          !_progressSaved &&
+                          !_isSavingProgress)
+                        TextButton(
+                          onPressed: () => _saveProgress(
+                            _lastPositionSeconds,
+                            _lastDurationSeconds,
+                          ),
+                          child: const Text('إعادة محاولة حفظ التقدم'),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    ValueListenableBuilder<double>(
-                      valueListenable: _progress,
-                      builder: (context, progress, _) =>
-                          LinearProgressIndicator(value: progress),
-                    ),
-                    if (_isSavingProgress)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 10),
-                        child: Text('جارٍ حفظ تقدمك...'),
-                      ),
-                    if (_progressSaved)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 10),
-                        child: Text(
-                          'اكتمل الفيديو المطلوب وفتحت المحاضرة التالية.',
-                        ),
-                      ),
-                    if (_progressSaveAttempted &&
-                        !_progressSaved &&
-                        !_isSavingProgress)
-                      TextButton(
-                        onPressed: () => _saveProgress(
-                          _lastPositionSeconds,
-                          _lastDurationSeconds,
-                        ),
-                        child: const Text('إعادة محاولة حفظ التقدم'),
-                      ),
-                    if (_linkOnly)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: OutlinedButton.icon(
-                          onPressed: _progressSaved || _savingManualCompletion
-                              ? null
-                              : _completeManually,
-                          icon: const Icon(Icons.check_circle_outline_rounded),
-                          label: Text(
-                            _savingManualCompletion
-                                ? 'جارٍ الحفظ...'
-                                : 'أنهيت مشاهدة الفيديو',
+                      if (_linkOnly)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: OutlinedButton.icon(
+                            onPressed: _progressSaved || _savingManualCompletion
+                                ? null
+                                : _completeManually,
+                            icon: const Icon(
+                              Icons.check_circle_outline_rounded,
+                            ),
+                            label: Text(
+                              _savingManualCompletion
+                                  ? 'جارٍ الحفظ...'
+                                  : 'أنهيت مشاهدة الفيديو',
+                            ),
                           ),
                         ),
+                      ValueListenableBuilder<double>(
+                        valueListenable: _progress,
+                        builder: (context, progress, _) {
+                          final saved =
+                              ref
+                                  .watch(studentLectureProgressProvider)
+                                  .asData
+                                  ?.value[widget.arguments.lectureId]
+                                  ?.watchedPercent ??
+                              0;
+                          return AttendanceFormButton(
+                            lectureId: widget.arguments.lectureId,
+                            watchedPercent: progress > saved ? progress : saved,
+                          );
+                        },
                       ),
-                    ValueListenableBuilder<double>(
-                      valueListenable: _progress,
-                      builder: (context, progress, _) {
-                        final saved =
-                            ref
-                                .watch(studentLectureProgressProvider)
-                                .asData
-                                ?.value[widget.arguments.lectureId]
-                                ?.watchedPercent ??
-                            0;
-                        return AttendanceFormButton(
-                          lectureId: widget.arguments.lectureId,
-                          watchedPercent: progress > saved ? progress : saved,
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      onPressed: _isAskingTeacher ? null : _askTeacher,
-                      icon: const Icon(Icons.question_answer_outlined),
-                      label: Text(
-                        _isAskingTeacher
-                            ? 'جارٍ إرسال السؤال...'
-                            : 'اسأل المدرس',
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: _isAskingTeacher ? null : _askTeacher,
+                        icon: const Icon(Icons.question_answer_outlined),
+                        label: Text(
+                          _isAskingTeacher
+                              ? 'جارٍ إرسال السؤال...'
+                              : 'اسأل المدرس',
+                        ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
