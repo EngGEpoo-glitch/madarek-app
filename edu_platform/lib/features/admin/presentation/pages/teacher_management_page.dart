@@ -107,10 +107,22 @@ class TeacherManagementPage extends ConsumerWidget {
                       ],
                     ],
                   ),
-                  subtitle: Text(
-                    limited
-                        ? '${teacher.email}${teacher.subject.isEmpty ? '' : ' • ${teacher.subject}'}\nالصفوف ${teacher.allowedGrades.join('، ')}'
-                        : '${teacher.email}${teacher.subject.isEmpty ? '' : ' • ${teacher.subject}'}\n${teacher.studentCount} طالب • الصفوف ${teacher.allowedGrades.join('، ')}',
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        teacher.email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textDirection: TextDirection.ltr,
+                        textAlign: TextAlign.right,
+                      ),
+                      Text(
+                        limited
+                            ? '${teacher.subject.isEmpty ? '' : '${teacher.subject} • '}الصفوف ${teacher.allowedGrades.join('، ')}'
+                            : '${teacher.subject.isEmpty ? '' : '${teacher.subject} • '}${teacher.studentCount} طالب • الصفوف ${teacher.allowedGrades.join('، ')}',
+                      ),
+                    ],
                   ),
                   isThreeLine: true,
                   trailing: Row(
