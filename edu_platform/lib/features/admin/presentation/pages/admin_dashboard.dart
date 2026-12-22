@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_theme.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../../../core/theme/borhan_theme.dart';
 
 import '../../../../core/error/failures.dart';
@@ -40,7 +42,10 @@ class AdminDashboard extends ConsumerWidget {
                   const SizedBox(height: 4),
                   Text(
                     'تابع المدرسين والطلاب والاشتراكات من مكان واحد.',
-                    style: TextStyle(color: BorhanColors.of(context).muted, fontSize: 12),
+                    style: TextStyle(
+                      color: BorhanColors.of(context).muted,
+                      fontSize: 12,
+                    ),
                   ),
                   const SizedBox(height: 14),
                   stats.when(
@@ -88,6 +93,12 @@ class AdminDashboard extends ConsumerWidget {
                     label: 'المدرسين',
                     icon: Icons.groups_rounded,
                     onPressed: () => context.push('/admin/teachers'),
+                  ),
+                  const SizedBox(height: 10),
+                  AppButton.secondary(
+                    label: 'الأدمن المحدودون',
+                    icon: Icons.admin_panel_settings_outlined,
+                    onPressed: () => context.push('/admin/admins'),
                   ),
                   const SizedBox(height: 10),
                   AppButton.secondary(

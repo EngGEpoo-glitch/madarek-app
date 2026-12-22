@@ -96,6 +96,18 @@ class RoleDashboard extends ConsumerWidget {
         opensMore: true,
       ),
     ],
+    UserRole.limitedAdmin => const [
+      _Destination(
+        label: 'الرئيسية',
+        icon: Icons.home_rounded,
+        route: '/limited-admin',
+      ),
+      _Destination(
+        label: 'حسابي',
+        icon: Icons.person_outline_rounded,
+        opensAccount: true,
+      ),
+    ],
     UserRole.admin => const [
       _Destination(
         label: 'الرئيسية',
@@ -359,16 +371,19 @@ class RoleDashboard extends ConsumerWidget {
                     checkForUpdates(context, ref);
                   },
                 ),
-                _SheetAction(
-                  icon: Icons.delete_outline_rounded,
-                  title: 'حذف حسابي',
-                  subtitle: 'مراجعة خطوات حذف الحساب والبيانات',
-                  danger: true,
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    context.push('/account/delete');
-                  },
-                ),
+                // A limited admin's account is the owner's to suspend or
+                // remove; it is never self-deleted from here.
+                if (role != UserRole.limitedAdmin)
+                  _SheetAction(
+                    icon: Icons.delete_outline_rounded,
+                    title: 'حذف حسابي',
+                    subtitle: 'مراجعة خطوات حذف الحساب والبيانات',
+                    danger: true,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      context.push('/account/delete');
+                    },
+                  ),
                 _SheetAction(
                   icon: Icons.logout_rounded,
                   title: 'تسجيل الخروج',
