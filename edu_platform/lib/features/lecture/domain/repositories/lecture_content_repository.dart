@@ -64,6 +64,10 @@ abstract interface class LectureContentRepository {
 
   Future<LectureQuiz> getQuiz(String quizId);
 
+  /// The type decides which of the extra fields mean anything:
+  /// [perQuestionSeconds] for a quiz, [dueAt] and [maxAttempts] for
+  /// homework, [preventBack] for an exam. The others are ignored, and the
+  /// rules refuse them on the wrong type.
   Future<LectureQuiz> createQuiz({
     required String lectureId,
     required String title,
@@ -71,6 +75,10 @@ abstract interface class LectureContentRepository {
     required int timeLimitMinutes,
     required bool randomizeQuestions,
     required List<QuizQuestion> questions,
+    int? perQuestionSeconds,
+    DateTime? dueAt,
+    int? maxAttempts,
+    bool? preventBack,
   });
 
   /// The quiz as its owning teacher edits it: answer key merged in, plus
@@ -83,12 +91,20 @@ abstract interface class LectureContentRepository {
   /// in the same write, so submissions already handed in keep the questions,
   /// total, score and >70% gate they earned; the edit applies to students
   /// who have not handed in yet.
+  /// The type's own fields ride along with the edit: a null [dueAt] on
+  /// homework clears the deadline, a null [perQuestionSeconds] on a quiz
+  /// returns it to the whole-quiz clock, a null [maxAttempts] returns
+  /// homework to a single hand-in.
   Future<LectureQuiz> updateQuiz({
     required String quizId,
     required String title,
     required int timeLimitMinutes,
     required bool randomizeQuestions,
     required List<QuizQuestion> questions,
+    int? perQuestionSeconds,
+    DateTime? dueAt,
+    int? maxAttempts,
+    bool? preventBack,
   });
 
   Future<QuizSubmissionResult> submitQuiz({

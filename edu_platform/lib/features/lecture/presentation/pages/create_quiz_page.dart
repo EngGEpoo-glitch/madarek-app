@@ -10,6 +10,7 @@ import '../../../../core/error/failures.dart';
 import '../../../../core/providers/lecture_content_provider.dart';
 import '../../../../shared/drive_image_link.dart';
 import '../../../../shared/models/lecture_quiz.dart';
+import '../widgets/assessment_type_shapes.dart';
 import '../widgets/question_image.dart';
 
 /// Creating an assessment, and editing one the teacher already made. The
@@ -34,9 +35,13 @@ class CreateQuizPage extends ConsumerStatefulWidget {
 class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
   final _title = TextEditingController();
   final _minutes = TextEditingController(text: '20');
+  final _perQuestionSeconds = TextEditingController(text: '20');
+  final _maxAttempts = TextEditingController(text: '3');
   final _questions = <_QuestionFields>[_QuestionFields()];
   QuizType _type = QuizType.quiz;
   bool _randomize = false;
+  DateTime? _dueAt;
+  bool _preventBack = true;
   bool _saving = false;
   bool _loading = false;
   bool _hasSubmissions = false;
@@ -61,6 +66,10 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
         _minutes.text = '${quiz.timeLimitMinutes}';
         _type = quiz.type;
         _randomize = quiz.randomizeQuestions;
+        _perQuestionSeconds.text = '${quiz.perQuestionSeconds ?? 20}';
+        _maxAttempts.text = '${quiz.maxAttempts ?? 3}';
+        _dueAt = quiz.dueAt;
+        _preventBack = quiz.preventBack ?? true;
         _hasSubmissions = edit.hasSubmissions;
         for (final question in _questions) {
           question.dispose();
@@ -84,6 +93,8 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
   void dispose() {
     _title.dispose();
     _minutes.dispose();
+    _perQuestionSeconds.dispose();
+    _maxAttempts.dispose();
     for (final question in _questions) {
       question.dispose();
     }
@@ -155,44 +166,27 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
                     ),
                     const SizedBox(height: 16),
                   ],
+                  Text(
+                    widget.isEditing
+                        ? 'النوع ما بيتغيّرش بعد الإنشاء.'
+                        : 'يختار الأول: كويز ولا واجب ولا امتحان؟',
+                    style: BorhanType.cardTitle.copyWith(color: colors.ink),
+                  ),
+                  const SizedBox(height: 12),
+                  AssessmentTypeSelector(
+                    selected: _type,
+                    enabled: !widget.isEditing,
+                    onChanged: (type) => setState(() => _type = type),
+                  ),
+                  const SizedBox(height: 4),
                   TextField(
                     controller: _title,
-                    decoration: const InputDecoration(
-                      labelText: 'عنوان الاختبار',
+                    decoration: InputDecoration(
+                      labelText: 'عنوان ${_type.label}',
                     ),
                   ),
                   const SizedBox(height: 12),
-                  if (widget.isEditing)
-                    InputDecorator(
-                      decoration: const InputDecoration(
-                        labelText: 'النوع (مقفول)',
-                        helperText: 'النوع ما بيتغيّرش بعد الإنشاء.',
-                      ),
-                      child: Text(_type.label),
-                    )
-                  else
-                    DropdownButtonFormField<QuizType>(
-                      initialValue: _type,
-                      decoration: const InputDecoration(labelText: 'النوع'),
-                      items: [
-                        for (final type in QuizType.values)
-                          DropdownMenuItem(
-                            value: type,
-                            child: Text(type.label),
-                          ),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) setState(() => _type = value);
-                      },
-                    ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _minutes,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'المدة بالدقائق',
-                    ),
-                  ),
+                  ..._typeFields(colors),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     value: _randomize,
@@ -220,6 +214,139 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
                   ),
                 ],
               ),
+      ),
+    );
+  }
+
+  /// The settings that belong to the chosen type alone, in its shape:
+  /// seconds per question for a quiz, a deadline and attempts for
+  /// homework, the whole duration and no going back for an exam.
+  List<Widget> _typeFields(BorhanTokens colors) {
+    switch (_type) {
+      case QuizType.quiz:
+        return [
+          TextField(
+            key: const Key('quiz-per-question-seconds'),
+            controller: _perQuestionSeconds,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'وقت كل سؤال (ثواني)',
+              helperText:
+                  'الطالب بيحل سؤال سؤال، ونتيجة كل سؤال بتظهر له فورًا. '
+                  'اللي يفوته الوقت ما يقدرش يرجع له.',
+              prefixIcon: Icon(Icons.bolt),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ];
+      case QuizType.homework:
+        return [
+          ListTile(
+            key: const Key('homework-due-at'),
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.event_outlined, color: colors.blue),
+            title: const Text('آخر معاد للتسليم'),
+            subtitle: Text(
+              _dueAt == null
+                  ? 'من غير معاد: الحل بيتحسب من وقت ما يفتح الواجب.'
+                  : _formatDueAt(_dueAt!),
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_dueAt != null)
+                  IconButton(
+                    tooltip: 'مسح المعاد',
+                    onPressed: () => setState(() => _dueAt = null),
+                    icon: const Icon(Icons.clear),
+                  ),
+                TextButton(
+                  onPressed: _pickDueAt,
+                  child: Text(_dueAt == null ? 'اختار معاد' : 'غيّر المعاد'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('homework-max-attempts'),
+            controller: _maxAttempts,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'عدد محاولات التسليم',
+              helperText:
+                  'الطالب يقدر يسلّم ويعدّل ويسلّم تاني لحد عدد المحاولات '
+                  'ده أو معاد التسليم، أيهما الأول.',
+              prefixIcon: Icon(Icons.replay),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _minutes,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'مدة الحل بالدقائق',
+              helperText: 'بتتحسب من وقت ما يفتح الواجب لو مفيش معاد تسليم.',
+            ),
+          ),
+          const SizedBox(height: 12),
+        ];
+      case QuizType.exam:
+        return [
+          TextField(
+            controller: _minutes,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'مدة الامتحان بالدقائق',
+              helperText: 'وقت كلي واحد بيتحسب من لحظة ما يفتح الامتحان.',
+              prefixIcon: Icon(Icons.timer_outlined),
+            ),
+          ),
+          SwitchListTile(
+            key: const Key('exam-prevent-back'),
+            contentPadding: EdgeInsets.zero,
+            value: _preventBack,
+            title: const Text('منع الرجوع للسؤال السابق'),
+            subtitle: const Text(
+              'الطالب بيحل سؤال سؤال، وأول ما يدوس «التالي» ما يقدرش '
+              'يرجع للي فات.',
+            ),
+            onChanged: (value) => setState(() => _preventBack = value),
+          ),
+          const SizedBox(height: 12),
+        ];
+    }
+  }
+
+  static String _formatDueAt(DateTime dueAt) {
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${dueAt.year}/${two(dueAt.month)}/${two(dueAt.day)} '
+        'الساعة ${two(dueAt.hour)}:${two(dueAt.minute)}';
+  }
+
+  Future<void> _pickDueAt() async {
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: _dueAt ?? now.add(const Duration(days: 1)),
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 365)),
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(
+        _dueAt ?? DateTime(now.year, now.month, now.day, 21),
+      ),
+    );
+    if (time == null || !mounted) return;
+    setState(
+      () => _dueAt = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        time.hour,
+        time.minute,
       ),
     );
   }
@@ -313,6 +440,19 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
               controller: question.answer,
               decoration: const InputDecoration(labelText: 'الإجابة الصحيحة'),
             ),
+            if (_type == QuizType.homework)
+              TextField(
+                key: Key('question-hint-$index'),
+                controller: question.hint,
+                minLines: 1,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'تلميح للطالب (اختياري)',
+                  helperText:
+                      'الطالب يقدر يفتحه وهو بيحل. اكتب مساعدة، مش الإجابة.',
+                  prefixIcon: Icon(Icons.lightbulb_outline),
+                ),
+              ),
             TextField(
               controller: question.points,
               keyboardType: TextInputType.number,
@@ -325,7 +465,37 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
   }
 
   Future<void> _save() async {
-    final minutes = int.tryParse(_minutes.text.trim());
+    final perQuestionSeconds = _type == QuizType.quiz
+        ? int.tryParse(_perQuestionSeconds.text.trim())
+        : null;
+    final maxAttempts = _type == QuizType.homework
+        ? int.tryParse(_maxAttempts.text.trim())
+        : null;
+    if (_type == QuizType.quiz &&
+        (perQuestionSeconds == null ||
+            perQuestionSeconds < 5 ||
+            perQuestionSeconds > 600)) {
+      _showMessage('وقت كل سؤال لازم يكون من 5 لـ 600 ثانية.');
+      return;
+    }
+    if (_type == QuizType.homework &&
+        (maxAttempts == null || maxAttempts < 1 || maxAttempts > 10)) {
+      _showMessage('عدد المحاولات لازم يكون من 1 لـ 10.');
+      return;
+    }
+    if (_type == QuizType.homework &&
+        !widget.isEditing &&
+        _dueAt != null &&
+        !_dueAt!.isAfter(DateTime.now())) {
+      _showMessage('معاد التسليم لازم يكون في المستقبل.');
+      return;
+    }
+    // A quiz is timed per question; the whole-quiz minutes the document
+    // also carries are those seconds added up, so the two clocks can
+    // never disagree.
+    final minutes = _type == QuizType.quiz
+        ? ((perQuestionSeconds! * _questions.length + 59) ~/ 60).clamp(1, 600)
+        : int.tryParse(_minutes.text.trim());
     if (_title.text.trim().isEmpty ||
         minutes == null ||
         minutes < 1 ||
@@ -356,6 +526,10 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
         );
         return;
       }
+      if (fields.hint.text.trim().length > 500) {
+        _showMessage('تلميح السؤال ${index + 1} طويل زيادة، اختصره.');
+        return;
+      }
       if ((fields.text.text.trim().isEmpty && imageDriveId == null) ||
           answer.isEmpty ||
           points == null ||
@@ -377,6 +551,9 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
           correctAnswer: answer,
           points: points,
           imageDriveId: imageDriveId,
+          hint: _type == QuizType.homework && fields.hint.text.trim().isNotEmpty
+              ? fields.hint.text.trim()
+              : null,
         ),
       );
     }
@@ -391,6 +568,10 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
           timeLimitMinutes: minutes,
           randomizeQuestions: _randomize,
           questions: questions,
+          perQuestionSeconds: perQuestionSeconds,
+          dueAt: _type == QuizType.homework ? _dueAt : null,
+          maxAttempts: maxAttempts,
+          preventBack: _type == QuizType.exam ? _preventBack : null,
         );
       } else {
         await repository.createQuiz(
@@ -400,6 +581,10 @@ class _CreateQuizPageState extends ConsumerState<CreateQuizPage> {
           timeLimitMinutes: minutes,
           randomizeQuestions: _randomize,
           questions: questions,
+          perQuestionSeconds: perQuestionSeconds,
+          dueAt: _type == QuizType.homework ? _dueAt : null,
+          maxAttempts: maxAttempts,
+          preventBack: _type == QuizType.exam ? _preventBack : null,
         );
       }
       ref.invalidate(lectureQuizzesProvider(widget.lectureId));
@@ -426,6 +611,7 @@ class _QuestionFields {
       imageLink = TextEditingController(),
       options = TextEditingController(),
       answer = TextEditingController(),
+      hint = TextEditingController(),
       points = TextEditingController(text: '1'),
       type = QuizQuestionType.multipleChoice;
 
@@ -441,6 +627,7 @@ class _QuestionFields {
       ),
       options = TextEditingController(text: question.options.join('\n')),
       answer = TextEditingController(text: question.correctAnswer),
+      hint = TextEditingController(text: question.hint ?? ''),
       points = TextEditingController(text: '${question.points}'),
       type = question.type;
 
@@ -449,6 +636,7 @@ class _QuestionFields {
   final TextEditingController imageLink;
   final TextEditingController options;
   final TextEditingController answer;
+  final TextEditingController hint;
   final TextEditingController points;
   QuizQuestionType type;
 
@@ -457,6 +645,7 @@ class _QuestionFields {
     imageLink.dispose();
     options.dispose();
     answer.dispose();
+    hint.dispose();
     points.dispose();
   }
 }

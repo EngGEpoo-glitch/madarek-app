@@ -17,6 +17,7 @@ import '../../../exam/data/exam_start_repository.dart';
 import '../../../exam/presentation/widgets/exam_guard.dart';
 import '../../../celebration/presentation/widgets/full_marks_celebration.dart';
 import '../../../student/presentation/providers/xp_providers.dart';
+import '../widgets/assessment_type_shapes.dart';
 import '../widgets/question_image.dart';
 
 class TakeQuizPage extends ConsumerStatefulWidget {
@@ -65,10 +66,29 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
   bool _alreadySubmitted = false;
   bool _timeUp = false;
 
+  /// One-question-at-a-time solving (a per-question quiz, a no-back
+  /// exam): which question is on screen, and which quiz questions are
+  /// already answered and locked with their result showing.
+  int _currentIndex = 0;
+  final _lockedQuestions = <String>{};
+  final _timedOutQuestions = <String>{};
+  final _shownHints = <String>{};
+
+  /// Hand-ins already spent on this homework, from the recorded start.
+  int _attemptsUsed = 0;
+
+  /// The per-question clock of a quiz, separate from the whole-quiz
+  /// clock so each question gets its own seconds.
+  Timer? _questionTimer;
+  int? _questionRemaining;
+  final ValueNotifier<int?> _questionClock = ValueNotifier(null);
+
   @override
   void dispose() {
     _timer?.cancel();
+    _questionTimer?.cancel();
     _clock.dispose();
+    _questionClock.dispose();
     for (final controller in _shortAnswers.values) {
       controller.dispose();
     }
@@ -95,21 +115,36 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
           data: (item) {
             _prepare(item);
             if (_alreadySubmitted) {
-              return const _ClosedNotice(
+              return _ClosedNotice(
                 icon: Icons.task_alt_rounded,
                 title: 'سلّمت هذا الاختبار بالفعل',
                 body:
-                    'وصلت إجاباتك إلى المدرس، والتسليم مرة واحدة. '
-                    'تظهر درجتك بعد التصحيح.',
+                    item.type == QuizType.homework &&
+                        item.effectiveMaxAttempts > 1
+                    ? 'خلصت محاولات تسليم الواجب ده (${item.effectiveMaxAttempts}). '
+                          'وصلت إجاباتك الأخيرة إلى المدرس، وتظهر درجتك '
+                          'بعد التصحيح.'
+                    : 'وصلت إجاباتك إلى المدرس، والتسليم مرة واحدة. '
+                          'تظهر درجتك بعد التصحيح.',
               );
             }
-            if (_timeUp) {
-              return const _ClosedNotice(
+            final duePassed =
+                item.type == QuizType.homework &&
+                item.dueAt != null &&
+                !_submitted &&
+                DateTime.now().isAfter(item.dueAt!);
+            if (_timeUp || duePassed) {
+              return _ClosedNotice(
                 icon: Icons.timer_off_outlined,
-                title: 'انتهى وقت الاختبار',
-                body:
-                    'الوقت المتاح لهذا الاختبار انتهى قبل أن تسلّم إجاباتك، '
-                    'فلا يمكن الحل الآن.',
+                title: duePassed
+                    ? 'عدّى معاد تسليم الواجب'
+                    : 'انتهى وقت الاختبار',
+                body: duePassed
+                    ? 'آخر معاد لتسليم الواجب ده كان '
+                          '${_formatDueAt(item.dueAt!)}، فلا يمكن الحل أو '
+                          'التسليم الآن.'
+                    : 'الوقت المتاح لهذا الاختبار انتهى قبل أن تسلّم إجاباتك، '
+                          'فلا يمكن الحل الآن.',
               );
             }
             if (_startFailed) {
@@ -134,117 +169,593 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
                 child: Text('لا توجد أسئلة في هذا الاختبار.'),
               );
             }
-            return Column(
-              children: [
-                const ExamModeBanner(),
-                ListTile(
-                  title: Text(item.title),
-                  subtitle: Text(item.type.label),
-                ),
-                // The clock gets its own calm, prominent card: a big time, a
-                // progress bar of the teacher-set duration, and red only in
-                // the last minute. Only this card listens to the per-second
-                // tick, so the questions below are not rebuilt every second.
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-                  child: ValueListenableBuilder<int?>(
-                    valueListenable: _clock,
-                    builder: (context, remaining, _) =>
-                        _TimerCard(remaining: remaining, total: _totalSeconds),
-                  ),
-                ),
-                Expanded(
-                  child: ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    itemCount: questions.length,
-                    itemBuilder: (context, index) =>
-                        _questionCard(questions[index], index),
-                  ),
-                ),
-                SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        key: const Key('submit-quiz'),
-                        onPressed: _submitting || _submitted
-                            ? null
-                            : () => _confirmSubmit(questions),
-                        child: Text(
-                          _submitting ? 'جارٍ التسليم...' : 'التسليم',
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            );
+            return _solvingBody(item, questions);
           },
         ),
       ),
     );
   }
 
-  Widget _questionCard(QuizQuestion question, int index) => Card(
-    margin: const EdgeInsets.symmetric(vertical: 8),
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            question.text.trim().isEmpty
-                ? '${index + 1}. (${question.points} درجة)'
-                : '${index + 1}. ${question.text} (${question.points} درجة)',
-            style: const TextStyle(fontWeight: FontWeight.w700),
+  bool get _oneByOne =>
+      (_quiz?.perQuestion ?? false) || (_quiz?.noBack ?? false);
+
+  String _headerSubtitle(LectureQuiz quiz, List<QuizQuestion> questions) {
+    switch (quiz.type) {
+      case QuizType.quiz:
+        return quiz.perQuestion
+            ? 'السؤال ${_currentIndex + 1} من ${questions.length} • '
+                  'نتيجة كل سؤال فورًا'
+            : 'كويز • النتيجة بتظهر فورًا بعد التسليم';
+      case QuizType.homework:
+        final parts = <String>[
+          if (quiz.dueAt != null)
+            'التسليم لحد ${_formatDueAtShort(quiz.dueAt!)}'
+          else
+            'واجب تحلّه في البيت على مهلك',
+          if (quiz.effectiveMaxAttempts > 1)
+            'المحاولة ${_attemptsUsed + 1} من ${quiz.effectiveMaxAttempts}',
+        ];
+        return parts.join(' • ');
+      case QuizType.exam:
+        return quiz.noBack
+            ? 'السؤال ${_currentIndex + 1} من ${questions.length} • مفيش رجوع'
+            : 'امتحان رسمي • محاولة واحدة، والنتيجة بعد التصحيح';
+    }
+  }
+
+  static String _formatDueAtShort(DateTime dueAt) {
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${dueAt.year}/${two(dueAt.month)}/${two(dueAt.day)} '
+        '${two(dueAt.hour)}:${two(dueAt.minute)}';
+  }
+
+  static String _formatDueAt(DateTime dueAt) {
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${dueAt.year}/${two(dueAt.month)}/${two(dueAt.day)} '
+        'الساعة ${two(dueAt.hour)}:${two(dueAt.minute)}';
+  }
+
+  Widget _solvingBody(LectureQuiz quiz, List<QuizQuestion> questions) {
+    final oneByOne = _oneByOne;
+    final index = _currentIndex.clamp(0, questions.length - 1);
+    return Column(
+      children: [
+        const ExamModeBanner(),
+        AssessmentTypeHeader(
+          type: quiz.type,
+          title: quiz.title,
+          subtitle: _headerSubtitle(quiz, questions),
+        ),
+        const SizedBox(height: 10),
+        // The clock gets its own calm, prominent card. Only this card
+        // listens to the per-second tick, so the questions below are not
+        // rebuilt every second. A per-question quiz clocks the question
+        // on screen; homework with a deadline shows the deadline instead
+        // of a countdown, because it is solved over days, not minutes.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+          child: quiz.perQuestion
+              ? ValueListenableBuilder<int?>(
+                  valueListenable: _questionClock,
+                  builder: (context, remaining, _) => _TimerCard(
+                    remaining: remaining,
+                    total: quiz.perQuestionSeconds ?? 0,
+                    label: 'وقت السؤال',
+                    accent: BorhanColors.of(context).goldDeep,
+                    dangerAtSeconds: 5,
+                  ),
+                )
+              : quiz.type == QuizType.homework && quiz.dueAt != null
+              ? _DueCard(
+                  dueAt: quiz.dueAt!,
+                  attemptsUsed: _attemptsUsed,
+                  maxAttempts: quiz.effectiveMaxAttempts,
+                )
+              : ValueListenableBuilder<int?>(
+                  valueListenable: _clock,
+                  builder: (context, remaining, _) =>
+                      _TimerCard(remaining: remaining, total: _totalSeconds),
+                ),
+        ),
+        if (oneByOne)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(
+                quiz.type == QuizType.quiz ? BorhanRadius.pill : 3,
+              ),
+              child: LinearProgressIndicator(
+                key: const Key('question-progress'),
+                value: (index + 1) / questions.length,
+                minHeight: 8,
+                backgroundColor: BorhanColors.of(context).inset,
+                valueColor: AlwaysStoppedAnimation<Color>(
+                  AssessmentShapes.accent(BorhanColors.of(context), quiz.type),
+                ),
+              ),
+            ),
           ),
-          // The image sits above the choices, view-only: tap zooms inside
-          // the app, and the Drive link itself is never shown.
-          if (question.hasImage) ...[
-            const SizedBox(height: 10),
-            QuestionImage(imageDriveId: question.imageDriveId),
-            const SizedBox(height: 6),
-          ],
-          if (question.type == QuizQuestionType.multipleChoice)
-            RadioGroup<String>(
-              groupValue: _answers[question.id],
-              onChanged: (value) {
-                if (!_submitted && value != null) {
-                  setState(() => _answers[question.id] = value);
-                  _saveDraft();
-                }
-              },
-              child: Column(
-                children: [
-                  for (final option in question.options)
-                    RadioListTile<String>(
-                      contentPadding: EdgeInsets.zero,
-                      enabled: !_submitted,
-                      title: Text(option),
-                      value: option,
+        Expanded(
+          child: oneByOne
+              ? ListView(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  children: [_questionCard(questions[index], index)],
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  itemCount: questions.length,
+                  itemBuilder: (context, i) => _questionCard(questions[i], i),
+                ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: oneByOne
+                ? _oneByOneActions(quiz, questions, index)
+                : SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      key: const Key('submit-quiz'),
+                      onPressed: _submitting || _submitted
+                          ? null
+                          : () => _confirmSubmit(questions),
+                      child: Text(_submitting ? 'جارٍ التسليم...' : 'التسليم'),
                     ),
-                ],
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The way forward in one-question-at-a-time solving. A quiz question
+  /// must be answered (or time out) and its result seen before moving
+  /// on; an exam question must be answered or deliberately left empty,
+  /// and either way there is no coming back to it.
+  Widget _oneByOneActions(
+    LectureQuiz quiz,
+    List<QuizQuestion> questions,
+    int index,
+  ) {
+    final question = questions[index];
+    final last = index == questions.length - 1;
+    final answered = (_answers[question.id] ?? '').trim().isNotEmpty;
+    final canMove = quiz.perQuestion
+        ? _lockedQuestions.contains(question.id)
+        : answered;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            key: Key(last ? 'submit-quiz' : 'next-question'),
+            onPressed: _submitting || _submitted || !canMove
+                ? null
+                : () {
+                    if (last) {
+                      if (quiz.perQuestion) {
+                        _submit();
+                      } else {
+                        _confirmSubmit(questions);
+                      }
+                    } else {
+                      setState(() => _currentIndex = index + 1);
+                      if (quiz.perQuestion) _startQuestionTimer();
+                    }
+                  },
+            child: Text(
+              _submitting
+                  ? 'جارٍ التسليم...'
+                  : last
+                  ? 'التسليم'
+                  : 'التالي',
+            ),
+          ),
+        ),
+        if (quiz.noBack && !answered && !last)
+          TextButton(
+            key: const Key('skip-question'),
+            onPressed: _submitting || _submitted
+                ? null
+                : () => setState(() => _currentIndex = index + 1),
+            child: const Text('سيب السؤال ده فاضي وكمل — مش هتقدر ترجع له'),
+          ),
+      ],
+    );
+  }
+
+  static const _optionLetters = ['أ', 'ب', 'ج', 'د', 'هـ', 'و', 'ز', 'ح'];
+
+  /// One question in its type's shape: golden and round for a quiz, on
+  /// notebook paper for homework, inside a double navy frame for an
+  /// exam. The options keep the same shape language, with a letter chip
+  /// in the type's own outline.
+  Widget _questionCard(QuizQuestion question, int index) {
+    final quiz = _quiz;
+    final type = quiz?.type ?? QuizType.quiz;
+    final colors = BorhanColors.of(context);
+    final locked = _lockedQuestions.contains(question.id);
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                question.text.trim().isEmpty
+                    ? '${index + 1}.'
+                    : '${index + 1}. ${question.text}',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  fontSize: _oneByOne ? 19 : 16,
+                  height: 1.6,
+                  color: colors.ink,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(
+                  AssessmentShapes.optionRadius(type),
+                ),
+                border: Border.all(
+                  color: AssessmentShapes.accent(colors, type),
+                  width: 1.5,
+                ),
+              ),
+              child: Text(
+                '${question.points} درجة',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: AssessmentShapes.accent(colors, type),
+                ),
+              ),
+            ),
+          ],
+        ),
+        // The image sits above the choices, view-only: tap zooms inside
+        // the app, and the Drive link itself is never shown.
+        if (question.hasImage) ...[
+          const SizedBox(height: 10),
+          QuestionImage(imageDriveId: question.imageDriveId),
+          const SizedBox(height: 6),
+        ],
+        const SizedBox(height: 8),
+        if (question.type == QuizQuestionType.multipleChoice)
+          RadioGroup<String>(
+            groupValue: _answers[question.id],
+            onChanged: (value) {
+              if (_submitted || locked || value == null) return;
+              setState(() => _answers[question.id] = value);
+              _saveDraft();
+              if (quiz?.perQuestion ?? false) _lockQuizQuestion(question);
+            },
+            child: Column(
+              children: [
+                for (final (optionIndex, option) in question.options.indexed)
+                  _optionTile(question, option, optionIndex, type, locked),
+              ],
+            ),
+          )
+        else ...[
+          TextField(
+            controller: _shortAnswers.putIfAbsent(
+              question.id,
+              TextEditingController.new,
+            ),
+            enabled: !_submitted && !locked,
+            onChanged: (value) {
+              _answers[question.id] = value;
+              _saveDraft();
+              // The way forward in an exam waits for an answer.
+              if (quiz?.noBack ?? false) setState(() {});
+            },
+            decoration: const InputDecoration(labelText: 'اكتب إجابتك'),
+          ),
+          if ((quiz?.perQuestion ?? false) && !locked) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                key: Key('confirm-answer-${question.id}'),
+                onPressed: () => _lockQuizQuestion(question),
+                child: const Text('تأكيد الإجابة'),
+              ),
+            ),
+          ],
+        ],
+        if ((quiz?.perQuestion ?? false) && locked) ...[
+          const SizedBox(height: 12),
+          _quizFeedback(question),
+        ],
+        if (type == QuizType.homework && question.hasHint) ...[
+          const SizedBox(height: 12),
+          if (_shownHints.contains(question.id))
+            Container(
+              key: Key('hint-box-${question.id}'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: colors.blueSoft,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: colors.blue, width: 1.5),
+              ),
+              child: Text(
+                'تلميح: ${question.hint}',
+                style: TextStyle(
+                  color: colors.blue,
+                  fontWeight: FontWeight.w700,
+                  height: 1.7,
+                ),
               ),
             )
           else
-            TextField(
-              controller: _shortAnswers.putIfAbsent(
-                question.id,
-                TextEditingController.new,
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: Key('hint-button-${question.id}'),
+                onPressed: () => setState(() => _shownHints.add(question.id)),
+                icon: const Icon(Icons.lightbulb_outline),
+                label: const Text('محتاج تلميح؟'),
               ),
-              enabled: !_submitted,
-              onChanged: (value) {
-                _answers[question.id] = value;
-                _saveDraft();
-              },
-              decoration: const InputDecoration(labelText: 'اكتب إجابتك'),
             ),
         ],
+        if ((quiz?.noBack ?? false)) ...[
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Icon(Icons.lock_outline, size: 16, color: colors.muted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'أول ما تدوس «التالي» مش هتقدر ترجع للسؤال ده.',
+                  style: TextStyle(
+                    color: colors.muted,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+
+    return switch (type) {
+      QuizType.quiz => Container(
+        key: Key('question-card-${question.id}'),
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: colors.gold.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(32),
+          border: Border.all(color: colors.gold, width: 2),
+        ),
+        child: content,
       ),
-    ),
-  );
+      QuizType.homework => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: NotebookPage(
+          key: Key('question-card-${question.id}'),
+          child: content,
+        ),
+      ),
+      QuizType.exam => Container(
+        key: Key('question-card-${question.id}'),
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: colors.card,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: AssessmentShapes.accent(colors, QuizType.exam),
+            width: 1,
+          ),
+        ),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(
+              color: AssessmentShapes.accent(colors, QuizType.exam),
+              width: 2,
+            ),
+          ),
+          child: content,
+        ),
+      ),
+    };
+  }
+
+  Widget _optionTile(
+    QuizQuestion question,
+    String option,
+    int optionIndex,
+    QuizType type,
+    bool locked,
+  ) {
+    final colors = BorhanColors.of(context);
+    final selected = _answers[question.id] == option;
+    final isCorrect =
+        option.trim().toLowerCase() ==
+        question.correctAnswer.trim().toLowerCase();
+    // The result of a quiz question is shown the moment it locks: the
+    // correct option turns green, a wrong pick turns red. Exam and
+    // homework options never reveal correctness here; their key is not
+    // on the phone at all.
+    final showResult = locked && (_quiz?.perQuestion ?? false);
+    final borderColor = showResult && isCorrect
+        ? colors.success
+        : showResult && selected
+        ? colors.danger
+        : selected
+        ? AssessmentShapes.accent(colors, type)
+        : colors.hairline;
+    final tileColor = showResult && isCorrect
+        ? colors.success.withValues(alpha: 0.12)
+        : showResult && selected
+        ? colors.danger.withValues(alpha: 0.10)
+        : selected
+        ? AssessmentShapes.accent(colors, type).withValues(alpha: 0.08)
+        : colors.card;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      // Its own Material, so the tile colour and ink are not hidden by
+      // the shaped card behind it.
+      child: Material(
+        color: Colors.transparent,
+        child: RadioListTile<String>(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          enabled: !_submitted && !locked,
+          selected: selected,
+          tileColor: tileColor,
+          selectedTileColor: tileColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(
+              AssessmentShapes.optionRadius(type),
+            ),
+            side: BorderSide(color: borderColor, width: 2),
+          ),
+          title: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: type == QuizType.quiz
+                      ? BoxShape.circle
+                      : BoxShape.rectangle,
+                  borderRadius: type == QuizType.quiz
+                      ? null
+                      : BorderRadius.circular(
+                          type == QuizType.homework ? 6 : 3,
+                        ),
+                  border: Border.all(
+                    color: AssessmentShapes.accent(colors, type),
+                    width: 2,
+                  ),
+                  color: type == QuizType.quiz
+                      ? colors.gold.withValues(alpha: 0.15)
+                      : Colors.transparent,
+                ),
+                child: Text(
+                  optionIndex < _optionLetters.length
+                      ? _optionLetters[optionIndex]
+                      : '${optionIndex + 1}',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    color: AssessmentShapes.accent(colors, type),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: Text(option)),
+              if (showResult && isCorrect)
+                Icon(Icons.check_circle, color: colors.success),
+              if (showResult && selected && !isCorrect)
+                Icon(Icons.cancel, color: colors.danger),
+            ],
+          ),
+          value: option,
+        ),
+      ),
+    );
+  }
+
+  /// The immediate result of a locked quiz question.
+  Widget _quizFeedback(QuizQuestion question) {
+    final colors = BorhanColors.of(context);
+    final answer = (_answers[question.id] ?? '').trim();
+    final correct =
+        answer.isNotEmpty &&
+        answer.toLowerCase() == question.correctAnswer.trim().toLowerCase();
+    final timedOut = _timedOutQuestions.contains(question.id);
+    final (Color color, String text) = correct
+        ? (
+            colors.success,
+            'صح! +${question.points} '
+                '${question.points == 1 ? 'نقطة' : 'نقط'}.',
+          )
+        : timedOut
+        ? (
+            colors.danger,
+            'الوقت خلص! الإجابة الصح: ${question.correctAnswer}. '
+                'في الكويز اللي فات فات.',
+          )
+        : (
+            colors.danger,
+            'غلط، الإجابة الصح: ${question.correctAnswer}. '
+                'في الكويز مفيش محاولة تانية للسؤال ده.',
+          );
+    return Container(
+      key: Key('quiz-feedback-${question.id}'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: color,
+          fontWeight: FontWeight.w900,
+          height: 1.7,
+        ),
+      ),
+    );
+  }
+
+  /// Locks the quiz question on screen and shows its result at once.
+  void _lockQuizQuestion(QuizQuestion question) {
+    _questionTimer?.cancel();
+    setState(() => _lockedQuestions.add(question.id));
+    _saveDraft();
+  }
+
+  /// Starts the per-question clock for the question on screen. When it
+  /// runs out the question locks as timed out and its result shows; the
+  /// student moves on themselves, so the feedback is never skipped.
+  void _startQuestionTimer() {
+    final quiz = _quiz;
+    final seconds = quiz?.perQuestionSeconds ?? 0;
+    _questionTimer?.cancel();
+    if (quiz == null || !quiz.perQuestion || seconds <= 0) return;
+    final questions = _questionsFor(quiz);
+    if (_currentIndex >= questions.length) return;
+    final question = questions[_currentIndex];
+    if (_lockedQuestions.contains(question.id)) return;
+    _questionRemaining = seconds;
+    _questionClock.value = seconds;
+    _questionTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted || _submitted || _submitting) return;
+      final remaining = _questionRemaining ?? 0;
+      if (remaining <= 1) {
+        timer.cancel();
+        _questionRemaining = 0;
+        _questionClock.value = 0;
+        if (!_lockedQuestions.contains(question.id)) {
+          setState(() {
+            _timedOutQuestions.add(question.id);
+            _lockedQuestions.add(question.id);
+            _answers.putIfAbsent(question.id, () => '');
+          });
+          _saveDraft();
+        }
+      } else {
+        _questionRemaining = remaining - 1;
+        _questionClock.value = remaining - 1;
+      }
+    });
+  }
 
   /// Everything that must happen once per quiz, done on the first build that
   /// has the quiz: the question order, the recorded start, the clock.
@@ -259,8 +770,15 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
 
     if (quiz.type == QuizType.quiz) {
       // A practice quiz is marked on the device and may be retaken, so it needs
-      // no recorded start and the phone's own clock is enough.
-      _startTimer(quiz.timeLimitMinutes * 60);
+      // no recorded start and the phone's own clock is enough. A
+      // per-question quiz clocks each question on its own; an older quiz
+      // keeps its whole-quiz clock and question list.
+      if (quiz.perQuestion) {
+        _untimed = true;
+        _startQuestionTimer();
+      } else {
+        _startTimer(quiz.timeLimitMinutes * 60);
+      }
       return;
     }
     _starting = true;
@@ -287,7 +805,25 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
         _shortAnswers.putIfAbsent(entry.key, TextEditingController.new).text =
             entry.value;
       }
+      // One question at a time resumes at the first unanswered question:
+      // the ones before it are answered and, in an exam, cannot be
+      // returned to; in a quiz they are locked with their result.
+      if (_oneByOne) {
+        final questions = _questionsFor(quiz);
+        final firstOpen = questions.indexWhere(
+          (q) => (_answers[q.id] ?? '').trim().isEmpty,
+        );
+        if (quiz.perQuestion) {
+          for (final q in questions) {
+            if ((_answers[q.id] ?? '').trim().isNotEmpty) {
+              _lockedQuestions.add(q.id);
+            }
+          }
+        }
+        _currentIndex = firstOpen == -1 ? questions.length - 1 : firstOpen;
+      }
     });
+    if (quiz.perQuestion) _startQuestionTimer();
   }
 
   /// Writes the answers down as they are typed. Failing to save is not worth
@@ -314,7 +850,11 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
     try {
       final start = await ref
           .read(examStartRepositoryProvider)
-          .startOrResume(quizId: quiz.id, teacherId: quiz.teacherId);
+          .startOrResume(
+            quizId: quiz.id,
+            teacherId: quiz.teacherId,
+            maxAttempts: quiz.effectiveMaxAttempts,
+          );
       if (!mounted) return;
       if (start.startedAt == null) {
         // No recorded start means the hand-in would be refused later, so the
@@ -325,16 +865,37 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
         });
         return;
       }
-      final remaining = start.remainingSeconds(
-        timeLimitMinutes: quiz.timeLimitMinutes,
-        now: DateTime.now(),
-      );
+      // Homework with a deadline is not measured from when it was first
+      // opened: there is no sitting clock to run out, only the deadline
+      // the rules measure the hand-in against.
+      final hasDeadline = quiz.type == QuizType.homework && quiz.dueAt != null;
+      final remaining = hasDeadline
+          ? null
+          : start.remainingSeconds(
+              timeLimitMinutes: quiz.timeLimitMinutes,
+              now: DateTime.now(),
+            );
       setState(() {
         _starting = false;
         _startFailed = false;
         _alreadySubmitted = start.alreadySubmitted;
+        _attemptsUsed = start.attemptsUsed;
         _timeUp = !start.alreadySubmitted && remaining == 0;
         _untimed = !start.alreadySubmitted && remaining == null;
+        // A homework retry starts from the answers already handed in,
+        // unless a newer draft on this phone already filled the page.
+        if (quiz.type == QuizType.homework &&
+            _answers.isEmpty &&
+            start.previousAnswers.isNotEmpty) {
+          _answers.addAll(start.previousAnswers);
+          for (final entry in start.previousAnswers.entries) {
+            if (entry.value.isEmpty) continue;
+            _shortAnswers
+                    .putIfAbsent(entry.key, TextEditingController.new)
+                    .text =
+                entry.value;
+          }
+        }
       });
       if (!start.alreadySubmitted && (remaining ?? 0) > 0) {
         _startTimer(remaining!);
@@ -434,7 +995,13 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
                 ),
               const SizedBox(height: 6),
               Text(
-                'بعد التسليم مش هتقدر تعدّل إجاباتك.',
+                _quiz?.type == QuizType.homework &&
+                        _attemptsUsed + 1 < (_quiz?.effectiveMaxAttempts ?? 1)
+                    ? 'دي المحاولة ${_attemptsUsed + 1} من '
+                          '${_quiz!.effectiveMaxAttempts}. تقدر تعدّل '
+                          'وتسلّم تاني بعدها، لحد ما المحاولات تخلص أو '
+                          'يعدّي معاد التسليم.'
+                    : 'بعد التسليم مش هتقدر تعدّل إجاباتك.',
                 style: TextStyle(color: colors.muted),
               ),
             ],
@@ -505,6 +1072,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
                   ? 'وصلت إجاباتك إلى المدرس. '
                         'تظهر الدرجة بعد التصحيح من ${result.totalScore} درجة. '
                         'المحاضرة التالية هتفتح لو عدّيت 70٪ بعد التصحيح.'
+                        '${quiz.type == QuizType.homework && _attemptsUsed + 1 < quiz.effectiveMaxAttempts ? '\nدي كانت المحاولة ${_attemptsUsed + 1} من ${quiz.effectiveMaxAttempts}، وتقدر تفتح الواجب وتعدّل وتسلّم تاني.' : ''}'
                   : 'درجتك: ${result.score} من ${result.totalScore}',
               if (result.score != null)
                 result.totalScore > 0 &&
@@ -570,17 +1138,32 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
 /// left. It turns red only in the last minute; an untimed assessment says
 /// so plainly and shows no bar.
 class _TimerCard extends StatelessWidget {
-  const _TimerCard({required this.remaining, required this.total});
+  const _TimerCard({
+    required this.remaining,
+    required this.total,
+    this.label = 'الوقت المتبقي',
+    this.accent,
+    this.dangerAtSeconds = 60,
+  });
 
   final int? remaining;
   final int total;
+  final String label;
+
+  /// The bar's colour before the last minute: blue by default, gold for
+  /// a per-question quiz.
+  final Color? accent;
+
+  /// Seconds left at which the clock turns red: the last minute of a
+  /// whole assessment, the last seconds of a quiz question.
+  final int dangerAtSeconds;
 
   @override
   Widget build(BuildContext context) {
     final colors = BorhanColors.of(context);
     final left = remaining;
-    final lastMinute = left != null && left <= 60;
-    final accent = lastMinute ? colors.danger : colors.blue;
+    final lastMinute = left != null && left <= dangerAtSeconds;
+    final accent = lastMinute ? colors.danger : (this.accent ?? colors.blue);
     return Container(
       key: const Key('quiz-timer'),
       width: double.infinity,
@@ -598,7 +1181,7 @@ class _TimerCard extends StatelessWidget {
               Icon(Icons.timer_outlined, size: 20, color: accent),
               const SizedBox(width: 8),
               Text(
-                'الوقت المتبقي',
+                label,
                 style: BorhanType.bodySmall.copyWith(color: colors.muted),
               ),
               const Spacer(),
@@ -635,6 +1218,65 @@ class _TimerCard extends StatelessWidget {
     final remainder = seconds % 60;
     return '${minutes.toString().padLeft(2, '0')}:'
         '${remainder.toString().padLeft(2, '0')}';
+  }
+}
+
+/// Homework's deadline, in place of a countdown: the last moment a
+/// hand-in is accepted and how many attempts are spent.
+class _DueCard extends StatelessWidget {
+  const _DueCard({
+    required this.dueAt,
+    required this.attemptsUsed,
+    required this.maxAttempts,
+  });
+
+  final DateTime dueAt;
+  final int attemptsUsed;
+  final int maxAttempts;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = BorhanColors.of(context);
+    return Container(
+      key: const Key('homework-due'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      decoration: BoxDecoration(
+        color: AssessmentShapes.paper(colors),
+        borderRadius: BorderRadius.circular(BorhanRadius.card),
+        border: Border.all(color: colors.blue, width: 1.5),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.event_outlined, size: 20, color: colors.blue),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'آخر معاد للتسليم',
+                  style: BorhanType.bodySmall.copyWith(color: colors.muted),
+                ),
+                Text(
+                  _TakeQuizPageState._formatDueAt(dueAt),
+                  key: const Key('homework-due-label'),
+                  style: BorhanType.cardTitle.copyWith(
+                    color: colors.ink,
+                    fontSize: 15,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (maxAttempts > 1)
+            Text(
+              'المحاولة ${attemptsUsed + 1} من $maxAttempts',
+              style: TextStyle(color: colors.blue, fontWeight: FontWeight.w900),
+            ),
+        ],
+      ),
+    );
   }
 }
 
