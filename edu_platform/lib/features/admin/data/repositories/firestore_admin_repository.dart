@@ -25,6 +25,12 @@ class FirestoreAdminRepository implements AdminRepository {
 
   @override
   Future<AdminStats> getStats() async {
+    // Platform stats include the student total, so they are the owner's
+    // alone: a limited admin has no student section at all, and this
+    // must not even query the students collection for them.
+    if (await _isLimitedAdmin()) {
+      throw const AppFailure('إحصاءات المنصة من الأونر بس.');
+    }
     try {
       final results = await Future.wait([
         _firestore.collection('teachers').count().get(),
@@ -77,6 +83,16 @@ class FirestoreAdminRepository implements AdminRepository {
             );
           })
           .toList(growable: false);
+      // A limited admin never sees student counts, so do not query the
+      // students collection for them at all: the count stays zero and
+      // the limited teacher list does not render it.
+      if (await _isLimitedAdmin()) {
+        return TeacherPage(
+          teachers: teachers,
+          hasMore: hasMore,
+          cursor: documents.isEmpty ? cursor : documents.last.id,
+        );
+      }
       final counts = await Future.wait(
         teachers.map((teacher) => _studentCount(teacher.id)),
       );
@@ -299,6 +315,20 @@ class FirestoreAdminRepository implements AdminRepository {
     }
   }
 
+  /// True when the signed-in account is a limited admin. Their code
+  /// generation is batch-only: the rules refuse a single code from them,
+  /// so the request is shaped as a batch here instead of failing there.
+  Future<bool> _isLimitedAdmin() async {
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) return false;
+    try {
+      final profile = await _firestore.collection('users').doc(uid).get();
+      return profile.data()?['role'] == 'limitedAdmin';
+    } on FirebaseException {
+      return false;
+    }
+  }
+
   @override
   Future<List<String>> generateCodes({
     required String teacherId,
@@ -307,6 +337,12 @@ class FirestoreAdminRepository implements AdminRepository {
   }) async {
     if (count < 1) {
       throw const AppFailure('عدد الأكواد لازم يكون ١ على الأقل.');
+    }
+    final limitedAdmin = await _isLimitedAdmin();
+    if (limitedAdmin && count < 2) {
+      throw const AppFailure(
+        'الأدمن المحدود بيولّد باقة أكواد كاملة، كودين على الأقل. الكود المفرد من الأونر بس.',
+      );
     }
     try {
       final teacherRef = _firestore.collection('teachers').doc(teacherId);
@@ -342,7 +378,10 @@ class FirestoreAdminRepository implements AdminRepository {
       // what was created instead of losing the list.
       final generated = <String>[];
       try {
-        for (final chunkSize in codeBatchSizes(count)) {
+        final chunkSizes = limitedAdmin
+            ? limitedCodeBatchSizes(count)
+            : codeBatchSizes(count);
+        for (final chunkSize in chunkSizes) {
           generated.addAll(
             await _generateChunk(
               chunkSize,
@@ -351,6 +390,7 @@ class FirestoreAdminRepository implements AdminRepository {
               allowedGrades: allowedGrades,
               durationDays: durationDays,
               teacherName: teacherName,
+              asLimitedBatch: limitedAdmin,
             ),
           );
         }
@@ -371,6 +411,7 @@ class FirestoreAdminRepository implements AdminRepository {
     required List<int> allowedGrades,
     required int durationDays,
     required Object? teacherName,
+    bool asLimitedBatch = false,
   }) async {
     for (var attempt = 0; attempt < 5; attempt++) {
       final codes = _createUniqueCodes(count);
@@ -396,11 +437,40 @@ class FirestoreAdminRepository implements AdminRepository {
           snapshots.add(await transaction.get(reference));
         }
         if (snapshots.any((snapshot) => snapshot.exists)) return true;
+        // A generated code must never collide with a limited admin's
+        // login code: the shared login field would sign the wrong person
+        // in. The rules check the reverse direction at admin creation;
+        // this is the generation side of the same guard.
+        for (final code in codes) {
+          final adminCode = await transaction.get(
+            _firestore.collection('adminCodes').doc(code),
+          );
+          if (adminCode.exists) return true;
+        }
 
         final createdAt = FieldValue.serverTimestamp();
+        // A limited admin's chunk carries its batch manifest in the same
+        // transaction: the rules accept each code only when the manifest
+        // names it and at least two of the batch's codes are really being
+        // created together, which is what makes a single code impossible
+        // rather than merely hidden in the UI.
+        final batchRef = asLimitedBatch
+            ? _firestore.collection('codeBatches').doc()
+            : null;
+        if (batchRef != null) {
+          transaction.set(batchRef, {
+            'createdBy': _auth.currentUser?.uid,
+            'teacherId': teacherId,
+            'packageId': packageId,
+            'count': codes.length,
+            'codes': codes,
+            'createdAt': createdAt,
+          });
+        }
         for (var index = 0; index < references.length; index++) {
           transaction.set(references[index], {
             'code': codes[index],
+            if (batchRef != null) 'batchId': batchRef.id,
             'teacherId': teacherId,
             if (teacherName is String && teacherName.trim().isNotEmpty)
               'teacherName': teacherName,

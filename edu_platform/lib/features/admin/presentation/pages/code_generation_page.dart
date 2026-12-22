@@ -13,7 +13,12 @@ import '../../domain/models/teacher_profile.dart';
 import '../providers/admin_providers.dart';
 
 class CodeGenerationPage extends ConsumerStatefulWidget {
-  const CodeGenerationPage({super.key});
+  const CodeGenerationPage({super.key, this.limited = false});
+
+  /// A limited admin generates a full batch of codes, never a single one;
+  /// the rules refuse a single code from them, so the form says so up
+  /// front instead of failing after the tap.
+  final bool limited;
 
   @override
   ConsumerState<CodeGenerationPage> createState() => _CodeGenerationPageState();
@@ -91,11 +96,13 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
                   keyboardType: TextInputType.number,
                   textDirection: TextDirection.ltr,
                   onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'عدد الأكواد',
                     hintText: 'اكتب العدد اللي أنت عايزه',
-                    helperText: 'من ١ لأي عدد — مفيش عدد تلقائي ولا سقف، والعدد الكبير بيتولد على دفعات',
-                    prefixIcon: Icon(Icons.confirmation_number_outlined),
+                    helperText: widget.limited
+                        ? 'باقة كاملة: من كودين لأي عدد — الكود المفرد من الأونر بس'
+                        : 'من ١ لأي عدد — مفيش عدد تلقائي ولا سقف، والعدد الكبير بيتولد على دفعات',
+                    prefixIcon: const Icon(Icons.confirmation_number_outlined),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -154,6 +161,10 @@ class _CodeGenerationPageState extends ConsumerState<CodeGenerationPage> {
     final count = _count;
     if (count == null || count < 1) {
       _showMessage('اكتب عدد الأكواد الأول، من ١ لأي عدد.');
+      return;
+    }
+    if (widget.limited && count < 2) {
+      _showMessage('الأدمن المحدود بيولّد باقة كاملة، كودين على الأقل.');
       return;
     }
     if (count > 500) {
@@ -226,7 +237,7 @@ class _TeacherSelector extends StatelessWidget {
       initialValue: teachers.any((teacher) => teacher.id == selectedId)
           ? selectedId
           : null,
-      decoration: const InputDecoration(
+      decoration: InputDecoration(
         labelText: 'المدرس',
         prefixIcon: Icon(Icons.school_outlined),
       ),
@@ -257,7 +268,7 @@ class _PackageSelector extends StatelessWidget {
       initialValue: packages.any((item) => item.id == selectedId)
           ? selectedId
           : null,
-      decoration: const InputDecoration(
+      decoration: InputDecoration(
         labelText: 'الباقة',
         prefixIcon: Icon(Icons.card_membership_outlined),
       ),

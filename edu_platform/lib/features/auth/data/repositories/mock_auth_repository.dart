@@ -44,9 +44,13 @@ class MockAuthRepository implements AuthRepository {
       return const AppError(AppFailure('اكتب كودك الأول.'));
     }
     try {
-      final user = MockData.users.firstWhere(
-        (user) => user.role == UserRole.student,
-      );
+      // The mock limited admin signs in from the same code field, exactly
+      // like the real one: one code, straight to their own dashboard.
+      final user = normalized == 'ADMN2345'
+          ? MockData.users.firstWhere(
+              (user) => user.role == UserRole.limitedAdmin,
+            )
+          : MockData.users.firstWhere((user) => user.role == UserRole.student);
       _currentUser = user;
       _authChanges.add(user);
       return AppSuccess(user);
