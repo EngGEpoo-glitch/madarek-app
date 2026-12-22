@@ -1137,7 +1137,12 @@ service cloud.firestore {
         && studentWatchedQuizLecture(
              studentId, get(quizPath(quizId)).data.lectureId)
         && data.teacherId == get(quizPath(quizId)).data.teacherId
-        && data.startedAt == request.time;
+        && data.startedAt == request.time
+        // Homework whose deadline has passed does not open at all. The
+        // grace matches the hand-in grace, so the last minutes still work.
+        && (!('dueAt' in get(quizPath(quizId)).data)
+          || request.time <= get(quizPath(quizId)).data.dueAt
+               + duration.value(2, 'm'));
     }
 
     // Minutes allowed past the time limit before a hand-in is refused. It covers
@@ -1183,6 +1188,29 @@ service cloud.firestore {
     // from a validated file id on a fixed Drive host, dropping anything
     // that is not an id. No new collection, read or write opens for the
     // image, and the share link itself is never stored.
+    // Each type carries only its own settings, bounded: a quiz may set
+    // seconds per question, homework a deadline and a number of hand-ins,
+    // an exam whether going back is prevented. A field on the wrong type
+    // is refused, so no document can claim two types' behaviour at once.
+    // All four are optional: a quiz written before they existed means the
+    // old behaviour, and an old client that never writes them still works.
+    function validQuizTypeFields(data) {
+      return (!('perQuestionSeconds' in data)
+          || (data.type == 'quiz'
+            && data.perQuestionSeconds is int
+            && data.perQuestionSeconds >= 5
+            && data.perQuestionSeconds <= 600))
+        && (!('dueAt' in data)
+          || (data.type == 'homework' && data.dueAt is timestamp))
+        && (!('maxAttempts' in data)
+          || (data.type == 'homework'
+            && data.maxAttempts is int
+            && data.maxAttempts >= 1
+            && data.maxAttempts <= 10))
+        && (!('preventBack' in data)
+          || (data.type == 'exam' && data.preventBack is bool));
+    }
+
     function teacherCanCreateQuiz() {
       let data = request.resource.data;
       let lecture = get(lecturePath(data.lectureId)).data;
@@ -1195,8 +1223,13 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'lectureId', 'teacherId', 'grade', 'title', 'type',
           'timeLimitMinutes', 'randomizeQuestions', 'totalScore',
-          'questions', 'createdAt', 'version'
+          'questions', 'createdAt', 'version',
+          'perQuestionSeconds', 'dueAt', 'maxAttempts', 'preventBack'
         ])
+        && validQuizTypeFields(data)
+        // A deadline already past when the homework is created would
+        // close it before anyone could open it.
+        && (!('dueAt' in data) || data.dueAt > request.time)
         && (!('version' in data) || data.version == 1)
         && data.lectureId is string
         && lecture.teacherId == request.auth.uid
@@ -1240,8 +1273,10 @@ service cloud.firestore {
         && data.type == resource.data.type
         && affected.hasOnly([
           'title', 'timeLimitMinutes', 'randomizeQuestions', 'totalScore',
-          'questions', 'version', 'updatedAt'
+          'questions', 'version', 'updatedAt',
+          'perQuestionSeconds', 'dueAt', 'maxAttempts', 'preventBack'
         ])
+        && validQuizTypeFields(data)
         && data.title is string
         && data.title.size() > 0
         && data.title.size() <= 200
@@ -1277,8 +1312,10 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'version', 'title', 'type', 'timeLimitMinutes',
           'randomizeQuestions', 'totalScore', 'questions', 'answerKey',
-          'archivedAt'
+          'archivedAt',
+          'perQuestionSeconds', 'dueAt', 'maxAttempts', 'preventBack'
         ])
+        && validQuizTypeFields(data)
         && data.version is int
         && data.version >= 1
         && versionId == string(data.version)
@@ -1512,8 +1549,15 @@ service cloud.firestore {
             submissionId == data.studentId + '_' + data.quizId
             && exists(examStartPath(data.studentId, data.quizId))
             && (
-              quiz.timeLimitMinutes == 0
-              || handedInOnTime(data.studentId, data.quizId, quiz)
+              // Homework with a deadline is measured against the
+              // deadline, not against when it was first opened: it is
+              // solved at home over days, not in one sitting.
+              ('dueAt' in quiz
+                && request.time <= quiz.dueAt
+                     + duration.value(handInGraceMinutes(), 'm'))
+              || (!('dueAt' in quiz)
+                && (quiz.timeLimitMinutes == 0
+                  || handedInOnTime(data.studentId, data.quizId, quiz)))
             )
           )
         )
@@ -1534,14 +1578,72 @@ service cloud.firestore {
             && data.keys().hasOnly([
               'quizId', 'lectureId', 'studentId', 'teacherId',
               'answers', 'totalScore', 'submittedAt',
-              'quizVersion', 'quizTitle'
+              'quizVersion', 'quizTitle', 'attemptCount'
             ])
+            // The first hand-in is attempt one. Only homework counts
+            // attempts; an exam carrying a count is refused, and a
+            // hand-in from a build that predates attempts carries none
+            // and is attempt one by definition.
+            && (!('attemptCount' in data)
+              || (quiz.type == 'homework' && data.attemptCount == 1))
             // The lock records that students have handed this assessment
             // in, and it is written by the same batch that hands the work
             // in: one write proves both. A hand-in without the lock, or a
             // lock without a hand-in, is refused.
             && getAfter(quizPath(data.quizId)).data.get('locked', false) == true
           )
+        );
+    }
+
+    // Homework handed in again, inside the attempts the teacher allowed.
+    // The same document is replaced: the attempt count steps forward by
+    // exactly one and may not pass the quiz's own limit, the identity of
+    // the hand-in never moves, and any grade the teacher gave the
+    // previous attempt is gone, because these answers are ungraded. The
+    // deadline (or the sitting clock, when there is no deadline) is
+    // measured exactly as on the first hand-in. An exam never re-hands:
+    // its type fails the first check.
+    function studentCanRehandHomework(submissionId) {
+      let data = request.resource.data;
+      let quiz = get(quizPath(resource.data.quizId)).data;
+      let student = get(studentPath(resource.data.studentId)).data;
+      return isStudent()
+        && quiz.type == 'homework'
+        && submissionId == resource.data.studentId + '_' + resource.data.quizId
+        && resource.data.studentId == authenticatedStudentId()
+        && student.authUid == request.auth.uid
+        && student.teacherId == quiz.teacherId
+        && student.grade == quiz.grade
+        && studentWatchedQuizLecture(resource.data.studentId, quiz.lectureId)
+        && data.keys().hasOnly([
+          'quizId', 'lectureId', 'studentId', 'teacherId',
+          'answers', 'totalScore', 'submittedAt',
+          'quizVersion', 'quizTitle', 'attemptCount'
+        ])
+        && data.quizId == resource.data.quizId
+        && data.lectureId == resource.data.lectureId
+        && data.studentId == resource.data.studentId
+        && data.teacherId == resource.data.teacherId
+        && data.totalScore == quiz.totalScore
+        && (!('quizVersion' in data)
+          || data.quizVersion == quiz.get('version', 1))
+        && (!('quizTitle' in data) || data.quizTitle == quiz.title)
+        && data.answers is map
+        && data.answers.keys().size() >= 1
+        && data.answers.keys().size() <= 200
+        && data.submittedAt == request.time
+        && data.attemptCount is int
+        && data.attemptCount == resource.data.get('attemptCount', 1) + 1
+        && data.attemptCount <= quiz.get('maxAttempts', 1)
+        && exists(examStartPath(resource.data.studentId, resource.data.quizId))
+        && (
+          ('dueAt' in quiz
+            && request.time <= quiz.dueAt
+                 + duration.value(handInGraceMinutes(), 'm'))
+          || (!('dueAt' in quiz)
+            && (quiz.timeLimitMinutes == 0
+              || handedInOnTime(
+                   resource.data.studentId, resource.data.quizId, quiz)))
         );
     }
 
@@ -2468,7 +2570,8 @@ service cloud.firestore {
         || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid)
         || (isStudent() && resource.data.get('studentId', '') == authenticatedStudentId());
       allow create: if validSubmission(submissionId);
-      allow update: if isAdmin() || teacherCanGradeSubmission();
+      allow update: if isAdmin() || teacherCanGradeSubmission()
+        || studentCanRehandHomework(submissionId);
       // A result is deleted with its quiz or lecture, by the teacher who
       // owns them. The student who handed it in cannot delete it, and the
       // XP it earned is a separate, undeletable award.

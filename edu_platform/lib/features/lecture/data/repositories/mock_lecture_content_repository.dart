@@ -99,6 +99,10 @@ class MockLectureContentRepository implements LectureContentRepository {
     required int timeLimitMinutes,
     required bool randomizeQuestions,
     required List<QuizQuestion> questions,
+    int? perQuestionSeconds,
+    DateTime? dueAt,
+    int? maxAttempts,
+    bool? preventBack,
   }) async => LectureQuiz(
     id: 'quiz-001',
     lectureId: lectureId,
@@ -112,6 +116,10 @@ class MockLectureContentRepository implements LectureContentRepository {
       (sum, question) => sum + question.points,
     ),
     questions: questions,
+    perQuestionSeconds: perQuestionSeconds,
+    dueAt: dueAt,
+    maxAttempts: maxAttempts,
+    preventBack: preventBack,
   );
 
   @override
@@ -126,6 +134,10 @@ class MockLectureContentRepository implements LectureContentRepository {
     required int timeLimitMinutes,
     required bool randomizeQuestions,
     required List<QuizQuestion> questions,
+    int? perQuestionSeconds,
+    DateTime? dueAt,
+    int? maxAttempts,
+    bool? preventBack,
   }) async => LectureQuiz(
     id: quizId,
     lectureId: 'lecture-001',
@@ -140,6 +152,10 @@ class MockLectureContentRepository implements LectureContentRepository {
     ),
     questions: questions,
     version: 2,
+    perQuestionSeconds: perQuestionSeconds,
+    dueAt: dueAt,
+    maxAttempts: maxAttempts,
+    preventBack: preventBack,
   );
 
   @override

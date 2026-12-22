@@ -55,6 +55,7 @@ class _EmptyStarts implements ExamStartRepository {
   Future<ExamStart> startOrResume({
     required String quizId,
     required String teacherId,
+    int maxAttempts = 1,
   }) async => const ExamStart();
 }
 
@@ -64,6 +65,7 @@ class _BrokenStarts implements ExamStartRepository {
   Future<ExamStart> startOrResume({
     required String quizId,
     required String teacherId,
+    int maxAttempts = 1,
   }) async => throw StateError('offline');
 }
 

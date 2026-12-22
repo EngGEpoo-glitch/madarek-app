@@ -18,6 +18,7 @@ class QuizQuestion {
     required this.correctAnswer,
     required this.points,
     this.imageDriveId,
+    this.hint,
   });
 
   final String id;
@@ -33,6 +34,13 @@ class QuizQuestion {
   /// question text may be empty when an image carries the question.
   final String? imageDriveId;
 
+  /// A teacher-written hint the student may open while solving homework.
+  /// It is part of the public question on purpose: a hint is help the
+  /// teacher chose to give, never the answer key.
+  final String? hint;
+
+  bool get hasHint => hint != null && hint!.trim().isNotEmpty;
+
   bool get hasImage => isDriveFileId(imageDriveId);
 
   /// Where the image renders from, or null when there is no usable image.
@@ -46,6 +54,7 @@ class QuizQuestion {
     'correctAnswer': correctAnswer,
     'points': points,
     if (hasImage) 'imageDriveId': imageDriveId,
+    if (hasHint) 'hint': hint!.trim(),
   };
 
   /// The question as students are allowed to see it: no answer key.
@@ -56,6 +65,7 @@ class QuizQuestion {
     'options': options,
     'points': points,
     if (hasImage) 'imageDriveId': imageDriveId,
+    if (hasHint) 'hint': hint!.trim(),
   };
 
   /// The same question with its answer key filled in, for the teacher's view of
@@ -68,6 +78,7 @@ class QuizQuestion {
     correctAnswer: answer,
     points: points,
     imageDriveId: imageDriveId,
+    hint: hint,
   );
 
   factory QuizQuestion.fromJson(Map<String, dynamic> json) => QuizQuestion(
@@ -84,6 +95,9 @@ class QuizQuestion {
     imageDriveId: isDriveFileId(json['imageDriveId'] as String?)
         ? json['imageDriveId'] as String
         : null,
+    hint: (json['hint'] as String?)?.trim().isEmpty ?? true
+        ? null
+        : (json['hint'] as String).trim(),
   );
 }
 
@@ -120,6 +134,10 @@ class LectureQuiz {
     this.questions = const [],
     this.locked = false,
     this.version = 1,
+    this.perQuestionSeconds,
+    this.dueAt,
+    this.maxAttempts,
+    this.preventBack,
   });
 
   final String id;
@@ -144,6 +162,41 @@ class LectureQuiz {
   /// Bumped on every teacher edit. Quizzes written before editing existed
   /// carry no field and are version 1.
   final int version;
+
+  /// Quiz only: seconds the student gets for each question, one question
+  /// at a time, with the result shown as soon as they answer. Null on a
+  /// quiz written before this existed: that quiz keeps its whole-quiz
+  /// clock ([timeLimitMinutes]) and the list of questions.
+  final int? perQuestionSeconds;
+
+  /// Homework only: the last moment a hand-in is accepted, measured on
+  /// the server's clock by the rules. Null keeps the old behaviour: the
+  /// sitting is measured from the recorded start by [timeLimitMinutes].
+  final DateTime? dueAt;
+
+  /// Homework only: how many times the student may hand the work in.
+  /// Null (every homework written before this existed) means once, which
+  /// is what those students were promised when they opened it.
+  final int? maxAttempts;
+
+  /// Exam only: once the student moves to the next question they cannot
+  /// come back to this one. Null on an exam written before this existed
+  /// still means no going back: that is what an exam is in the approved
+  /// shapes, and the teacher can turn it off when editing.
+  final bool? preventBack;
+
+  /// Hand-ins allowed: homework may allow more than one, everything else
+  /// is handed in once.
+  int get effectiveMaxAttempts =>
+      type == QuizType.homework ? (maxAttempts ?? 1) : 1;
+
+  /// Whether solving runs one question at a time with no way back.
+  bool get noBack => type == QuizType.exam && (preventBack ?? true);
+
+  /// Whether solving runs one question at a time against a per-question
+  /// clock, with the result of each question shown immediately.
+  bool get perQuestion =>
+      type == QuizType.quiz && (perQuestionSeconds ?? 0) > 0;
 }
 
 /// What the quiz editor loads: the quiz with its answer key merged in (for
