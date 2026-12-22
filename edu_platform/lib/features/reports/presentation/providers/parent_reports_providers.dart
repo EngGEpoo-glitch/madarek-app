@@ -25,11 +25,17 @@ final parentReportsRepositoryProvider = Provider<ParentReportsRepository>((
 class TeacherStudentsState {
   const TeacherStudentsState({
     required this.students,
+    this.archivedStudents = const [],
     required this.hasMore,
     this.loadingMore = false,
   });
 
+  /// Active students only: reports and attendance read this list.
   final List<ParentReportStudent> students;
+
+  /// Archived students from the same pages already read, for the teacher's
+  /// restore list. Never fed to reports or attendance.
+  final List<ParentReportStudent> archivedStudents;
   final bool hasMore;
   final bool loadingMore;
 }
@@ -49,7 +55,11 @@ class TeacherStudentsNotifier extends AsyncNotifier<TeacherStudentsState> {
         .watch(parentReportsRepositoryProvider)
         .getTeacherStudents();
     _cursor = page.cursor;
-    return TeacherStudentsState(students: page.students, hasMore: page.hasMore);
+    return TeacherStudentsState(
+      students: page.students,
+      archivedStudents: page.archivedStudents,
+      hasMore: page.hasMore,
+    );
   }
 
   /// Reads the next page and adds it to what is already on screen.
@@ -59,6 +69,7 @@ class TeacherStudentsNotifier extends AsyncNotifier<TeacherStudentsState> {
     state = AsyncData(
       TeacherStudentsState(
         students: current.students,
+        archivedStudents: current.archivedStudents,
         hasMore: current.hasMore,
         loadingMore: true,
       ),
@@ -71,6 +82,10 @@ class TeacherStudentsNotifier extends AsyncNotifier<TeacherStudentsState> {
       state = AsyncData(
         TeacherStudentsState(
           students: [...current.students, ...page.students],
+          archivedStudents: [
+            ...current.archivedStudents,
+            ...page.archivedStudents,
+          ],
           hasMore: page.hasMore,
         ),
       );
@@ -79,6 +94,7 @@ class TeacherStudentsNotifier extends AsyncNotifier<TeacherStudentsState> {
       state = AsyncData(
         TeacherStudentsState(
           students: current.students,
+          archivedStudents: current.archivedStudents,
           hasMore: current.hasMore,
         ),
       );
