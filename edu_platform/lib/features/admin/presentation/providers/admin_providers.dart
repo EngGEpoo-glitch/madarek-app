@@ -6,11 +6,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/error/failures.dart';
 
 import '../../data/repositories/firestore_admin_repository.dart';
+import '../../data/repositories/firestore_limited_admins_repository.dart';
 import '../../data/repositories/mock_admin_repository.dart';
+import '../../data/repositories/mock_limited_admins_repository.dart';
 import '../../domain/models/admin_stats.dart';
 import '../../domain/models/subscription_package.dart';
 import '../../domain/models/teacher_profile.dart';
+import '../../domain/models/limited_admin.dart';
 import '../../domain/repositories/admin_repository.dart';
+import '../../domain/repositories/limited_admins_repository.dart';
 
 final adminRepositoryProvider = Provider<AdminRepository>((ref) {
   if (Firebase.apps.isEmpty) return MockAdminRepository();
@@ -19,6 +23,20 @@ final adminRepositoryProvider = Provider<AdminRepository>((ref) {
     auth: FirebaseAuth.instance,
   );
 });
+
+final limitedAdminsRepositoryProvider = Provider<LimitedAdminsRepository>((
+  ref,
+) {
+  if (Firebase.apps.isEmpty) return MockLimitedAdminsRepository();
+  return FirestoreLimitedAdminsRepository(
+    firestore: FirebaseFirestore.instance,
+    auth: FirebaseAuth.instance,
+  );
+});
+
+final limitedAdminsProvider = FutureProvider<List<LimitedAdminProfile>>(
+  (ref) => ref.watch(limitedAdminsRepositoryProvider).getLimitedAdmins(),
+);
 
 final adminStatsProvider = FutureProvider<AdminStats>(
   (ref) => ref.watch(adminRepositoryProvider).getStats(),
@@ -88,10 +106,7 @@ class TeacherListNotifier extends AsyncNotifier<TeacherListState> {
       );
     } on AppFailure {
       state = AsyncData(
-        TeacherListState(
-          teachers: current.teachers,
-          hasMore: current.hasMore,
-        ),
+        TeacherListState(teachers: current.teachers, hasMore: current.hasMore),
       );
     }
   }

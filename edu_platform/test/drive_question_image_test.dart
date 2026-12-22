@@ -63,6 +63,10 @@ class _ImageRepository extends MockLectureContentRepository {
     required int timeLimitMinutes,
     required bool randomizeQuestions,
     required List<QuizQuestion> questions,
+    int? perQuestionSeconds,
+    DateTime? dueAt,
+    int? maxAttempts,
+    bool? preventBack,
   }) async {
     createdQuestions = questions;
     return getQuiz('quiz-1');
@@ -333,6 +337,12 @@ void main() {
         ThemeMode.light,
       ),
     );
+    await tester.pumpAndSettle();
+    // The type cards make the form taller than one screen; a tall
+    // viewport builds all of it.
+    tester.view.physicalSize = const Size(1440, 7200);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
     await tester.pumpAndSettle();
 
     expect(find.textContaining('أي حد معاه اللينك'), findsOneWidget);

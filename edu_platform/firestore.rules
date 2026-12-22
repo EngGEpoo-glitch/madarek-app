@@ -79,8 +79,50 @@ service cloud.firestore {
         : false;
     }
 
+    // 'admin' is the owner, exactly as every existing account has it.
+    // Every isAdmin() arm in this file is therefore owner-only, unchanged.
     function isAdmin() {
       return hasRole('admin');
+    }
+
+    // A limited admin is a separate role, never a flag on 'admin', so no
+    // existing owner arm can leak to them by accident: they gain only the
+    // arms written for isLimitedAdmin() by name. Suspended (status is not
+    // 'active') means refused: isLimitedAdmin() is false everywhere, and
+    // the generic signed-in arms below also check accountNotSuspended().
+    function isLimitedAdmin() {
+      return signedIn()
+        && exists(userPath(request.auth.uid))
+        && get(userPath(request.auth.uid)).data.get('role', '')
+             == 'limitedAdmin'
+        && get(userPath(request.auth.uid)).data.get('status', '')
+             == 'active';
+    }
+
+    function isSuspendedLimitedAdmin() {
+      return signedIn()
+        && exists(userPath(request.auth.uid))
+        && get(userPath(request.auth.uid)).data.get('role', '')
+             == 'limitedAdmin'
+        && get(userPath(request.auth.uid)).data.get('status', '')
+             != 'active';
+    }
+
+    // For the arms any signed-in account may use (registering as a
+    // student, redeeming a code, filing a support report): a suspended
+    // limited admin is refused there too, so suspension is total, not
+    // just a dashboard lock. Accounts with no profile yet (a student
+    // mid-registration) are not suspended.
+    function accountNotSuspended() {
+      return !isSuspendedLimitedAdmin();
+    }
+
+    function adminCodePath(codeId) {
+      return /databases/$(database)/documents/adminCodes/$(codeId);
+    }
+
+    function codeBatchPath(batchId) {
+      return /databases/$(database)/documents/codeBatches/$(batchId);
     }
 
     function isTeacher() {
@@ -297,8 +339,13 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'code', 'teacherId', 'packageId', 'allowedGrades',
           'isUsed', 'expiresAt', 'createdAt',
-          'activationExpiresAt', 'durationDays', 'teacherName'
+          'activationExpiresAt', 'durationDays', 'teacherName', 'batchId'
         ])
+        && (
+          !('batchId' in data.keys())
+          || (data.batchId is string && data.batchId.size() > 0
+              && data.batchId.size() <= 64)
+        )
         && data.code == codeId
         && codeId.matches('^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$')
         && data.teacherId is string
@@ -370,6 +417,7 @@ service cloud.firestore {
       let studentId = request.resource.data.studentId;
       let student = getAfter(studentPath(studentId)).data;
       return signedIn()
+        && accountNotSuspended()
         && resource.data.code == codeId
         && resource.data.teacherId is string
         && resource.data.packageId is string
@@ -432,6 +480,7 @@ service cloud.firestore {
         enrollmentPath(request.auth.uid + '_' + resource.data.teacherId)
       ).data;
       return signedIn()
+        && accountNotSuspended()
         && resource.data.code == codeId
         && resource.data.teacherId is string
         && resource.data.packageId is string
@@ -457,6 +506,7 @@ service cloud.firestore {
       let data = request.resource.data;
       let code = get(codePath(data.activationCode)).data;
       return signedIn()
+        && accountNotSuspended()
         && data.keys().hasAll([
           'authUid', 'studentId', 'teacherId', 'activationCode', 'createdAt'
         ])
@@ -848,6 +898,7 @@ service cloud.firestore {
       let studentId = request.resource.data.studentId;
       let student = getAfter(studentPath(studentId)).data;
       return signedIn()
+        && accountNotSuspended()
         && resource.data.code == codeId
         && resource.data.isUsed == false
         && codeStillActivatable(resource.data)
@@ -1098,7 +1149,12 @@ service cloud.firestore {
         && studentWatchedQuizLecture(
              studentId, get(quizPath(quizId)).data.lectureId)
         && data.teacherId == get(quizPath(quizId)).data.teacherId
-        && data.startedAt == request.time;
+        && data.startedAt == request.time
+        // Homework whose deadline has passed does not open at all. The
+        // grace matches the hand-in grace, so the last minutes still work.
+        && (!('dueAt' in get(quizPath(quizId)).data)
+          || request.time <= get(quizPath(quizId)).data.dueAt
+               + duration.value(2, 'm'));
     }
 
     // Minutes allowed past the time limit before a hand-in is refused. It covers
@@ -1144,6 +1200,29 @@ service cloud.firestore {
     // from a validated file id on a fixed Drive host, dropping anything
     // that is not an id. No new collection, read or write opens for the
     // image, and the share link itself is never stored.
+    // Each type carries only its own settings, bounded: a quiz may set
+    // seconds per question, homework a deadline and a number of hand-ins,
+    // an exam whether going back is prevented. A field on the wrong type
+    // is refused, so no document can claim two types' behaviour at once.
+    // All four are optional: a quiz written before they existed means the
+    // old behaviour, and an old client that never writes them still works.
+    function validQuizTypeFields(data) {
+      return (!('perQuestionSeconds' in data)
+          || (data.type == 'quiz'
+            && data.perQuestionSeconds is int
+            && data.perQuestionSeconds >= 5
+            && data.perQuestionSeconds <= 600))
+        && (!('dueAt' in data)
+          || (data.type == 'homework' && data.dueAt is timestamp))
+        && (!('maxAttempts' in data)
+          || (data.type == 'homework'
+            && data.maxAttempts is int
+            && data.maxAttempts >= 1
+            && data.maxAttempts <= 10))
+        && (!('preventBack' in data)
+          || (data.type == 'exam' && data.preventBack is bool));
+    }
+
     function teacherCanCreateQuiz() {
       let data = request.resource.data;
       let lecture = get(lecturePath(data.lectureId)).data;
@@ -1156,8 +1235,13 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'lectureId', 'teacherId', 'grade', 'title', 'type',
           'timeLimitMinutes', 'randomizeQuestions', 'totalScore',
-          'questions', 'createdAt', 'version'
+          'questions', 'createdAt', 'version',
+          'perQuestionSeconds', 'dueAt', 'maxAttempts', 'preventBack'
         ])
+        && validQuizTypeFields(data)
+        // A deadline already past when the homework is created would
+        // close it before anyone could open it.
+        && (!('dueAt' in data) || data.dueAt > request.time)
         && (!('version' in data) || data.version == 1)
         && data.lectureId is string
         && lecture.teacherId == request.auth.uid
@@ -1201,8 +1285,10 @@ service cloud.firestore {
         && data.type == resource.data.type
         && affected.hasOnly([
           'title', 'timeLimitMinutes', 'randomizeQuestions', 'totalScore',
-          'questions', 'version', 'updatedAt'
+          'questions', 'version', 'updatedAt',
+          'perQuestionSeconds', 'dueAt', 'maxAttempts', 'preventBack'
         ])
+        && validQuizTypeFields(data)
         && data.title is string
         && data.title.size() > 0
         && data.title.size() <= 200
@@ -1238,8 +1324,10 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'version', 'title', 'type', 'timeLimitMinutes',
           'randomizeQuestions', 'totalScore', 'questions', 'answerKey',
-          'archivedAt'
+          'archivedAt',
+          'perQuestionSeconds', 'dueAt', 'maxAttempts', 'preventBack'
         ])
+        && validQuizTypeFields(data)
         && data.version is int
         && data.version >= 1
         && versionId == string(data.version)
@@ -1473,8 +1561,15 @@ service cloud.firestore {
             submissionId == data.studentId + '_' + data.quizId
             && exists(examStartPath(data.studentId, data.quizId))
             && (
-              quiz.timeLimitMinutes == 0
-              || handedInOnTime(data.studentId, data.quizId, quiz)
+              // Homework with a deadline is measured against the
+              // deadline, not against when it was first opened: it is
+              // solved at home over days, not in one sitting.
+              ('dueAt' in quiz
+                && request.time <= quiz.dueAt
+                     + duration.value(handInGraceMinutes(), 'm'))
+              || (!('dueAt' in quiz)
+                && (quiz.timeLimitMinutes == 0
+                  || handedInOnTime(data.studentId, data.quizId, quiz)))
             )
           )
         )
@@ -1495,14 +1590,72 @@ service cloud.firestore {
             && data.keys().hasOnly([
               'quizId', 'lectureId', 'studentId', 'teacherId',
               'answers', 'totalScore', 'submittedAt',
-              'quizVersion', 'quizTitle'
+              'quizVersion', 'quizTitle', 'attemptCount'
             ])
+            // The first hand-in is attempt one. Only homework counts
+            // attempts; an exam carrying a count is refused, and a
+            // hand-in from a build that predates attempts carries none
+            // and is attempt one by definition.
+            && (!('attemptCount' in data)
+              || (quiz.type == 'homework' && data.attemptCount == 1))
             // The lock records that students have handed this assessment
             // in, and it is written by the same batch that hands the work
             // in: one write proves both. A hand-in without the lock, or a
             // lock without a hand-in, is refused.
             && getAfter(quizPath(data.quizId)).data.get('locked', false) == true
           )
+        );
+    }
+
+    // Homework handed in again, inside the attempts the teacher allowed.
+    // The same document is replaced: the attempt count steps forward by
+    // exactly one and may not pass the quiz's own limit, the identity of
+    // the hand-in never moves, and any grade the teacher gave the
+    // previous attempt is gone, because these answers are ungraded. The
+    // deadline (or the sitting clock, when there is no deadline) is
+    // measured exactly as on the first hand-in. An exam never re-hands:
+    // its type fails the first check.
+    function studentCanRehandHomework(submissionId) {
+      let data = request.resource.data;
+      let quiz = get(quizPath(resource.data.quizId)).data;
+      let student = get(studentPath(resource.data.studentId)).data;
+      return isStudent()
+        && quiz.type == 'homework'
+        && submissionId == resource.data.studentId + '_' + resource.data.quizId
+        && resource.data.studentId == authenticatedStudentId()
+        && student.authUid == request.auth.uid
+        && student.teacherId == quiz.teacherId
+        && student.grade == quiz.grade
+        && studentWatchedQuizLecture(resource.data.studentId, quiz.lectureId)
+        && data.keys().hasOnly([
+          'quizId', 'lectureId', 'studentId', 'teacherId',
+          'answers', 'totalScore', 'submittedAt',
+          'quizVersion', 'quizTitle', 'attemptCount'
+        ])
+        && data.quizId == resource.data.quizId
+        && data.lectureId == resource.data.lectureId
+        && data.studentId == resource.data.studentId
+        && data.teacherId == resource.data.teacherId
+        && data.totalScore == quiz.totalScore
+        && (!('quizVersion' in data)
+          || data.quizVersion == quiz.get('version', 1))
+        && (!('quizTitle' in data) || data.quizTitle == quiz.title)
+        && data.answers is map
+        && data.answers.keys().size() >= 1
+        && data.answers.keys().size() <= 200
+        && data.submittedAt == request.time
+        && data.attemptCount is int
+        && data.attemptCount == resource.data.get('attemptCount', 1) + 1
+        && data.attemptCount <= quiz.get('maxAttempts', 1)
+        && exists(examStartPath(resource.data.studentId, resource.data.quizId))
+        && (
+          ('dueAt' in quiz
+            && request.time <= quiz.dueAt
+                 + duration.value(handInGraceMinutes(), 'm'))
+          || (!('dueAt' in quiz)
+            && (quiz.timeLimitMinutes == 0
+              || handedInOnTime(
+                   resource.data.studentId, resource.data.quizId, quiz)))
         );
     }
 
@@ -1534,16 +1687,356 @@ service cloud.firestore {
         );
     }
 
+
+    // ------------------------------------------------------------------
+    // Limited admins
+    // ------------------------------------------------------------------
+    // Everything a limited admin may do is one of these functions, each
+    // named in exactly one collection arm below. There is deliberately no
+    // limited arm on students (read), students/private/contact, progress,
+    // quizGates, xpAwards, examStarts/Exits/Resets, attendance,
+    // submissions, questions, supportReports (read), studentEnrollments,
+    // lectures or quizzes: student data and reports stay owner/teacher/
+    // student only, and a limited admin listing codes is refused too
+    // (used codes are students' sign-in secrets; they may only get a code
+    // whose exact value they already hold, e.g. to renew it).
+
+    // Adding a teacher: the same batch the app writes for the owner
+    // (teachers/{id} + users/{id} role teacher), pinned to that shape so a
+    // limited admin cannot smuggle another role or field in with it.
+    function validLimitedTeacherCreate(teacherId) {
+      let data = request.resource.data;
+      let profile = getAfter(userPath(teacherId)).data;
+      return isLimitedAdmin()
+        && data.keys().hasOnly([
+          'name', 'email', 'phone', 'subject', 'allowedGrades', 'status',
+          'studentCount', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 120
+        && data.email is string
+        && data.email.size() >= 5
+        && data.email.size() <= 120
+        && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && data.phone is string
+        && data.phone.size() <= 32
+        && data.subject is string
+        && data.subject.size() <= 120
+        && data.allowedGrades is list
+        && data.allowedGrades.size() >= 1
+        && data.allowedGrades.size() <= 12
+        && data.status == 'active'
+        && data.studentCount == 0
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && profile.role == 'teacher'
+        && profile.name == data.name
+        && profile.email == data.email;
+    }
+
+    // The teacher profile half of that batch. Role 'teacher' is the only
+    // profile a limited admin can ever create: not admin, not
+    // limitedAdmin, not student.
+    function validLimitedTeacherProfileCreate(uid) {
+      let data = request.resource.data;
+      let teacher = getAfter(teacherPath(uid)).data;
+      return isLimitedAdmin()
+        && data.keys().hasOnly([
+          'role', 'name', 'email', 'createdAt', 'updatedAt'
+        ])
+        && data.role == 'teacher'
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 120
+        && data.email is string
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && teacher.name == data.name
+        && teacher.email == data.email
+        && teacher.status == 'active';
+    }
+
+    // Deleting a teacher is archiving, exactly as it already works, and
+    // restoring is its inverse. Nothing else on the teacher document may
+    // move: no name/email/grades edit, no defaultPackageId (that belongs
+    // to the single-code path, which a limited admin does not have).
+    function validLimitedTeacherArchive() {
+      let next = request.resource.data;
+      return isLimitedAdmin()
+        && next.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'archivedAt', 'archivedBy', 'updatedAt'])
+        && next.status in ['active', 'archived']
+        && next.updatedAt == request.time
+        && (
+          (
+            next.status == 'archived'
+            && next.archivedBy == request.auth.uid
+            && next.archivedAt == request.time
+          )
+          || (
+            next.status == 'active'
+            && next.get('archivedAt', null) == null
+            && next.get('archivedBy', null) == null
+          )
+        );
+    }
+
+    function validLimitedPackageCreate() {
+      let data = request.resource.data;
+      return isLimitedAdmin()
+        && data.keys().hasOnly([
+          'name', 'codeCount', 'durationDays', 'price', 'createdAt',
+          'createdBy'
+        ])
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 120
+        && data.codeCount is int
+        && data.codeCount >= 1
+        && data.codeCount <= 100000
+        && data.durationDays is int
+        && data.durationDays >= 1
+        && data.durationDays <= 3650
+        && data.price is number
+        && data.price >= 0
+        && data.createdAt == request.time
+        && data.createdBy == request.auth.uid;
+    }
+
+    // A full batch of codes, never a single one. Each chunk the app
+    // generates carries a codeBatches manifest in the same transaction
+    // naming every code in the chunk. A code is accepted only when the
+    // manifest names it, declares at least two codes, and at least two of
+    // those codes are really being created in this same write (their
+    // after-state exists, is stamped with this request's time, and points
+    // back at this manifest). Declaring a second code that is never
+    // created, or pointing at a code created earlier, therefore fails:
+    // one usable code cannot be minted alone.
+    function validLimitedCodeBatch(codeId) {
+      let data = request.resource.data;
+      let batch = getAfter(codeBatchPath(data.batchId)).data;
+      let first = getAfter(codePath(batch.codes[0])).data;
+      let second = getAfter(codePath(batch.codes[1])).data;
+      return isLimitedAdmin()
+        && 'batchId' in data.keys()
+        && batch.createdBy == request.auth.uid
+        && batch.teacherId == data.teacherId
+        && batch.packageId == data.packageId
+        && batch.count is int
+        && batch.count >= 2
+        && batch.count <= 200
+        && batch.codes is list
+        && batch.codes.size() == batch.count
+        && codeId in batch.codes
+        && batch.codes[0] != batch.codes[1]
+        && batch.createdAt == request.time
+        && first.createdAt == request.time
+        && first.batchId == data.batchId
+        && second.createdAt == request.time
+        && second.batchId == data.batchId;
+    }
+
+    function validCodeBatchCreate(batchId) {
+      let data = request.resource.data;
+      return isLimitedAdmin()
+        && data.keys().hasOnly([
+          'createdBy', 'teacherId', 'packageId', 'count', 'codes',
+          'createdAt'
+        ])
+        && data.createdBy == request.auth.uid
+        && data.teacherId is string
+        && exists(teacherPath(data.teacherId))
+        && data.packageId is string
+        && exists(packagePath(data.packageId))
+        && data.count is int
+        && data.count >= 2
+        && data.count <= 200
+        && data.codes is list
+        && data.codes.size() == data.count
+        && data.codes[0] is string
+        && data.codes[0].matches('^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$')
+        && data.codes[1] is string
+        && data.codes[1].matches('^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$')
+        && data.codes[0] != data.codes[1]
+        && data.createdAt == request.time
+        && getAfter(codePath(data.codes[0])).data.batchId == batchId
+        && getAfter(codePath(data.codes[1])).data.batchId == batchId;
+    }
+
+    // Renewing a teacher's unused code: only its validity dates move, by
+    // one month from the later of the stored date and today. The window
+    // (25 to 40 days) is a calendar month with slack, and nothing else on
+    // the code may change: it stays unused, with its teacher and package.
+    function validLimitedCodeRenewal() {
+      let current = resource.data;
+      let next = request.resource.data;
+      let expiryBase = current.expiresAt > request.time
+        ? current.expiresAt : request.time;
+      return isLimitedAdmin()
+        && current.isUsed == false
+        && current.expiresAt is timestamp
+        && next.diff(current).affectedKeys().hasOnly([
+          'expiresAt', 'activationExpiresAt',
+          'lastLimitedRenewalBy', 'lastLimitedRenewalAt'
+        ])
+        && next.diff(current).affectedKeys().hasAll([
+          'expiresAt', 'lastLimitedRenewalBy', 'lastLimitedRenewalAt'
+        ])
+        && next.expiresAt is timestamp
+        && next.expiresAt >= expiryBase + duration.value(25 * 86400, 's')
+        && next.expiresAt <= expiryBase + duration.value(40 * 86400, 's')
+        && (
+          (
+            !('activationExpiresAt' in current.keys())
+            && !('activationExpiresAt' in next.keys())
+          )
+          || (
+            'activationExpiresAt' in current.keys()
+            && current.activationExpiresAt is timestamp
+            && next.activationExpiresAt is timestamp
+            && next.activationExpiresAt
+                 >= (current.activationExpiresAt > request.time
+                       ? current.activationExpiresAt : request.time)
+                    + duration.value(25 * 86400, 's')
+            && next.activationExpiresAt
+                 <= (current.activationExpiresAt > request.time
+                       ? current.activationExpiresAt : request.time)
+                    + duration.value(40 * 86400, 's')
+          )
+        )
+        && next.lastLimitedRenewalBy == request.auth.uid
+        && next.lastLimitedRenewalAt == request.time;
+    }
+
+    // Renewing a student by code, without reading the student. The client
+    // holds only the code; these rules hold the record. The one write
+    // allowed moves subscriptionEndsAt to one month past the later of the
+    // stored end date and today (25-40 day window), so a plan can never
+    // be shortened, stretched by more than a month in one renewal, or
+    // touched in any other field. The code entered must be the used code
+    // that belongs to this student, and an archived student or one with
+    // no end date (a legacy open-ended account) is refused, exactly as
+    // the owner's monthly renewal leaves those alone.
+    function validLimitedStudentRenewal(studentId) {
+      let current = resource.data;
+      let next = request.resource.data;
+      let base = current.subscriptionEndsAt > request.time
+        ? current.subscriptionEndsAt : request.time;
+      let code = get(codePath(next.lastLimitedRenewalCode)).data;
+      return isLimitedAdmin()
+        && current.status == 'active'
+        && 'subscriptionEndsAt' in current.keys()
+        && current.subscriptionEndsAt is timestamp
+        && next.diff(current).affectedKeys().hasOnly([
+          'subscriptionEndsAt', 'lastLimitedRenewalBy',
+          'lastLimitedRenewalAt', 'lastLimitedRenewalCode'
+        ])
+        && next.diff(current).affectedKeys().hasAll([
+          'subscriptionEndsAt', 'lastLimitedRenewalBy',
+          'lastLimitedRenewalAt', 'lastLimitedRenewalCode'
+        ])
+        && next.subscriptionEndsAt is timestamp
+        && next.subscriptionEndsAt >= base + duration.value(25 * 86400, 's')
+        && next.subscriptionEndsAt <= base + duration.value(40 * 86400, 's')
+        && next.lastLimitedRenewalBy == request.auth.uid
+        && next.lastLimitedRenewalAt == request.time
+        && next.lastLimitedRenewalCode is string
+        && code.isUsed == true
+        && code.studentId == studentId;
+    }
+
+    // The owner's half: a limited admin's login-code lookup. The code is
+    // the password and is stored nowhere; this document only names the
+    // synthetic sign-in address, mirroring a spent student code. Creating
+    // one is owner-only and must land in the same batch as an active
+    // limitedAdmin profile, and the code may not collide with a student
+    // code, so the shared login field can never sign the wrong person in.
+    // A limited admin's permissions are fixed by these rules, never
+    // stored on the account: there is no permissions field to toggle,
+    // in the data, the rules or the UI. The profile shape is pinned so
+    // no editable-permissions field can be added at creation, and the
+    // only update the owner may make afterwards is suspend/restore.
+    function validLimitedAdminProfileCreate() {
+      let data = request.resource.data;
+      return isAdmin()
+        && data.keys().hasOnly([
+          'role', 'name', 'status', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.role == 'limitedAdmin'
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 120
+        && data.status == 'active'
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && data.createdBy == request.auth.uid;
+    }
+
+    function validLimitedAdminProfileUpdate() {
+      let next = request.resource.data;
+      return isAdmin()
+        && resource.data.get('role', '') == 'limitedAdmin'
+        && next.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'suspendedAt', 'suspendedBy', 'updatedAt'
+        ])
+        && next.role == 'limitedAdmin'
+        && next.status in ['active', 'suspended']
+        && next.updatedAt == request.time
+        && (
+          (
+            next.status == 'suspended'
+            && next.suspendedAt == request.time
+            && next.suspendedBy == request.auth.uid
+          )
+          || (
+            next.status == 'active'
+            && next.get('suspendedAt', null) == null
+            && next.get('suspendedBy', null) == null
+          )
+        );
+    }
+
+    function validAdminCodeCreate(codeId) {
+      let data = request.resource.data;
+      let profile = getAfter(userPath(data.adminId)).data;
+      return isAdmin()
+        && codeId.matches('^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$')
+        && data.keys().hasOnly([
+          'adminId', 'loginEmail', 'createdAt', 'createdBy'
+        ])
+        && data.adminId is string
+        && data.adminId.size() > 0
+        && data.loginEmail is string
+        && data.loginEmail.matches('^limited_[A-Za-z0-9_-]+@madarek\\.com$')
+        && data.createdAt == request.time
+        && data.createdBy == request.auth.uid
+        && !exists(codePath(codeId))
+        && profile.role == 'limitedAdmin'
+        && profile.status == 'active';
+    }
+
     // ------------------------------------------------------------------
     // Collections
     // ------------------------------------------------------------------
     match /users/{uid} {
-      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      // Listing profiles is the owner's alone (it is how the owner sees
+      // the limited admins). A limited admin may read only their own
+      // profile, like everyone else; they cannot enumerate accounts.
+      allow get: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow list: if isAdmin();
       // A role can never be self-assigned. A new account may only create its own
       // profile as a student, linked to the students document it just created.
-      allow create: if isAdmin()
+      // A limited admin may create exactly one kind of profile: a teacher's,
+      // in the same batch as that teacher. Creating an admin or a limited
+      // admin stays with the owner.
+      allow create: if (isAdmin()
+          && request.resource.data.get('role', '') != 'limitedAdmin')
+        || validLimitedAdminProfileCreate()
+        || validLimitedTeacherProfileCreate(uid)
         || (
           signedIn()
+          && accountNotSuspended()
           && request.auth.uid == uid
           && request.resource.data.keys().hasOnly(['role', 'name', 'studentId', 'createdAt'])
           && request.resource.data.role == 'student'
@@ -1552,42 +2045,105 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time
           && getAfter(studentPath(request.resource.data.studentId)).data.authUid == request.auth.uid
         );
-      allow update: if isAdmin();
+      // Updating a profile is the owner's alone: it is how a limited
+      // admin is suspended and restored, and a limited admin must never
+      // be able to un-suspend or promote themselves.
+      allow update: if (isAdmin()
+          && resource.data.get('role', '') != 'limitedAdmin')
+        || validLimitedAdminProfileUpdate();
       // The in-app account deletion removes the sign-in profile too. Deleting
-      // a profile never grants a role, so self-delete is safe to allow.
-      allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      // a profile never grants a role, so self-delete is safe to allow --
+      // except a limited admin's profile, which is the owner's to remove;
+      // self-deleting it would orphan the account and its login code.
+      allow delete: if isAdmin()
+        || (signedIn() && request.auth.uid == uid
+            && resource.data.get('role', '') != 'limitedAdmin');
     }
 
     match /teachers/{teacherId} {
-      allow read: if isAdmin() || (isTeacher() && request.auth.uid == teacherId);
-      allow write: if isAdmin();
+      allow read: if isAdmin() || isLimitedAdmin()
+        || (isTeacher() && request.auth.uid == teacherId);
+      allow create: if isAdmin() || validLimitedTeacherCreate(teacherId);
+      // A limited admin's only teacher update is archive/restore. Editing
+      // a teacher and deleting one outright stay with the owner.
+      allow update: if isAdmin() || validLimitedTeacherArchive();
+      allow delete: if isAdmin();
     }
 
     match /packages/{packageId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin() || isLimitedAdmin();
+      allow create: if isAdmin() || validLimitedPackageCreate();
+      // Editing or deleting a package stays with the owner.
+      allow update, delete: if isAdmin();
     }
 
     match /codes/{codeId} {
-      allow get: if isAdmin()
+      // A limited admin may get a code whose exact value they already
+      // hold (to renew it), but never list codes: used codes are
+      // students' sign-in secrets, and listing them would hand over
+      // student accounts. The batch they generate returns its codes from
+      // the generation itself, not from a list read.
+      allow get: if isAdmin() || isLimitedAdmin()
         || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid)
         || canValidateActivationCode(codeId)
         || canResolveCodeForLogin(codeId);
       allow list: if isAdmin() || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid);
-      allow create: if isAdmin() && validGeneratedCode(codeId);
+      // The owner generates any count, including one. A limited admin
+      // generates only a full batch (see validLimitedCodeBatch). A code
+      // colliding with a limited admin's login code is prevented where it
+      // can be checked without a distinct document access per generated
+      // code (which would blow the rules access budget on a 200-code
+      // chunk): admin-code creation refuses an existing student code,
+      // and the generation client refuses a code that is an admin login
+      // code before writing the chunk.
+      allow create: if (isAdmin() && validGeneratedCode(codeId))
+        || (validLimitedCodeBatch(codeId) && validGeneratedCode(codeId));
       allow delete: if isAdmin();
-      allow update: if isAdmin() || canRedeemCode(codeId)
+      allow update: if isAdmin() || validLimitedCodeRenewal()
+        || canRedeemCode(codeId)
         || canSpendRenewalCode(codeId) || canRedeemEnrollmentCode(codeId);
+    }
+
+    // The manifest of one chunk of codes a limited admin generated.
+    // Immutable audit: nobody updates it, and only the owner may delete
+    // or list manifests.
+    match /codeBatches/{batchId} {
+      allow get: if isAdmin()
+        || (isLimitedAdmin()
+            && resource.data.get('createdBy', '') == request.auth.uid);
+      allow list: if isAdmin();
+      allow create: if validCodeBatchCreate(batchId);
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // A limited admin's login-code lookup. Knowing the whole code is the
+    // credential, exactly as with a spent student code, so a get by exact
+    // code is allowed signed-out; it reveals only the synthetic sign-in
+    // address and the admin's id, never student data. Listing, creating,
+    // changing or deleting one is the owner's alone, so a limited admin
+    // can never mint another admin or a second code for themselves.
+    match /adminCodes/{codeId} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if validAdminCodeCreate(codeId);
+      allow update, delete: if isAdmin();
     }
 
     match /students/{studentId} {
       allow read: if isAdmin()
         || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid)
         || (isStudent() && resource.data.get('authUid', '') == request.auth.uid);
-      allow create: if validStudentRegistration(studentId);
+      allow create: if accountNotSuspended()
+        && validStudentRegistration(studentId);
       // Students can no longer rewrite their own record (teacher, grade,
       // score). The one exception is renewing the plan with a code from the
       // administrator, which may only move the end date.
-      allow update: if isAdmin() || validRenewal(studentId)
+      // No limited-admin read arm above, on purpose. Their one student
+      // write is the blind monthly renewal by code, which reads nothing
+      // back: validLimitedStudentRenewal pins it to one date moving.
+      allow update: if isAdmin() || validLimitedStudentRenewal(studentId)
+        || validRenewal(studentId)
         || validDeviceBinding(studentId) || validDeviceReset(studentId)
         || validStudentArchive(studentId) || validSubmissionCounter(studentId)
         || validEmailVerificationMark(studentId)
@@ -1609,7 +2165,8 @@ service cloud.firestore {
       match /private/contact {
         allow read: if isAdmin()
           || (isStudent() && authenticatedStudentId() == studentId);
-        allow create: if validPrivateContactCreate(studentId);
+        allow create: if accountNotSuspended()
+          && validPrivateContactCreate(studentId);
         allow update: if isAdmin()
           || validPrivateContactVerificationMark(studentId);
         // The account-deletion flow removes the student's own record; the
@@ -2025,7 +2582,8 @@ service cloud.firestore {
         || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid)
         || (isStudent() && resource.data.get('studentId', '') == authenticatedStudentId());
       allow create: if validSubmission(submissionId);
-      allow update: if isAdmin() || teacherCanGradeSubmission();
+      allow update: if isAdmin() || teacherCanGradeSubmission()
+        || studentCanRehandHomework(submissionId);
       // A result is deleted with its quiz or lecture, by the teacher who
       // owns them. The student who handed it in cannot delete it, and the
       // XP it earned is a separate, undeletable award.
@@ -2044,6 +2602,7 @@ service cloud.firestore {
         || (isTeacher() && resource.data.get('teacherId', '') == request.auth.uid)
         || (signedIn() && resource.data.get('raisedByUid', '') == request.auth.uid);
       allow create: if signedIn()
+        && accountNotSuspended()
         && request.resource.data.keys().hasOnly([
           'summary',
           'transcript',

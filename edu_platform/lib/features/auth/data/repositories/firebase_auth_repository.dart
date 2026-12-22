@@ -31,7 +31,15 @@ class FirebaseAuthRepository implements AuthRepository {
       // user yet and keep the session for the completion form.
       final profile = await userProfileCache.profileFor(_firestore, user.uid);
       if (profile.isEmpty) return null;
-      return _readProfile(user);
+      final appUser = await _readProfile(user);
+      // A suspended limited admin keeps no session: the rules already
+      // refuse every privileged read/write, and restoring the app must not
+      // quietly hand the dashboard back.
+      if (appUser.isSuspendedLimitedAdmin) {
+        await _auth.signOut();
+        return null;
+      }
+      return appUser;
     });
   }
 
@@ -105,6 +113,10 @@ class FirebaseAuthRepository implements AuthRepository {
       // A student whose email is verified signs in with that email and their
       // code as the password; teachers and admins use email as before. The
       // bare-identifier form stays student-only.
+      if (profile.isSuspendedLimitedAdmin) {
+        await _auth.signOut();
+        return const AppError(AppFailure('الحساب ده موقوف. كلم إدارة المنصة.'));
+      }
       final roleMatches = isEmailLogin
           ? true
           : profile.role == UserRole.student;
@@ -179,9 +191,10 @@ class FirebaseAuthRepository implements AuthRepository {
 
     final data = snapshot.data();
     if (data == null) {
-      return const AppError(
-        AppFailure('الكود ده مش موجود. راجع الكود، ولو مش متأكد كلم مدرسك.'),
-      );
+      // Not a student code. A limited admin signs in from this same field
+      // with the code the owner gave them; their lookup document lives in
+      // adminCodes, and the rules keep the two code spaces from colliding.
+      return _loginWithAdminCode(normalizedCode);
     }
     final studentId = data['studentId'];
     if (data['isUsed'] != true || studentId is! String || studentId.isEmpty) {
@@ -239,6 +252,69 @@ class FirebaseAuthRepository implements AuthRepository {
       }
 
       await _markEmailVerifiedIfNeeded(user, studentId);
+      return AppSuccess(profile);
+    } on FirebaseException catch (exception) {
+      await _auth.signOut();
+      return AppError(
+        AppFailure(exception.message ?? 'تعذر الاتصال بخدمات برهان.'),
+      );
+    } on AppException catch (exception) {
+      await _auth.signOut();
+      return AppError(AppFailure(exception.message));
+    }
+  }
+
+  /// Signs a limited admin in with their login code alone, from the same
+  /// field a student uses. The code is the password; adminCodes/{code}
+  /// only names the synthetic sign-in address, the same way a spent
+  /// student code names the student account. A suspended admin is refused
+  /// here and, independently, by every Firestore rule.
+  Future<AppResult<AppUser>> _loginWithAdminCode(String code) async {
+    DocumentSnapshot<Map<String, dynamic>> snapshot;
+    try {
+      snapshot = await _firestore.collection('adminCodes').doc(code).get();
+    } on FirebaseException {
+      return const AppError(
+        AppFailure('تعذر التحقق من الكود. اتأكد من الإنترنت وحاول تاني.'),
+      );
+    }
+    final loginEmail = snapshot.data()?['loginEmail'];
+    if (loginEmail is! String || loginEmail.isEmpty) {
+      return const AppError(
+        AppFailure('الكود ده مش موجود. راجع الكود، ولو مش متأكد كلم مدرسك.'),
+      );
+    }
+    User? user;
+    try {
+      final credential = await _auth.signInWithEmailAndPassword(
+        email: loginEmail,
+        password: code,
+      );
+      user = credential.user;
+    } on FirebaseAuthException catch (error) {
+      return AppError(
+        AppFailure(
+          error.code == 'network-request-failed'
+              ? 'تعذر الاتصال. اتأكد من الإنترنت وحاول تاني.'
+              : 'الكود ده مش متطابق مع الحساب. كلم إدارة المنصة.',
+        ),
+      );
+    }
+    if (user == null) {
+      return const AppError(AppFailure('تعذر التحقق من الحساب.'));
+    }
+    try {
+      final profile = await _readProfile(user);
+      if (profile.role != UserRole.limitedAdmin) {
+        await _auth.signOut();
+        return const AppError(
+          AppFailure('نوع الحساب لا يتوافق مع بيانات تسجيل الدخول.'),
+        );
+      }
+      if (profile.isSuspendedLimitedAdmin) {
+        await _auth.signOut();
+        return const AppError(AppFailure('الحساب ده موقوف. كلم إدارة المنصة.'));
+      }
       return AppSuccess(profile);
     } on FirebaseException catch (exception) {
       await _auth.signOut();
@@ -363,6 +439,7 @@ class FirebaseAuthRepository implements AuthRepository {
           ? data['name'] as String
           : user.displayName ?? user.email ?? '',
       role: role,
+      status: data['status'] is String ? data['status'] as String : 'active',
     );
   }
 }

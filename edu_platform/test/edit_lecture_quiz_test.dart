@@ -69,6 +69,7 @@ class _EditRepository extends MockLectureContentRepository {
   int? quizMinutes;
   bool? quizRandomize;
   List<QuizQuestion>? quizQuestions;
+  bool? quizPreventBack;
 
   @override
   Future<Lecture> getLecture(String lectureId) async => const Lecture(
@@ -129,11 +130,16 @@ class _EditRepository extends MockLectureContentRepository {
     required int timeLimitMinutes,
     required bool randomizeQuestions,
     required List<QuizQuestion> questions,
+    int? perQuestionSeconds,
+    DateTime? dueAt,
+    int? maxAttempts,
+    bool? preventBack,
   }) async {
     quizTitle = title;
     quizMinutes = timeLimitMinutes;
     quizRandomize = randomizeQuestions;
     quizQuestions = questions;
+    quizPreventBack = preventBack;
     return _quiz();
   }
 }
@@ -162,9 +168,8 @@ Widget _app(_EditRepository repository, Widget home, ThemeMode mode) =>
             GoRoute(path: '/', builder: (context, state) => home),
             GoRoute(
               path: '/lectures/:lectureId/quizzes/:quizId/edit',
-              builder: (context, state) => const Scaffold(
-                body: Center(child: Text('شاشة التعديل')),
-              ),
+              builder: (context, state) =>
+                  const Scaffold(body: Center(child: Text('شاشة التعديل'))),
             ),
           ],
         ),
@@ -217,6 +222,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    // The type card makes the form taller than one screen; a tall
+    // viewport builds all of it.
+    tester.view.physicalSize = const Size(1440, 7200);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpAndSettle();
 
     expect(find.text('تعديل الاختبار'), findsOneWidget);
     expect(
@@ -233,7 +244,7 @@ void main() {
       'كويز الخلية المعدّل',
     );
     await tester.enterText(find.widgetWithText(TextField, '20'), '30');
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(Switch).last);
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.widgetWithText(TextField, '5'));
     await tester.enterText(find.widgetWithText(TextField, '5'), '10');
@@ -244,6 +255,8 @@ void main() {
     expect(repository.quizTitle, 'كويز الخلية المعدّل');
     expect(repository.quizMinutes, 30);
     expect(repository.quizRandomize, isTrue);
+    // An exam written before منع الرجوع existed defaults to no going back.
+    expect(repository.quizPreventBack, isTrue);
     expect(repository.quizQuestions!.single.id, 'q1');
     expect(repository.quizQuestions!.single.points, 10);
     expect(repository.quizQuestions!.single.correctAnswer, 'الخلية');

@@ -333,6 +333,12 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
               questions: _parseQuestions(data['questions']),
               locked: data['locked'] == true,
               version: (data['version'] as num?)?.toInt() ?? 1,
+              perQuestionSeconds: (data['perQuestionSeconds'] as num?)?.toInt(),
+              dueAt: data['dueAt'] is Timestamp
+                  ? (data['dueAt'] as Timestamp).toDate()
+                  : null,
+              maxAttempts: (data['maxAttempts'] as num?)?.toInt(),
+              preventBack: data['preventBack'] as bool?,
             );
           })
           .toList(growable: false);
@@ -359,6 +365,12 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         questions: _parseQuestions(data['questions']),
         locked: data['locked'] == true,
         version: (data['version'] as num?)?.toInt() ?? 1,
+        perQuestionSeconds: (data['perQuestionSeconds'] as num?)?.toInt(),
+        dueAt: data['dueAt'] is Timestamp
+            ? (data['dueAt'] as Timestamp).toDate()
+            : null,
+        maxAttempts: (data['maxAttempts'] as num?)?.toInt(),
+        preventBack: data['preventBack'] as bool?,
       );
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر تحميل الاختبار.');
@@ -373,6 +385,10 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     required int timeLimitMinutes,
     required bool randomizeQuestions,
     required List<QuizQuestion> questions,
+    int? perQuestionSeconds,
+    DateTime? dueAt,
+    int? maxAttempts,
+    bool? preventBack,
   }) async {
     final user = _auth.currentUser;
     final normalizedTitle = title.trim();
@@ -381,6 +397,12 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       title: normalizedTitle,
       timeLimitMinutes: timeLimitMinutes,
       questions: questions,
+    );
+    _checkedTypeFields(
+      type: type,
+      perQuestionSeconds: perQuestionSeconds,
+      dueAt: dueAt,
+      maxAttempts: maxAttempts,
     );
 
     try {
@@ -410,6 +432,17 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
               )
               .toList(),
           'version': 1,
+          // Only the field that belongs to this type is written; the
+          // rules refuse the others, so a quiz can never carry a deadline
+          // and homework can never carry a per-question clock.
+          if (type == QuizType.quiz && perQuestionSeconds != null)
+            'perQuestionSeconds': perQuestionSeconds,
+          if (type == QuizType.homework && dueAt != null)
+            'dueAt': Timestamp.fromDate(dueAt),
+          if (type == QuizType.homework && maxAttempts != null)
+            'maxAttempts': maxAttempts,
+          if (type == QuizType.exam && preventBack != null)
+            'preventBack': preventBack,
           'createdAt': FieldValue.serverTimestamp(),
         });
       // The lecture carries the flag so the dashboard and the rules know the
@@ -436,6 +469,10 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         randomizeQuestions: randomizeQuestions,
         totalScore: totalScore,
         questions: List.unmodifiable(questions),
+        perQuestionSeconds: type == QuizType.quiz ? perQuestionSeconds : null,
+        dueAt: type == QuizType.homework ? dueAt : null,
+        maxAttempts: type == QuizType.homework ? maxAttempts : null,
+        preventBack: type == QuizType.exam ? preventBack : null,
       );
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر إنشاء الاختبار.');
@@ -467,6 +504,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
               (question.text.trim().isEmpty && !question.hasImage) ||
               (question.imageDriveId != null && !question.hasImage) ||
               question.correctAnswer.trim().isEmpty ||
+              (question.hint?.trim().length ?? 0) > 500 ||
               question.points < 1 ||
               (question.type == QuizQuestionType.multipleChoice &&
                   (question.options.length < 2 ||
@@ -475,6 +513,27 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       throw const AppFailure('أكمل بيانات الاختبار بصورة صحيحة.');
     }
     return questions.fold<int>(0, (total, question) => total + question.points);
+  }
+
+  /// The bounds the rules enforce on each type's own fields, checked here
+  /// first so the teacher is told in words instead of by a refusal.
+  void _checkedTypeFields({
+    required QuizType type,
+    int? perQuestionSeconds,
+    DateTime? dueAt,
+    int? maxAttempts,
+  }) {
+    final bad =
+        (perQuestionSeconds != null &&
+            (type != QuizType.quiz ||
+                perQuestionSeconds < 5 ||
+                perQuestionSeconds > 600)) ||
+        (maxAttempts != null &&
+            (type != QuizType.homework ||
+                maxAttempts < 1 ||
+                maxAttempts > 10)) ||
+        (dueAt != null && type != QuizType.homework);
+    if (bad) throw const AppFailure('راجع إعدادات نوع الاختبار.');
   }
 
   @override
@@ -533,6 +592,10 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
           questions: questions,
           locked: quiz.locked,
           version: quiz.version,
+          perQuestionSeconds: quiz.perQuestionSeconds,
+          dueAt: quiz.dueAt,
+          maxAttempts: quiz.maxAttempts,
+          preventBack: quiz.preventBack,
         ),
         hasSubmissions: handedIn,
       );
@@ -548,6 +611,10 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     required int timeLimitMinutes,
     required bool randomizeQuestions,
     required List<QuizQuestion> questions,
+    int? perQuestionSeconds,
+    DateTime? dueAt,
+    int? maxAttempts,
+    bool? preventBack,
   }) async {
     final user = _auth.currentUser;
     final normalizedTitle = title.trim();
@@ -567,6 +634,12 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       }
       final type = quizTypeFromString(data['type'] as String?);
       final isPractice = type == QuizType.quiz;
+      _checkedTypeFields(
+        type: type,
+        perQuestionSeconds: perQuestionSeconds,
+        dueAt: dueAt,
+        maxAttempts: maxAttempts,
+      );
       final currentVersion = (data['version'] as num?)?.toInt() ?? 1;
 
       // The answer key as it stands, read before anything moves: it is
@@ -596,6 +669,11 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         'totalScore': (data['totalScore'] as num?)?.toInt() ?? 0,
         'questions': data['questions'] ?? const [],
         'answerKey': oldAnswers,
+        if (data['perQuestionSeconds'] != null)
+          'perQuestionSeconds': data['perQuestionSeconds'],
+        if (data['dueAt'] != null) 'dueAt': data['dueAt'],
+        if (data['maxAttempts'] != null) 'maxAttempts': data['maxAttempts'],
+        if (data['preventBack'] != null) 'preventBack': data['preventBack'],
         'archivedAt': FieldValue.serverTimestamp(),
       });
       batch.update(reference, {
@@ -610,6 +688,19 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
             )
             .toList(),
         'version': currentVersion + 1,
+        // The type's own fields move with the edit; clearing one deletes
+        // it, which returns the assessment to the old behaviour the
+        // missing field means. Fields of other types are never written.
+        if (type == QuizType.quiz)
+          'perQuestionSeconds': perQuestionSeconds ?? FieldValue.delete(),
+        if (type == QuizType.homework)
+          'dueAt': dueAt == null
+              ? FieldValue.delete()
+              : Timestamp.fromDate(dueAt),
+        if (type == QuizType.homework)
+          'maxAttempts': maxAttempts ?? FieldValue.delete(),
+        if (type == QuizType.exam && preventBack != null)
+          'preventBack': preventBack,
         'updatedAt': FieldValue.serverTimestamp(),
       });
       if (!isPractice) {
@@ -640,6 +731,12 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         questions: List.unmodifiable(questions),
         locked: data['locked'] == true,
         version: currentVersion + 1,
+        perQuestionSeconds: type == QuizType.quiz ? perQuestionSeconds : null,
+        dueAt: type == QuizType.homework ? dueAt : null,
+        maxAttempts: type == QuizType.homework ? maxAttempts : null,
+        preventBack: type == QuizType.exam
+            ? (preventBack ?? data['preventBack'] as bool?)
+            : null,
       );
     } on FirebaseException catch (error) {
       throw AppFailure(error.message ?? 'تعذر حفظ تعديل الاختبار.');
@@ -682,6 +779,26 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       final int? score = isPractice ? earnedPoints : null;
 
       final submissions = _firestore.collection('submissions');
+      // Homework may be handed in more than once, up to the attempts the
+      // teacher allowed. The hand-in already on record says how many
+      // attempts are spent; the rules count the same way, so a modified
+      // client cannot spend an attempt it does not have.
+      var attemptCount = 1;
+      var isRehand = false;
+      if (quiz.type == QuizType.homework) {
+        final existing = await submissions.doc('${studentId}_${quiz.id}').get();
+        if (existing.exists) {
+          final spent =
+              (existing.data()?['attemptCount'] as num?)?.toInt() ?? 1;
+          if (spent >= quiz.effectiveMaxAttempts) {
+            throw const AppFailure(
+              'خلصت محاولات تسليم الواجب ده، وإجاباتك الأخيرة عند المدرس.',
+            );
+          }
+          attemptCount = spent + 1;
+          isRehand = true;
+        }
+      }
       final data = <String, dynamic>{
         'quizId': quiz.id,
         'lectureId': quiz.lectureId,
@@ -695,6 +812,7 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         'quizVersion': quiz.version,
         'quizTitle': quiz.title,
         'score': ?score,
+        if (quiz.type == QuizType.homework) 'attemptCount': attemptCount,
         'submittedAt': FieldValue.serverTimestamp(),
       };
 
@@ -729,6 +847,10 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         gateScore: score,
         gateTotalScore: quiz.totalScore,
         gateAlreadyPassed: gateAlreadyPassed,
+        isRehand: isRehand,
+        expectedAttemptCount: quiz.type == QuizType.homework
+            ? attemptCount
+            : null,
       );
       switch (outcome) {
         case HandInOutcome.confirmed:
@@ -784,9 +906,40 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     required int? gateScore,
     required int gateTotalScore,
     required bool gateAlreadyPassed,
+    bool isRehand = false,
+    int? expectedAttemptCount,
   }) async {
     final batch = _firestore.batch();
+    // A full replace, so a re-handed homework drops the grade the teacher
+    // gave the previous attempt: the new answers are ungraded until the
+    // teacher grades them.
     batch.set(reference, data);
+    if (isRehand) {
+      // The gate receipt and the submission counter already stand from
+      // the first hand-in; writing them again would either refuse the
+      // batch (a kept pass carries no score) or count one hand-in twice.
+      try {
+        await batch.commit();
+        return HandInOutcome.confirmed;
+      } on FirebaseException catch (error) {
+        // The document is the answer, but only if it is this attempt: the
+        // previous hand-in sitting there proves nothing about this one.
+        try {
+          final existing = await reference.get();
+          final landed =
+              (existing.data()?['attemptCount'] as num?)?.toInt() ==
+              expectedAttemptCount;
+          if (landed) return HandInOutcome.confirmed;
+          return error.code == 'permission-denied'
+              ? HandInOutcome.failed
+              : HandInOutcome.unconfirmed;
+        } on FirebaseException {
+          return error.code == 'permission-denied'
+              ? HandInOutcome.failed
+              : HandInOutcome.unconfirmed;
+        }
+      }
+    }
     // The gate receipt the next lecture's rules read. It is written in the
     // same batch as the hand-in, and the rules only accept a passed receipt
     // whose score matches that submission and is more than 70%. An exam or

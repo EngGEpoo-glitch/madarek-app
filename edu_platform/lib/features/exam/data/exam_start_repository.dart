@@ -13,13 +13,27 @@ import '../../../core/error/failures.dart';
 /// later. The time limit is measured from this document rather than from the
 /// phone's own timer, which the student controls.
 class ExamStart {
-  const ExamStart({this.startedAt, this.alreadySubmitted = false});
+  const ExamStart({
+    this.startedAt,
+    this.alreadySubmitted = false,
+    this.attemptsUsed = 0,
+    this.previousAnswers = const {},
+  });
 
   /// The server time the assessment was first opened.
   final DateTime? startedAt;
 
-  /// True when this student has already handed this assessment in.
+  /// True when this student has handed this assessment in and has no
+  /// attempt left. Homework with attempts remaining is not "already
+  /// submitted": the student may open it again and hand it in again.
   final bool alreadySubmitted;
+
+  /// Hand-ins already spent, for homework that allows more than one.
+  final int attemptsUsed;
+
+  /// The answers of the last hand-in, so a homework retry starts from
+  /// what the student already wrote instead of a blank page.
+  final Map<String, String> previousAnswers;
 
   /// Seconds left in an assessment with [timeLimitMinutes], measured from
   /// [startedAt] on the server's clock. Zero once the time is up, and null when
@@ -43,6 +57,7 @@ abstract class ExamStartRepository {
   Future<ExamStart> startOrResume({
     required String quizId,
     required String teacherId,
+    int maxAttempts = 1,
   });
 }
 
@@ -60,9 +75,12 @@ class FirestoreExamStartRepository implements ExamStartRepository {
   Future<ExamStart> startOrResume({
     required String quizId,
     required String teacherId,
+    int maxAttempts = 1,
   }) async {
     final studentId = await _currentStudentId();
-    final alreadySubmitted = await _hasSubmitted(studentId, quizId);
+    final handed = await _handedIn(studentId, quizId);
+    final alreadySubmitted =
+        handed.attemptsUsed > 0 && handed.attemptsUsed >= maxAttempts;
     final startRef = _starts(studentId).doc(quizId);
 
     final existing = await startRef.get();
@@ -71,6 +89,8 @@ class FirestoreExamStartRepository implements ExamStartRepository {
       return ExamStart(
         startedAt: existingAt.toDate(),
         alreadySubmitted: alreadySubmitted,
+        attemptsUsed: handed.attemptsUsed,
+        previousAnswers: handed.answers,
       );
     }
 
@@ -100,32 +120,54 @@ class FirestoreExamStartRepository implements ExamStartRepository {
     return ExamStart(
       startedAt: writtenAt.toDate(),
       alreadySubmitted: alreadySubmitted,
+      attemptsUsed: handed.attemptsUsed,
+      previousAnswers: handed.answers,
     );
   }
 
-  /// Whether this student has handed this assessment in.
+  /// The hand-in this student already made, if any: how many attempts it
+  /// spent and the answers it carried.
   ///
   /// The id of a submission carries the student and the quiz, so the common
   /// case is one read. Submissions written before that id existed have random
-  /// ids, so the student's own submissions are checked for the quiz too.
-  Future<bool> _hasSubmitted(String studentId, String quizId) async {
+  /// ids, so the student's own submissions are checked for the quiz too; one
+  /// of those is a single spent attempt by definition.
+  Future<({int attemptsUsed, Map<String, String> answers})> _handedIn(
+    String studentId,
+    String quizId,
+  ) async {
     try {
       final direct = await _firestore
           .collection('submissions')
           .doc('${studentId}_$quizId')
           .get();
-      if (direct.exists) return true;
+      if (direct.exists) {
+        final data = direct.data() ?? const <String, dynamic>{};
+        final answers = data['answers'];
+        return (
+          attemptsUsed: (data['attemptCount'] as num?)?.toInt() ?? 1,
+          answers: answers is Map
+              ? {
+                  for (final entry in answers.entries)
+                    if (entry.key is String && entry.value is String)
+                      entry.key as String: entry.value as String,
+                }
+              : const <String, String>{},
+        );
+      }
       final mine = await _firestore
           .collection('submissions')
           .where('studentId', isEqualTo: studentId)
           .get();
-      return mine.docs.any((doc) => doc.data()['quizId'] == quizId);
+      final legacy = mine.docs.any((doc) => doc.data()['quizId'] == quizId);
+      return (attemptsUsed: legacy ? 1 : 0, answers: const <String, String>{});
     } on FirebaseException {
       // A failed check must not keep a student out of an assessment; the rules
-      // still refuse a second hand-in.
-      return false;
+      // still refuse a hand-in past the attempts allowed.
+      return (attemptsUsed: 0, answers: const <String, String>{});
     }
   }
+
   /// The students/{id} document that belongs to the signed-in account.
   Future<String> _currentStudentId() async {
     final user = _auth.currentUser;
@@ -146,10 +188,17 @@ class FirestoreExamStartRepository implements ExamStartRepository {
 
 /// Used by tests and by the mock flows: a start that never touches the network.
 class InMemoryExamStartRepository implements ExamStartRepository {
-  InMemoryExamStartRepository({this.startedAt, this.alreadySubmitted = false});
+  InMemoryExamStartRepository({
+    this.startedAt,
+    this.alreadySubmitted = false,
+    this.attemptsUsed = 0,
+    this.previousAnswers = const {},
+  });
 
   DateTime? startedAt;
   bool alreadySubmitted;
+  int attemptsUsed;
+  Map<String, String> previousAnswers;
 
   /// The assessments this repository was asked to open, in order, so a test can
   /// show that a practice quiz never asks for a recorded start.
@@ -159,11 +208,15 @@ class InMemoryExamStartRepository implements ExamStartRepository {
   Future<ExamStart> startOrResume({
     required String quizId,
     required String teacherId,
+    int maxAttempts = 1,
   }) async {
     started.add(quizId);
     return ExamStart(
       startedAt: startedAt ??= DateTime.now(),
-      alreadySubmitted: alreadySubmitted,
+      alreadySubmitted:
+          alreadySubmitted || (attemptsUsed > 0 && attemptsUsed >= maxAttempts),
+      attemptsUsed: attemptsUsed,
+      previousAnswers: previousAnswers,
     );
   }
 }

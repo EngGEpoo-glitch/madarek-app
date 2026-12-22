@@ -25,3 +25,30 @@ List<int> codeBatchSizes(int count, {int chunkSize = codeChunkSize}) {
   }
   return sizes;
 }
+
+/// Chunk sizes for a limited admin, who may only generate a full batch of
+/// codes, never a single one. Same 200 cap, but no chunk is ever size 1:
+/// 201 becomes [199, 2], so the tail of a large request cannot quietly
+/// become the single code the rules refuse. Throws below 2.
+List<int> limitedCodeBatchSizes(int count, {int chunkSize = codeChunkSize}) {
+  if (count < 2) {
+    throw ArgumentError.value(
+      count,
+      'count',
+      'الأدمن المحدود بيولّد باقة أكواد كاملة، كودين على الأقل',
+    );
+  }
+  final sizes = <int>[];
+  var remaining = count;
+  while (remaining > 0) {
+    if (remaining <= chunkSize) {
+      sizes.add(remaining);
+      break;
+    }
+    // Leave at least 2 for the next chunk instead of a single-code tail.
+    final size = remaining - chunkSize == 1 ? chunkSize - 1 : chunkSize;
+    sizes.add(size);
+    remaining -= size;
+  }
+  return sizes;
+}

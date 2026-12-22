@@ -17,7 +17,12 @@ import '../../domain/teacher_email_suggestion.dart';
 import '../providers/admin_providers.dart';
 
 class TeacherManagementPage extends ConsumerWidget {
-  const TeacherManagementPage({super.key});
+  const TeacherManagementPage({super.key, this.limited = false});
+
+  /// A limited admin adds and archives/restores teachers, but never edits
+  /// one and never sees student counts: the rules refuse both, so the
+  /// screen does not offer them.
+  final bool limited;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -102,19 +107,34 @@ class TeacherManagementPage extends ConsumerWidget {
                       ],
                     ],
                   ),
-                  subtitle: Text(
-                    '${teacher.email}${teacher.subject.isEmpty ? '' : ' • ${teacher.subject}'}\n${teacher.studentCount} طالب • الصفوف ${teacher.allowedGrades.join('، ')}',
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        teacher.email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textDirection: TextDirection.ltr,
+                        textAlign: TextAlign.right,
+                      ),
+                      Text(
+                        limited
+                            ? '${teacher.subject.isEmpty ? '' : '${teacher.subject} • '}الصفوف ${teacher.allowedGrades.join('، ')}'
+                            : '${teacher.subject.isEmpty ? '' : '${teacher.subject} • '}${teacher.studentCount} طالب • الصفوف ${teacher.allowedGrades.join('، ')}',
+                      ),
+                    ],
                   ),
                   isThreeLine: true,
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      IconButton(
-                        tooltip: 'تعديل بيانات المدرس',
-                        onPressed: () =>
-                            _openTeacherForm(context, ref, teacher: teacher),
-                        icon: const Icon(Icons.edit_outlined),
-                      ),
+                      if (!limited)
+                        IconButton(
+                          tooltip: 'تعديل بيانات المدرس',
+                          onPressed: () =>
+                              _openTeacherForm(context, ref, teacher: teacher),
+                          icon: const Icon(Icons.edit_outlined),
+                        ),
                       IconButton(
                         key: Key(
                           teacher.isArchived

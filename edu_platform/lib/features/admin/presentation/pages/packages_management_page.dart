@@ -13,7 +13,11 @@ import '../../domain/models/subscription_package.dart';
 import '../providers/admin_providers.dart';
 
 class PackagesManagementPage extends ConsumerWidget {
-  const PackagesManagementPage({super.key});
+  const PackagesManagementPage({super.key, this.limited = false});
+
+  /// A limited admin creates packages but never deletes one; the rules
+  /// refuse the delete, so the button is not offered.
+  final bool limited;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -54,7 +58,7 @@ class PackagesManagementPage extends ConsumerWidget {
             )
           else
             for (final package in items)
-              _PackageCard(package: package, ref: ref),
+              _PackageCard(package: package, ref: ref, limited: limited),
         ],
       ),
     );
@@ -62,10 +66,15 @@ class PackagesManagementPage extends ConsumerWidget {
 }
 
 class _PackageCard extends StatelessWidget {
-  const _PackageCard({required this.package, required this.ref});
+  const _PackageCard({
+    required this.package,
+    required this.ref,
+    this.limited = false,
+  });
 
   final SubscriptionPackage package;
   final WidgetRef ref;
+  final bool limited;
 
   @override
   Widget build(BuildContext context) {
@@ -92,12 +101,13 @@ class _PackageCard extends StatelessWidget {
               '${package.price.toStringAsFixed(0)} ج.م',
               style: TextStyle(color: colors.blue, fontWeight: FontWeight.w800),
             ),
-            IconButton(
-              key: Key('delete-package-${package.id}'),
-              tooltip: 'مسح الباقة',
-              icon: Icon(Icons.delete_outline_rounded, color: colors.danger),
-              onPressed: () => _confirmDelete(context),
-            ),
+            if (!limited)
+              IconButton(
+                key: Key('delete-package-${package.id}'),
+                tooltip: 'مسح الباقة',
+                icon: Icon(Icons.delete_outline_rounded, color: colors.danger),
+                onPressed: () => _confirmDelete(context),
+              ),
           ],
         ),
       ),
