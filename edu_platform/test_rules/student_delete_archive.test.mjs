@@ -115,6 +115,47 @@ await check(
   false,
 );
 
+// Restoring is the owner's alone, exactly like archiving: a second teacher
+// cannot bring another teacher's archived student back.
+await seed({ status: 'archived' });
+await check(
+  "a teacher restores another teacher's archived student",
+  () => archive(OTHER_TEACHER, {}, 'active'),
+  false,
+);
+
+// A restore moves only the archive fields: the plan and the code stay put.
+await seed({ status: 'archived' });
+await check(
+  'restoring also extends the subscription',
+  () =>
+    archive(
+      TEACHER,
+      {
+        subscriptionEndsAt: Timestamp.fromDate(
+          new Date(Date.now() + 30 * day),
+        ),
+      },
+      'active',
+    ),
+  false,
+);
+
+await seed({ status: 'archived' });
+await check(
+  'restoring also rewrites the activation code',
+  () => archive(TEACHER, { activationCode: 'NEWCODE1' }, 'active'),
+  false,
+);
+
+// The move is a real transition, not a stamp on a student already there.
+await seed();
+await check(
+  'a teacher "restores" a student who is already active',
+  () => archive(TEACHER, {}, 'active'),
+  false,
+);
+
 await seed();
 await check(
   'archiving also rewrites the name',

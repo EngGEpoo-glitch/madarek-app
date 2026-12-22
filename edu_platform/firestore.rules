@@ -973,15 +973,27 @@ service cloud.firestore {
     }
 
     // The teacher's way to take a student off their list without losing
-    // anything: the record stays, marked archived, and can be restored.
+    // anything: the record stays, marked archived, and the same teacher —
+    // the student's owner, nobody else — can restore it, the way an
+    // administrator restores an archived teacher. Only the three archive
+    // fields may move, so the student's data, subscription and activation
+    // code are untouched in both directions, and the move is a real
+    // transition: active (or an older record with no status) to archived,
+    // or archived back to active. No other status can be entered or left
+    // through here.
     function validStudentArchive(studentId) {
       let current = resource.data;
       let next = request.resource.data;
+      let currentStatus = current.get('status', 'active');
       return isTeacher()
         && current.teacherId == request.auth.uid
         && next.diff(current).affectedKeys()
              .hasOnly(['status', 'archivedAt', 'archivedBy'])
-        && next.status in ['active', 'archived']
+        && (
+          (next.status == 'archived'
+            && (currentStatus == 'active' || currentStatus == ''))
+          || (next.status == 'active' && currentStatus == 'archived')
+        )
         && next.archivedBy == request.auth.uid
         && next.archivedAt == request.time;
     }

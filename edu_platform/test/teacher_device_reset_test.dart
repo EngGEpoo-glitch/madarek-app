@@ -18,6 +18,7 @@ import 'package:madarek/shared/models/parent_report.dart';
 class _RecordingBindingService implements DeviceBindingService {
   final List<(String, String)> resets = [];
   final List<String> archived = [];
+  final List<String> restored = [];
 
   @override
   Future<void> archive({
@@ -26,6 +27,14 @@ class _RecordingBindingService implements DeviceBindingService {
     bool archived = true,
   }) async {
     this.archived.add(studentId);
+  }
+
+  @override
+  Future<void> restore({
+    required String studentId,
+    required String teacherUid,
+  }) async {
+    restored.add(studentId);
   }
 
   @override

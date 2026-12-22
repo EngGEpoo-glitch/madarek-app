@@ -33,6 +33,7 @@ class TeacherStudentsPage extends ConsumerStatefulWidget {
 class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
   String? _busyStudentId;
   String? _archivingStudentId;
+  String? _restoringStudentId;
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +47,8 @@ class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
           message: error is AppFailure ? error.message : 'تعذر تحميل الطلاب.',
           onRetry: () => ref.invalidate(teacherStudentPagesProvider),
         ),
-        data: (state) => state.students.isEmpty
+        data: (state) =>
+            state.students.isEmpty && state.archivedStudents.isEmpty
             ? const _EmptyStudents()
             : ListView(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -61,7 +63,11 @@ class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
                     style: TextStyle(color: BorhanColors.of(context).muted),
                   ),
                   const SizedBox(height: 12),
-                  TeacherAttendanceSection(students: state.students),
+                  // Attendance counts active students only; archived ones
+                  // appear in their own section below, from the same pages
+                  // already read — no extra Firestore read for them.
+                  if (state.students.isNotEmpty)
+                    TeacherAttendanceSection(students: state.students),
                   for (final student in state.students)
                     _StudentDeviceCard(
                       student: student,
@@ -80,6 +86,28 @@ class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
                         }
                       },
                     ),
+                  if (state.archivedStudents.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    const Text(
+                      'طلاب مؤرشفون',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'دول برّه قائمتك والتقارير والحضور، بس بياناتهم وشغلهم محفوظين. استرجع أي طالب يرجع نشط زي ما كان.',
+                      style: TextStyle(color: BorhanColors.of(context).muted),
+                    ),
+                    const SizedBox(height: 12),
+                    for (final student in state.archivedStudents)
+                      _ArchivedStudentCard(
+                        student: student,
+                        restoring: _restoringStudentId == student.id,
+                        onRestore: () => _restore(student),
+                      ),
+                  ],
                   if (state.hasMore) ...[
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
@@ -142,6 +170,51 @@ class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
       if (mounted) showAppMessage(context, failure.message);
     } finally {
       if (mounted) setState(() => _archivingStudentId = null);
+    }
+  }
+
+  /// Restoring mirrors the administrator restoring an archived teacher:
+  /// confirm first, then the student comes back exactly as they were.
+  Future<void> _restore(ParentReportStudent student) async {
+    final teacher = ref.read(authControllerProvider);
+    if (teacher == null) {
+      showAppMessage(context, 'سجّل الدخول من جديد.');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('استرجاع «${student.name}»؟'),
+        content: const Text(
+          'الطالب هيرجع نشط زي ما كان، وهيظهر تاني في قائمتك والتقارير والحضور. '
+          'بياناته واشتراكه وكوده زي ما هم، مفيش حاجة هتتغير.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            key: const Key('confirm-restore-student'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('استرجع الطالب'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _restoringStudentId = student.id);
+    try {
+      await ref
+          .read(deviceBindingServiceProvider)
+          .restore(studentId: student.id, teacherUid: teacher.id);
+      if (!mounted) return;
+      showAppMessage(context, 'رجع ${student.name} نشط زي ما كان.');
+      ref.invalidate(teacherStudentPagesProvider);
+    } on AppFailure catch (failure) {
+      if (mounted) showAppMessage(context, failure.message);
+    } finally {
+      if (mounted) setState(() => _restoringStudentId = null);
     }
   }
 
@@ -273,6 +346,85 @@ class _StudentDeviceCard extends StatelessWidget {
                     )
                   : const Icon(Icons.archive_outlined),
               label: Text(archiving ? 'جارٍ الأرشفة...' : 'أرشفة الطالب'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One archived student: who they are, that nothing was lost, and the way
+/// back. Colors come from [BorhanColors], so light and dark stay in sync.
+class _ArchivedStudentCard extends StatelessWidget {
+  const _ArchivedStudentCard({
+    required this.student,
+    required this.restoring,
+    required this.onRestore,
+  });
+
+  final ParentReportStudent student;
+  final bool restoring;
+  final VoidCallback onRestore;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = BorhanColors.of(context);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: colors.inset,
+                  child: Icon(Icons.archive_outlined, color: colors.muted),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        student.name,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: colors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'الصف ${student.grade} • مؤرشف',
+                        style: TextStyle(color: colors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'بياناته وشغله واشتراكه وكوده محفوظين زي ما هم.',
+              style: TextStyle(
+                color: colors.muted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              key: Key('restore-student-${student.id}'),
+              onPressed: restoring ? null : onRestore,
+              icon: restoring
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.unarchive_outlined),
+              label: Text(restoring ? 'جارٍ الاسترجاع...' : 'استرجاع الطالب'),
             ),
           ],
         ),

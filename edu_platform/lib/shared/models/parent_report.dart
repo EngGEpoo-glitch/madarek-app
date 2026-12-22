@@ -11,6 +11,7 @@ class ParentReportStudent {
     required this.grade,
     required this.parentPhone,
     this.deviceId = '',
+    this.status = 'active',
   });
 
   final String id;
@@ -23,6 +24,14 @@ class ParentReportStudent {
   /// The phone this student's code is bound to, or empty when the code has not
   /// been used on a phone yet (or a teacher has just cleared it).
   final String deviceId;
+
+  /// `active` or `archived` on the student document. Older records may carry
+  /// no status at all; those are read as active, the way they always were.
+  final String status;
+
+  /// Whether the teacher archived this student off their list. The record,
+  /// its work, plan and code all stay; only the listing changes.
+  bool get isArchived => status == 'archived';
 
   /// Whether the code is currently tied to a phone.
   bool get deviceBound => deviceId.trim().isNotEmpty;
@@ -82,7 +91,9 @@ class ParentReport {
       }
       final hidden = results.length - maxListedResults;
       if (hidden > 0) {
-        lines.add('وهناك ${assessmentCountLabel(hidden, other: true)} في التطبيق.');
+        lines.add(
+          'وهناك ${assessmentCountLabel(hidden, other: true)} في التطبيق.',
+        );
       }
 
       final graded = results.where((result) => result.isGraded).toList();
@@ -94,9 +105,7 @@ class ParentReport {
       }
       final pending = results.length - graded.length;
       if (pending > 0) {
-        lines.add(
-          'ما زال هناك ${assessmentCountLabel(pending)} قيد التصحيح.',
-        );
+        lines.add('ما زال هناك ${assessmentCountLabel(pending)} قيد التصحيح.');
       }
     }
 

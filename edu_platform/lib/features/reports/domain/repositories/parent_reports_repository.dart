@@ -8,13 +8,21 @@ import '../../../../shared/models/parent_report.dart';
 class ParentReportStudentPage {
   const ParentReportStudentPage({
     required this.students,
+    this.archivedStudents = const [],
     required this.hasMore,
     this.cursor,
   });
 
   static const empty = ParentReportStudentPage(students: [], hasMore: false);
 
+  /// The active students in this page: the only ones reports and attendance
+  /// ever see.
   final List<ParentReportStudent> students;
+
+  /// The archived students in this same page, split out of the documents the
+  /// page already read — showing them costs no extra Firestore read. They
+  /// are for the teacher's restore list only, never for reports/attendance.
+  final List<ParentReportStudent> archivedStudents;
   final bool hasMore;
   final String? cursor;
 }
@@ -24,8 +32,11 @@ abstract interface class ParentReportsRepository {
   /// How many students one page holds unless a caller asks for another size.
   static const pageSize = 50;
 
-  /// One page of this teacher's active students, sorted by name inside the
-  /// page. Pass the [cursor] of the previous page to read the next one.
+  /// One page of this teacher's students, sorted by name inside the page:
+  /// active students in [ParentReportStudentPage.students] and the archived
+  /// ones from the same documents in
+  /// [ParentReportStudentPage.archivedStudents]. Pass the [cursor] of the
+  /// previous page to read the next one.
   Future<ParentReportStudentPage> getTeacherStudents({
     int pageSize,
     String? cursor,

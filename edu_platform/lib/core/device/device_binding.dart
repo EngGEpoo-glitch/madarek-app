@@ -69,18 +69,34 @@ class DeviceBindingService {
   ///
   /// A student's work is never deleted by their teacher, so this is what the
   /// screen offers instead of a delete: the record stays, marked archived, and
-  /// an administrator can restore it.
+  /// the same teacher can restore it with [restore]. Only the three archive
+  /// fields move; the student's data, plan and code are never touched, and
+  /// the rules refuse the write from any teacher but the student's own.
   Future<void> archive({
     required String studentId,
     required String teacherUid,
     bool archived = true,
   }) async {
-    await _firestore.collection('students').doc(studentId).update({
-      'status': archived ? 'archived' : 'active',
-      'archivedAt': FieldValue.serverTimestamp(),
-      'archivedBy': teacherUid,
-    });
+    try {
+      await _firestore.collection('students').doc(studentId).update({
+        'status': archived ? 'archived' : 'active',
+        'archivedAt': FieldValue.serverTimestamp(),
+        'archivedBy': teacherUid,
+      });
+    } on FirebaseException catch (error) {
+      throw AppFailure(
+        error.message ??
+            (archived ? 'تعذر أرشفة الطالب.' : 'تعذر استرجاع الطالب.'),
+      );
+    }
   }
+
+  /// Teacher restore: brings an archived student back exactly as they were,
+  /// the way an administrator restores an archived teacher.
+  Future<void> restore({
+    required String studentId,
+    required String teacherUid,
+  }) => archive(studentId: studentId, teacherUid: teacherUid, archived: false);
 
   /// Teacher reset: clears the binding so the student can bind one new phone.
   ///

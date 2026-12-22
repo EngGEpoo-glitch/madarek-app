@@ -52,9 +52,15 @@ class MockParentReportsRepository implements ParentReportsRepository {
     final from = start < 0 ? _students.length : start;
     final slice = _students.skip(from).take(pageSize).toList();
     final hasMore = from + slice.length < _students.length;
-    final sorted = [...slice]..sort((a, b) => a.name.compareTo(b.name));
+    // Same split as the real repository, from the same slice: active for
+    // reports/attendance, archived only for the restore list.
+    final active = slice.where((student) => !student.isArchived).toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    final archived = slice.where((student) => student.isArchived).toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
     return ParentReportStudentPage(
-      students: sorted,
+      students: active,
+      archivedStudents: archived,
       hasMore: hasMore,
       cursor: slice.isEmpty ? cursor : slice.last.id,
     );
