@@ -1444,6 +1444,402 @@ await check(
   false,
 );
 
+
+// ---------------------------------------------------------------- limited admins
+// The owner is 'admin' exactly as before; a limited admin is the separate
+// 'limitedAdmin' role. These cases pin both halves: what a limited admin
+// may do (teachers, packages, full code batches, renewal by code) and
+// what the rules refuse them (student data, single codes, minting admins),
+// plus a suspended admin refused everywhere.
+const LIMITED = 'limited-uid';
+const SUSPENDED = 'suspended-uid';
+const dayMs = 24 * 3600 * 1000;
+const inDays = (days) => Timestamp.fromDate(new Date(Date.now() + days * dayMs));
+
+await testEnv.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'users', LIMITED), {
+    role: 'limitedAdmin', name: 'مساعد', status: 'active',
+    createdAt: Timestamp.now(), createdBy: ADMIN,
+  });
+  await setDoc(doc(db, 'users', SUSPENDED), {
+    role: 'limitedAdmin', name: 'موقوف', status: 'suspended',
+    createdAt: Timestamp.now(), createdBy: ADMIN,
+  });
+  await setDoc(doc(db, 'adminCodes', 'ADMN2345'), {
+    adminId: LIMITED, loginEmail: 'limited_seed@madarek.com',
+    createdAt: Timestamp.now(), createdBy: ADMIN,
+  });
+  // A used student code whose plan ends in ten days.
+  await setDoc(doc(db, 'students', 'sid-lim'), {
+    studentId: 'sid-lim', authUid: 'student-lim-uid', name: 'طالب محدود',
+    teacherId: TEACHER, grade: 3, parentPhone: '01000000002',
+    status: 'active', activationCode: 'USED2345',
+    subscriptionEndsAt: inDays(10), createdAt: Timestamp.now(), totalScore: 0,
+  });
+  await setDoc(doc(db, 'students', 'sid-lim', 'private', 'contact'), {
+    studentId: 'sid-lim', authUid: 'student-lim-uid',
+    email: 'lim@example.com', studentPhone: '+201000000002',
+    recoveryEmail: 'lim@example.com', recoveryEmailVerified: false,
+    createdAt: Timestamp.now(),
+  });
+  await setDoc(doc(db, 'codes', 'USED2345'), {
+    code: 'USED2345', teacherId: TEACHER, packageId: 'pkg-30',
+    allowedGrades: [3, 4], isUsed: true, studentId: 'sid-lim',
+    usedAt: Timestamp.now(), expiresAt: inDays(17), createdAt: Timestamp.now(),
+  });
+  // An archived student and a legacy student with no end date.
+  await setDoc(doc(db, 'students', 'sid-arch'), {
+    studentId: 'sid-arch', authUid: 'student-arch-uid', name: 'مؤرشف',
+    teacherId: TEACHER, grade: 3, parentPhone: '01000000003',
+    status: 'archived', activationCode: 'ARCH2345',
+    subscriptionEndsAt: inDays(10), createdAt: Timestamp.now(), totalScore: 0,
+  });
+  await setDoc(doc(db, 'codes', 'ARCH2345'), {
+    code: 'ARCH2345', teacherId: TEACHER, packageId: 'pkg-30',
+    allowedGrades: [3, 4], isUsed: true, studentId: 'sid-arch',
+    usedAt: Timestamp.now(), expiresAt: inDays(17), createdAt: Timestamp.now(),
+  });
+  await setDoc(doc(db, 'students', 'sid-legacy'), {
+    studentId: 'sid-legacy', authUid: 'student-legacy-uid', name: 'قديم',
+    teacherId: TEACHER, grade: 3, parentPhone: '01000000004',
+    status: 'active', activationCode: 'LEGACY23',
+    createdAt: Timestamp.now(), totalScore: 0,
+  });
+  await setDoc(doc(db, 'codes', 'LEGACY23'), {
+    code: 'LEGACY23', teacherId: TEACHER, packageId: 'pkg-30',
+    allowedGrades: [3, 4], isUsed: true, studentId: 'sid-legacy',
+    usedAt: Timestamp.now(), expiresAt: inDays(17), createdAt: Timestamp.now(),
+  });
+  // Unused codes from a teacher's batch: one live, one lapsed.
+  await setDoc(doc(db, 'codes', 'UNUSED23'), {
+    code: 'UNUSED23', teacherId: TEACHER, packageId: 'pkg-30',
+    allowedGrades: [3, 4], isUsed: false,
+    expiresAt: inDays(5), activationExpiresAt: inDays(2),
+    durationDays: 30, createdAt: Timestamp.now(),
+  });
+  await setDoc(doc(db, 'codes', 'EXPRD234'), {
+    code: 'EXPRD234', teacherId: TEACHER, packageId: 'pkg-30',
+    allowedGrades: [3, 4], isUsed: false,
+    expiresAt: inDays(-3), activationExpiresAt: inDays(-10),
+    durationDays: 30, createdAt: Timestamp.now(),
+  });
+  await setDoc(doc(db, 'supportReports', 'report-lim'), {
+    summary: 'مشكلة', transcript: [], status: 'new', studentId: null,
+    studentName: '', teacherId: TEACHER, raisedByUid: STUDENT_UID,
+    raisedByName: 'طالب', createdAt: Timestamp.now(),
+  });
+  await setDoc(doc(db, 'attendance', 'sid-lim_lecture-1'), {
+    studentId: 'sid-lim', lectureId: LECTURE, teacherId: TEACHER,
+    studentName: 'طالب محدود', grade: 3, centerName: 'سنتر',
+    createdAt: Timestamp.now(),
+  });
+  await setDoc(doc(db, 'studentEnrollments', 'student-lim-uid_teacher-uid'), {
+    authUid: 'student-lim-uid', studentId: 'sid-lim', teacherId: TEACHER,
+    activationCode: 'USED2345', createdAt: Timestamp.now(),
+  });
+  await setDoc(doc(db, 'questions', 'question-lim'), {
+    lectureId: LECTURE, studentId: 'sid-lim', teacherId: TEACHER,
+    message: 'سؤال', status: 'open', createdAt: Timestamp.now(),
+  });
+});
+
+const limited = fresh(LIMITED);
+const suspended = fresh(SUSPENDED);
+const owner = fresh(ADMIN);
+
+// --- what a limited admin may do
+await check('limited reads a teacher', getDoc(doc(limited, 'teachers', TEACHER)), true);
+await check('limited lists teachers', getDocs(collection(limited, 'teachers')), true);
+await check('limited lists packages', getDocs(collection(limited, 'packages')), true);
+await check('limited reads own profile', getDoc(doc(limited, 'users', LIMITED)), true);
+await check('limited gets a code by exact value to renew it', getDoc(doc(limited, 'codes', 'USED2345')), true);
+
+const newTeacherBatch = writeBatch(limited);
+newTeacherBatch.set(doc(limited, 'teachers', 'teacher-by-limited'), {
+  name: 'مدرس جديد', email: 'new-teacher@example.com', phone: '0102',
+  subject: 'فيزياء', allowedGrades: [3], status: 'active', studentCount: 0,
+  createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+});
+newTeacherBatch.set(doc(limited, 'users', 'teacher-by-limited'), {
+  role: 'teacher', name: 'مدرس جديد', email: 'new-teacher@example.com',
+  createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+});
+await check('limited adds a teacher (teacher + teacher profile)', newTeacherBatch.commit(), true);
+
+await check('limited archives a teacher', updateDoc(doc(limited, 'teachers', 'teacher-by-limited'), {
+  status: 'archived', archivedAt: serverTimestamp(), archivedBy: LIMITED,
+  updatedAt: serverTimestamp(),
+}), true);
+await check('limited restores an archived teacher', updateDoc(doc(limited, 'teachers', 'teacher-by-limited'), {
+  status: 'active', archivedAt: null, archivedBy: null,
+  updatedAt: serverTimestamp(),
+}), true);
+
+await check('limited creates a package', addDoc(collection(limited, 'packages'), {
+  name: 'باقة المساعد', codeCount: 50, durationDays: 30, price: 100,
+  createdAt: serverTimestamp(), createdBy: LIMITED,
+}), true);
+
+const generatedCode = (code, batchId) => ({
+  code, ...(batchId ? { batchId } : {}), teacherId: TEACHER,
+  teacherName: 'مدرس', packageId: 'pkg-30', allowedGrades: [3, 4],
+  isUsed: false, expiresAt: inDays(37), activationExpiresAt: inDays(7),
+  durationDays: 30, createdAt: serverTimestamp(),
+});
+const batchOf = (db, batchId, codes, createdBy = LIMITED) => {
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'codeBatches', batchId), {
+    createdBy, teacherId: TEACHER, packageId: 'pkg-30',
+    count: codes.length, codes, createdAt: serverTimestamp(),
+  });
+  for (const code of codes) batch.set(doc(db, 'codes', code), generatedCode(code, batchId));
+  return batch.commit();
+};
+await check('limited generates a full batch of codes', batchOf(limited, 'batch-lim-1', ['BATCH234', 'BATCH235']), true);
+await check('limited reads own batch manifest', getDoc(doc(limited, 'codeBatches', 'batch-lim-1')), true);
+
+// Renewal by code: an unused teacher code, then a lapsed one.
+await check('limited renews an unused teacher code by a month', updateDoc(doc(limited, 'codes', 'UNUSED23'), {
+  expiresAt: inDays(35), activationExpiresAt: inDays(32),
+  lastLimitedRenewalBy: LIMITED, lastLimitedRenewalAt: serverTimestamp(),
+}), true);
+await check('limited renews a lapsed teacher code by a month', updateDoc(doc(limited, 'codes', 'EXPRD234'), {
+  expiresAt: inDays(30), activationExpiresAt: inDays(30),
+  lastLimitedRenewalBy: LIMITED, lastLimitedRenewalAt: serverTimestamp(),
+}), true);
+// Renewal by code: a used student code moves only the plan end date,
+// without the limited admin ever reading the student record.
+await check('limited renews a student by code, blind', updateDoc(doc(limited, 'students', 'sid-lim'), {
+  subscriptionEndsAt: inDays(40),
+  lastLimitedRenewalBy: LIMITED, lastLimitedRenewalAt: serverTimestamp(),
+  lastLimitedRenewalCode: 'USED2345',
+}), true);
+
+// --- student data stays closed
+await check('limited cannot read a student', getDoc(doc(limited, 'students', 'sid-lim')), false);
+await check('limited cannot list students', getDocs(collection(limited, 'students')), false);
+await check('limited cannot read private contact', getDoc(doc(limited, 'students', 'sid-lim', 'private', 'contact')), false);
+await check('limited cannot read progress', getDoc(doc(limited, 'students', SID1, 'progress', LECTURE3)), false);
+await check('limited cannot read a submission', getDoc(doc(limited, 'submissions', 'sub-1')), false);
+await check('limited cannot list submissions', getDocs(collection(limited, 'submissions')), false);
+await check('limited cannot read attendance', getDoc(doc(limited, 'attendance', 'sid-lim_lecture-1')), false);
+await check('limited cannot list attendance', getDocs(collection(limited, 'attendance')), false);
+await check('limited cannot read support reports', getDoc(doc(limited, 'supportReports', 'report-lim')), false);
+await check('limited cannot list support reports', getDocs(collection(limited, 'supportReports')), false);
+await check('limited cannot read enrollments', getDoc(doc(limited, 'studentEnrollments', 'student-lim-uid_teacher-uid')), false);
+await check('limited cannot read student questions', getDoc(doc(limited, 'questions', 'question-lim')), false);
+await check('limited cannot read lectures', getDoc(doc(limited, 'lectures', LECTURE)), false);
+await check('limited cannot read quizzes', getDoc(doc(limited, 'quizzes', QUIZ)), false);
+await check('limited cannot list codes (used codes are sign-in secrets)', getDocs(collection(limited, 'codes')), false);
+await check('limited cannot list user profiles', getDocs(collection(limited, 'users')), false);
+await check('limited cannot list admin codes', getDocs(collection(limited, 'adminCodes')), false);
+await check('limited cannot list batch manifests', getDocs(collection(limited, 'codeBatches')), false);
+
+// --- no single code, however it is dressed up
+await check('limited cannot generate a single code', setDoc(doc(limited, 'codes', 'SINGLE23'), generatedCode('SINGLE23')), false);
+await check('limited cannot declare a batch of one', batchOf(limited, 'batch-lim-single', ['ONLY2345']), false);
+const fakeSecond = writeBatch(limited);
+fakeSecond.set(doc(limited, 'codeBatches', 'batch-lim-fake'), {
+  createdBy: LIMITED, teacherId: TEACHER, packageId: 'pkg-30',
+  count: 2, codes: ['FAKE2345', 'FAKE2346'], createdAt: serverTimestamp(),
+});
+fakeSecond.set(doc(limited, 'codes', 'FAKE2345'), generatedCode('FAKE2345', 'batch-lim-fake'));
+await check('limited cannot declare a second code that is never created', fakeSecond.commit(), false);
+const oldSecond = writeBatch(limited);
+oldSecond.set(doc(limited, 'codeBatches', 'batch-lim-old'), {
+  createdBy: LIMITED, teacherId: TEACHER, packageId: 'pkg-30',
+  count: 2, codes: ['NEWCODE2', 'BATCH234'], createdAt: serverTimestamp(),
+});
+oldSecond.set(doc(limited, 'codes', 'NEWCODE2'), generatedCode('NEWCODE2', 'batch-lim-old'));
+await check('limited cannot borrow an earlier code as the second of a batch', oldSecond.commit(), false);
+await check('limited cannot set a teacher default package (single-code path)',
+  updateDoc(doc(limited, 'teachers', TEACHER), { defaultPackageId: 'pkg-30' }), false);
+// A generated code colliding with an admin login code is refused by the
+// generation client (and the reverse direction by validAdminCodeCreate
+// below); a per-code exists() here would blow the rules access budget on
+// a 200-code chunk, so there is deliberately no such rule check.
+
+// --- no admin minting, no self-service
+await check('limited cannot create an admin profile',
+  setDoc(doc(limited, 'users', 'evil-admin'), { role: 'admin', name: 'شرير' }), false);
+await check('limited cannot create a limited admin profile',
+  setDoc(doc(limited, 'users', 'evil-limited'), { role: 'limitedAdmin', name: 'شرير', status: 'active' }), false);
+await check('limited cannot create an admin login code',
+  setDoc(doc(limited, 'adminCodes', 'EVIL2345'), {
+    adminId: 'evil-limited', loginEmail: 'limited_evil@madarek.com',
+    createdAt: serverTimestamp(), createdBy: LIMITED,
+  }), false);
+await check('limited cannot suspend another admin',
+  updateDoc(doc(limited, 'users', SUSPENDED), { status: 'active' }), false);
+await check('limited cannot change own status',
+  updateDoc(doc(limited, 'users', LIMITED), { status: 'active', name: 'أنا الأونر' }), false);
+await check('limited cannot delete own profile',
+  deleteDoc(doc(limited, 'users', LIMITED)), false);
+const smuggledTeacher = writeBatch(limited);
+smuggledTeacher.set(doc(limited, 'teachers', 'teacher-smuggled'), {
+  name: 'مدرس', email: 'smuggled@example.com', phone: '0103', subject: '',
+  allowedGrades: [3], status: 'active', studentCount: 0,
+  createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+});
+smuggledTeacher.set(doc(limited, 'users', 'teacher-smuggled'), {
+  role: 'limitedAdmin', name: 'مدرس', email: 'smuggled@example.com',
+  status: 'active', createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+});
+await check('limited cannot smuggle an admin role in with a teacher', smuggledTeacher.commit(), false);
+
+// --- teacher/package edits stay with the owner
+await check('limited cannot edit a teacher',
+  updateDoc(doc(limited, 'teachers', TEACHER), { name: 'اسم جديد' }), false);
+await check('limited cannot delete a teacher',
+  deleteDoc(doc(limited, 'teachers', TEACHER2)), false);
+await check('limited cannot delete a package',
+  deleteDoc(doc(limited, 'packages', 'pkg-30')), false);
+await check('limited cannot edit a package',
+  updateDoc(doc(limited, 'packages', 'pkg-30'), { price: 1 }), false);
+
+// --- renewal cannot be abused
+await check('limited renewal cannot shorten a plan', updateDoc(doc(limited, 'students', 'sid-lim'), {
+  subscriptionEndsAt: inDays(20),
+  lastLimitedRenewalBy: LIMITED, lastLimitedRenewalAt: serverTimestamp(),
+  lastLimitedRenewalCode: 'USED2345',
+}), false);
+await check('limited renewal cannot stretch a plan by more than a month', updateDoc(doc(limited, 'students', 'sid-lim'), {
+  subscriptionEndsAt: inDays(200),
+  lastLimitedRenewalBy: LIMITED, lastLimitedRenewalAt: serverTimestamp(),
+  lastLimitedRenewalCode: 'USED2345',
+}), false);
+await check('limited renewal needs the student\'s own code', updateDoc(doc(limited, 'students', 'sid-lim'), {
+  subscriptionEndsAt: inDays(70),
+  lastLimitedRenewalBy: LIMITED, lastLimitedRenewalAt: serverTimestamp(),
+  lastLimitedRenewalCode: 'ARCH2345',
+}), false);
+await check('limited cannot renew an archived student', updateDoc(doc(limited, 'students', 'sid-arch'), {
+  subscriptionEndsAt: inDays(40),
+  lastLimitedRenewalBy: LIMITED, lastLimitedRenewalAt: serverTimestamp(),
+  lastLimitedRenewalCode: 'ARCH2345',
+}), false);
+await check('limited cannot stamp an end date on a legacy student', updateDoc(doc(limited, 'students', 'sid-legacy'), {
+  subscriptionEndsAt: inDays(30),
+  lastLimitedRenewalBy: LIMITED, lastLimitedRenewalAt: serverTimestamp(),
+  lastLimitedRenewalCode: 'LEGACY23',
+}), false);
+await check('limited cannot touch any other student field', updateDoc(doc(limited, 'students', 'sid-lim'), {
+  name: 'اسم جديد',
+}), false);
+await check('limited cannot renew a used code as a teacher code', updateDoc(doc(limited, 'codes', 'USED2345'), {
+  expiresAt: inDays(60),
+  lastLimitedRenewalBy: LIMITED, lastLimitedRenewalAt: serverTimestamp(),
+}), false);
+await check('limited code renewal cannot move the teacher', updateDoc(doc(limited, 'codes', 'UNUSED23'), {
+  expiresAt: inDays(65), activationExpiresAt: inDays(62), teacherId: TEACHER2,
+  lastLimitedRenewalBy: LIMITED, lastLimitedRenewalAt: serverTimestamp(),
+}), false);
+await check('limited code renewal cannot stretch by more than a month', updateDoc(doc(limited, 'codes', 'UNUSED23'), {
+  expiresAt: inDays(200), activationExpiresAt: inDays(200),
+  lastLimitedRenewalBy: LIMITED, lastLimitedRenewalAt: serverTimestamp(),
+}), false);
+
+// --- a suspended admin is refused everywhere
+await check('suspended cannot read teachers', getDoc(doc(suspended, 'teachers', TEACHER)), false);
+await check('suspended cannot list packages', getDocs(collection(suspended, 'packages')), false);
+await check('suspended cannot create a package', addDoc(collection(suspended, 'packages'), {
+  name: 'باقة موقوف', codeCount: 10, durationDays: 30, price: 10,
+  createdAt: serverTimestamp(), createdBy: SUSPENDED,
+}), false);
+await check('suspended cannot generate a batch', batchOf(suspended, 'batch-suspended', ['SUSP2345', 'SUSP2346'], SUSPENDED), false);
+await check('suspended cannot archive a teacher', updateDoc(doc(suspended, 'teachers', TEACHER), {
+  status: 'archived', archivedAt: serverTimestamp(), archivedBy: SUSPENDED,
+  updatedAt: serverTimestamp(),
+}), false);
+await check('suspended cannot renew a student by code', updateDoc(doc(suspended, 'students', 'sid-lim'), {
+  subscriptionEndsAt: inDays(70),
+  lastLimitedRenewalBy: SUSPENDED, lastLimitedRenewalAt: serverTimestamp(),
+  lastLimitedRenewalCode: 'USED2345',
+}), false);
+await check('suspended cannot renew a teacher code', updateDoc(doc(suspended, 'codes', 'UNUSED23'), {
+  expiresAt: inDays(65), activationExpiresAt: inDays(62),
+  lastLimitedRenewalBy: SUSPENDED, lastLimitedRenewalAt: serverTimestamp(),
+}), false);
+await check('suspended cannot file a support report', addDoc(collection(suspended, 'supportReports'), {
+  summary: 'أنا موقوف', transcript: [], status: 'new', studentId: null,
+  studentName: '', teacherId: TEACHER, raisedByUid: SUSPENDED,
+  raisedByName: 'موقوف', createdAt: serverTimestamp(),
+}), false);
+await check('suspended cannot un-suspend themselves',
+  updateDoc(doc(suspended, 'users', SUSPENDED), { status: 'active' }), false);
+
+// --- the owner keeps everything, and creates/suspends limited admins
+await check('owner still reads a student', getDoc(doc(owner, 'students', 'sid-lim')), true);
+await check('owner still generates a single code',
+  setDoc(doc(owner, 'codes', 'OWNER234'), generatedCode('OWNER234')), true);
+const ownerAdminBatch = writeBatch(owner);
+ownerAdminBatch.set(doc(owner, 'users', 'limited-by-owner'), {
+  role: 'limitedAdmin', name: 'مساعد جديد', status: 'active',
+  createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdBy: ADMIN,
+});
+ownerAdminBatch.set(doc(owner, 'adminCodes', 'NEWADMN2'), {
+  adminId: 'limited-by-owner', loginEmail: 'limited_new@madarek.com',
+  createdAt: serverTimestamp(), createdBy: ADMIN,
+});
+await check('owner creates a limited admin by name and code', ownerAdminBatch.commit(), true);
+await check('anon resolves an admin login code by exact value',
+  getDoc(doc(anon(), 'adminCodes', 'NEWADMN2')), true);
+await check('anon cannot list admin codes',
+  getDocs(collection(anon(), 'adminCodes')), false);
+await check('owner lists user profiles to see limited admins',
+  getDocs(query(collection(owner, 'users'), where('role', '==', 'limitedAdmin'))), true);
+await check('owner suspends a limited admin',
+  updateDoc(doc(owner, 'users', 'limited-by-owner'), {
+    status: 'suspended', suspendedAt: serverTimestamp(), suspendedBy: ADMIN,
+    updatedAt: serverTimestamp(),
+  }), true);
+await check('a freshly suspended admin is refused at once',
+  getDoc(doc(fresh('limited-by-owner'), 'teachers', TEACHER)), false);
+await check('owner restores a limited admin',
+  updateDoc(doc(owner, 'users', 'limited-by-owner'), {
+    status: 'active', suspendedAt: null, suspendedBy: null,
+    updatedAt: serverTimestamp(),
+  }), true);
+await check('a restored admin works again',
+  getDoc(doc(fresh('limited-by-owner'), 'teachers', TEACHER)), true);
+const collidingAdminCode = writeBatch(owner);
+collidingAdminCode.set(doc(owner, 'users', 'limited-collide'), {
+  role: 'limitedAdmin', name: 'متصادم', status: 'active',
+  createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdBy: ADMIN,
+});
+collidingAdminCode.set(doc(owner, 'adminCodes', 'USED2345'), {
+  adminId: 'limited-collide', loginEmail: 'limited_collide@madarek.com',
+  createdAt: serverTimestamp(), createdBy: ADMIN,
+});
+await check('owner cannot create an admin code colliding with a student code',
+  collidingAdminCode.commit(), false);
+// Permissions are fixed in the rules, never stored on the account: no
+// permissions field may be created or added later, even by the owner.
+await check('owner cannot create a limited admin with a permissions field',
+  setDoc(doc(owner, 'users', 'limited-with-perms'), {
+    role: 'limitedAdmin', name: 'بصلاحيات', status: 'active',
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    createdBy: ADMIN, permissions: { students: true },
+  }), false);
+await check('owner cannot add a permissions field to a limited admin',
+  updateDoc(doc(owner, 'users', 'limited-by-owner'), {
+    permissions: { students: true }, updatedAt: serverTimestamp(),
+  }), false);
+await check('owner cannot rename a limited admin (suspend/restore only)',
+  updateDoc(doc(owner, 'users', 'limited-by-owner'), {
+    name: 'اسم تاني', updatedAt: serverTimestamp(),
+  }), false);
+await check('teacher cannot create a limited admin',
+  setDoc(doc(fresh(TEACHER), 'users', 'evil-by-teacher'), {
+    role: 'limitedAdmin', name: 'شرير', status: 'active',
+  }), false);
+await check('student cannot create an admin login code',
+  setDoc(doc(fresh(STUDENT_UID), 'adminCodes', 'EVIL2346'), {
+    adminId: STUDENT_UID, loginEmail: 'limited_evil@madarek.com',
+    createdAt: serverTimestamp(), createdBy: STUDENT_UID,
+  }), false);
+
 // ---------------------------------------------------------------------- report
 const failures = results.filter(([status]) => status === 'FAIL');
 for (const [status, name] of results) console.log(`${status}  ${name}`);
