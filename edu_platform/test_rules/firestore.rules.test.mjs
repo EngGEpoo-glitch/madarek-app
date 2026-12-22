@@ -1638,7 +1638,7 @@ await check('limited cannot list batch manifests', getDocs(collection(limited, '
 
 // --- no single code, however it is dressed up
 await check('limited cannot generate a single code', setDoc(doc(limited, 'codes', 'SINGLE23'), generatedCode('SINGLE23')), false);
-await check('limited cannot declare a batch of one', batchOf(limited, 'batch-lim-single', ['ONLY2345']), false);
+await check('limited cannot declare a batch of one', batchOf(limited, 'batch-lim-single', ['SNGL2345']), false);
 const fakeSecond = writeBatch(limited);
 fakeSecond.set(doc(limited, 'codeBatches', 'batch-lim-fake'), {
   createdBy: LIMITED, teacherId: TEACHER, packageId: 'pkg-30',
@@ -1649,9 +1649,9 @@ await check('limited cannot declare a second code that is never created', fakeSe
 const oldSecond = writeBatch(limited);
 oldSecond.set(doc(limited, 'codeBatches', 'batch-lim-old'), {
   createdBy: LIMITED, teacherId: TEACHER, packageId: 'pkg-30',
-  count: 2, codes: ['NEWCODE2', 'BATCH234'], createdAt: serverTimestamp(),
+  count: 2, codes: ['NEWCD234', 'BATCH234'], createdAt: serverTimestamp(),
 });
-oldSecond.set(doc(limited, 'codes', 'NEWCODE2'), generatedCode('NEWCODE2', 'batch-lim-old'));
+oldSecond.set(doc(limited, 'codes', 'NEWCD234'), generatedCode('NEWCD234', 'batch-lim-old'));
 await check('limited cannot borrow an earlier code as the second of a batch', oldSecond.commit(), false);
 await check('limited cannot set a teacher default package (single-code path)',
   updateDoc(doc(limited, 'teachers', TEACHER), { defaultPackageId: 'pkg-30' }), false);
@@ -1772,7 +1772,7 @@ await check('suspended cannot un-suspend themselves',
 // --- the owner keeps everything, and creates/suspends limited admins
 await check('owner still reads a student', getDoc(doc(owner, 'students', 'sid-lim')), true);
 await check('owner still generates a single code',
-  setDoc(doc(owner, 'codes', 'OWNER234'), generatedCode('OWNER234')), true);
+  setDoc(doc(owner, 'codes', 'ZQXW2345'), generatedCode('ZQXW2345')), true);
 const ownerAdminBatch = writeBatch(owner);
 ownerAdminBatch.set(doc(owner, 'users', 'limited-by-owner'), {
   role: 'limitedAdmin', name: 'مساعد جديد', status: 'active',
