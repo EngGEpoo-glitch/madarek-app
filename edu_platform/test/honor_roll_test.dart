@@ -367,7 +367,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('تعذر تحميل لوحة الشرف.'), findsOneWidget);
-      expect(find.text('إعادة المحاولة'), findsOneWidget);
+      expect(find.text('حاول تاني'), findsOneWidget);
     });
 
     testWidgets('the month follows the clock, so the first of the month shows '
