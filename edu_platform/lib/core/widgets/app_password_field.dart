@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/borhan_theme.dart';
+import 'app_text_field.dart';
+
 /// A password field with a show/hide eye.
 ///
 /// Engineers who looked at the app could not read back what they typed into
@@ -16,6 +19,7 @@ class AppPasswordField extends StatefulWidget {
     required this.controller,
     this.labelText,
     this.helperText,
+    this.errorText,
     this.prefixIcon,
     this.textInputAction,
     this.textDirection,
@@ -29,6 +33,9 @@ class AppPasswordField extends StatefulWidget {
   final TextEditingController controller;
   final String? labelText;
   final String? helperText;
+
+  /// رسالة خطأ بلغة بسيطة بتظهر تحت الخانة، زي باقي الخانات.
+  final String? errorText;
   final IconData? prefixIcon;
   final TextInputAction? textInputAction;
   final TextDirection? textDirection;
@@ -49,7 +56,16 @@ class _AppPasswordFieldState extends State<AppPasswordField> {
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
+    final BorhanTokens t = BorhanColors.of(context);
+    final bool hasError =
+        widget.errorText != null && widget.errorText!.isNotEmpty;
+    OutlineInputBorder border(Color color, [double width = 1]) =>
+        OutlineInputBorder(
+          borderRadius: BorderRadius.circular(BorhanRadius.field),
+          borderSide: BorderSide(color: color, width: width),
+          gapPadding: 6,
+        );
+    final Widget field = TextField(
       key: widget.fieldKey,
       controller: widget.controller,
       obscureText: !_visible,
@@ -61,7 +77,9 @@ class _AppPasswordFieldState extends State<AppPasswordField> {
       onSubmitted: widget.onSubmitted,
       decoration: InputDecoration(
         labelText: widget.labelText,
-        helperText: widget.helperText,
+        helperText: hasError ? null : widget.helperText,
+        enabledBorder: hasError ? border(t.danger) : null,
+        focusedBorder: hasError ? border(t.danger, 1.5) : null,
         prefixIcon: widget.prefixIcon == null ? null : Icon(widget.prefixIcon),
         suffixIcon: IconButton(
           // The eye says what tapping it will do, not what the field is now,
@@ -75,6 +93,15 @@ class _AppPasswordFieldState extends State<AppPasswordField> {
           onPressed: () => setState(() => _visible = !_visible),
         ),
       ),
+    );
+    if (!hasError) return field;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        field,
+        FieldErrorText(message: widget.errorText!),
+      ],
     );
   }
 }

@@ -422,7 +422,7 @@ class _SheetAction extends StatelessWidget {
     final colors = BorhanColors.of(context);
     final color = danger ? colors.danger : colors.blue;
     return Card(
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: const EdgeInsets.only(bottom: BorhanSpace.cardGap),
       child: ListTile(
         onTap: onTap,
         leading: CircleAvatar(

@@ -335,11 +335,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
                 ? null
                 : () {
                     if (last) {
-                      if (quiz.perQuestion) {
-                        _submit();
-                      } else {
-                        _confirmSubmit(questions);
-                      }
+                      _confirmSubmit(questions);
                     } else {
                       setState(() => _currentIndex = index + 1);
                       if (quiz.perQuestion) _startQuestionTimer();
@@ -1001,7 +997,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
                           '${_quiz!.effectiveMaxAttempts}. تقدر تعدّل '
                           'وتسلّم تاني بعدها، لحد ما المحاولات تخلص أو '
                           'يعدّي معاد التسليم.'
-                    : 'بعد التسليم مش هتقدر تعدّل إجاباتك.',
+                    : 'مش هتقدر تعدّل إجاباتك بعد التسليم. متأكد؟',
                 style: TextStyle(color: colors.muted),
               ),
             ],
@@ -1015,7 +1011,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
             FilledButton(
               key: const Key('confirm-submit'),
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('التسليم'),
+              child: const Text('موافق، سلّم'),
             ),
           ],
         );
@@ -1059,6 +1055,7 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
       );
       if (fullMarks != null) {
         await showFullMarksCelebration(context, fullMarks);
+        if (mounted) Navigator.of(context).pop(true);
         return;
       }
       await showDialog<void>(
@@ -1090,6 +1087,9 @@ class _TakeQuizPageState extends ConsumerState<TakeQuizPage> {
           ],
         ),
       );
+      // Handed in and confirmed: leave the assessment page on its own,
+      // no back-arrow hunt for the student.
+      if (mounted) Navigator.of(context).pop(true);
     } on AppFailure catch (failure) {
       if (mounted) {
         // The rules refuse a hand-in for several reasons and say none of them.

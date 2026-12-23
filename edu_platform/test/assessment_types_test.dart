@@ -210,7 +210,30 @@ void main() {
     tester,
   ) async {
     final content = _TypedRepository(_quiz(QuizType.quiz));
-    await _open(tester, _page(content));
+    await _open(
+      tester,
+      _page(
+        content,
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                key: const Key('open-quiz'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const TakeQuizPage(quizId: 'quiz-1'),
+                  ),
+                ),
+                child: const Text('افتح'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open-quiz')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.byKey(const Key('assessment-header-quiz')), findsOneWidget);
     expect(find.text('وقت السؤال'), findsOneWidget);
@@ -240,10 +263,27 @@ void main() {
 
     await tester.tap(find.byKey(const Key('submit-quiz')));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    // Confirmation first: no hand-in until the student agrees, and the
+    // dialog says the answers cannot be edited afterwards.
+    expect(content.submissions, 0);
+    expect(
+      find.textContaining('مش هتقدر تعدّل إجاباتك بعد التسليم'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('confirm-submit')));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(content.submissions, 1);
     expect(content.sentAnswers, {'q1': '54', 'q2': '36'});
     expect(find.textContaining('درجتك: 10 من 20'), findsOneWidget);
+    await tester.tap(find.text('حسنًا'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    // After the result, the page exits on its own — back to where the
+    // student came from, no back-arrow hunt.
+    expect(find.byKey(const Key('open-quiz')), findsOneWidget);
+    expect(content.submissions, 1);
     await _close(tester);
   });
 

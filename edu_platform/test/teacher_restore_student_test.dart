@@ -154,7 +154,17 @@ void main() {
       // Attendance counts the active student alone.
       expect(find.text('1 طالب'), findsOneWidget);
 
-      await tester.scrollUntilVisible(find.text('طلاب مؤرشفون'), 300);
+      await tester.scrollUntilVisible(
+        find.text('طلاب مؤرشفون'),
+        300,
+        scrollable: find
+            .byWidgetPredicate(
+              (widget) =>
+                  widget is Scrollable &&
+                  widget.axisDirection == AxisDirection.down,
+            )
+            .first,
+      );
       await tester.pumpAndSettle();
       expect(find.text('طلاب مؤرشفون'), findsOneWidget);
       expect(find.text('محمد علي'), findsOneWidget);
