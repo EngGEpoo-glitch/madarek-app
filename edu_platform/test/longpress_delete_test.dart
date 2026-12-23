@@ -106,6 +106,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.text('محاضرتي'),
+      300,
+      scrollable: find
+          .byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
     await tester.longPress(find.text('محاضرتي'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('owner-action-open')), findsOneWidget);
@@ -114,7 +126,13 @@ void main() {
 
     await tester.tap(find.byKey(const Key('owner-action-delete')));
     await tester.pumpAndSettle();
-    expect(find.text('حذف «محاضرتي»؟'), findsOneWidget);
+    // The unified delete bottom sheet, with the approved wording.
+    expect(find.text('متأكد إنك عايز تحذف؟'), findsOneWidget);
+    expect(
+      find.textContaining('هتحذف محاضرتي نهائيًا، ومش هتقدر ترجّعه بعد كده'),
+      findsOneWidget,
+    );
+    expect(find.text('أيوه احذف'), findsOneWidget);
     expect(
       find.textContaining('ستختفي المحاضرة من عند الطلاب'),
       findsOneWidget,
@@ -141,6 +159,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.text('محاضرتي'),
+      300,
+      scrollable: find
+          .byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
     await tester.longPress(find.text('محاضرتي'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('owner-action-delete')));

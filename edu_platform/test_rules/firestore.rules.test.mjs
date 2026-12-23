@@ -750,6 +750,33 @@ await check(
   true,
 );
 await check(
+  'teacher marks assessment types on own lecture',
+  updateDoc(doc(teacher, 'lectures', LECTURE), {
+    hasQuiz: true,
+    assessmentTypes: ['quiz', 'homework'],
+    updatedAt: serverTimestamp(),
+  }),
+  true,
+);
+await check(
+  'teacher adds a second assessment type to same lecture',
+  updateDoc(doc(teacher, 'lectures', LECTURE), {
+    hasQuiz: true,
+    assessmentTypes: ['quiz', 'homework', 'exam'],
+    lastAssessmentAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }),
+  true,
+);
+await check(
+  'teacher cannot invent an assessment type',
+  updateDoc(doc(teacher, 'lectures', LECTURE), {
+    assessmentTypes: ['quiz', 'bogus'],
+    updatedAt: serverTimestamp(),
+  }),
+  false,
+);
+await check(
   'teacher edits another teacher lecture',
   updateDoc(doc(teacher, 'lectures', LECTURE2), {
     videoUrl: 'https://example.com/x.mp4',

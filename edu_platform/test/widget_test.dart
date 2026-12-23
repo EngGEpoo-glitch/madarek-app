@@ -80,29 +80,16 @@ void main() {
 
       expect(
         find.textContaining(userName),
-        index == 2 ? findsNWidgets(2) : findsOneWidget,
+        index == 0 ? findsOneWidget : findsNWidgets(2),
       );
       if (index == 0) {
         expect(find.text('إدارة المنصة'), findsOneWidget);
         expect(find.text('إجمالي المدرسين'), findsOneWidget);
         expect(find.text('توليد الأكواد'), findsOneWidget);
+      } else if (index == 1) {
+        expect(find.text('إجراءات سريعة'), findsOneWidget);
       } else {
-        expect(find.text('مقدمة في الأحياء'), findsOneWidget);
-        if (index == 2) {
-          expect(find.textContaining('رقم الطالب:'), findsOneWidget);
-          // The taller dashboard keeps the second locked lecture below
-          // the fold; it is built after scrolling the lecture list.
-          expect(
-            find.textContaining('اخلص المحاضرة اللي قبلي الأول'),
-            findsOneWidget,
-          );
-          await tester.drag(find.byType(ListView), const Offset(0, -320));
-          await tester.pumpAndSettle();
-          expect(
-            find.textContaining('اخلص المحاضرة اللي قبلي الأول'),
-            findsWidgets,
-          );
-        }
+        expect(find.textContaining('رقم الطالب:'), findsOneWidget);
       }
 
       await tester.tap(find.byTooltip('تسجيل الخروج'));

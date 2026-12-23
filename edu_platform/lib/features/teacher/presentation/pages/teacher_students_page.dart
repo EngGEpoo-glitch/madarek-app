@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/providers/auth_provider.dart';
-import '../../../../core/theme/borhan_theme.dart';
 import '../../../../core/providers/repository_providers.dart';
 import '../../../../core/widgets/app_message.dart';
 import '../../../../core/widgets/error_view.dart';
@@ -14,6 +13,7 @@ import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/parent_report.dart';
 import '../../../reports/presentation/providers/parent_reports_providers.dart';
 import '../../../attendance/presentation/teacher_attendance_section.dart';
+import '../widgets/teacher_light_widgets.dart';
 
 /// The teacher's students and the phone each code is tied to.
 ///
@@ -22,6 +22,11 @@ import '../../../attendance/presentation/teacher_attendance_section.dart';
 /// when a student changes or loses a phone. Clearing the binding lets the
 /// student bind one new phone on their next sign-in, and nothing else about the
 /// student changes.
+///
+/// The trash button archives rather than deletes: the record, its work, plan
+/// and code all stay, and the student can be restored from this same page.
+/// Search and filters run over the pages already loaded; «عرض المزيد» reads
+/// the next page, exactly as before.
 class TeacherStudentsPage extends ConsumerStatefulWidget {
   const TeacherStudentsPage({super.key});
 
@@ -31,12 +36,25 @@ class TeacherStudentsPage extends ConsumerStatefulWidget {
 }
 
 class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
+  final _searchController = TextEditingController();
+  String _query = '';
+  TeacherStudentFilter _filter = TeacherStudentFilter.all;
   String? _busyStudentId;
   String? _archivingStudentId;
   String? _restoringStudentId;
 
   @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  bool _matches(ParentReportStudent student) =>
+      teacherStudentMatches(student, query: _query, filter: _filter);
+
+  @override
   Widget build(BuildContext context) {
+    final palette = TeacherPalette.of(context);
     final students = ref.watch(teacherStudentPagesProvider);
 
     return RoleDashboard(
@@ -47,88 +65,105 @@ class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
           message: error is AppFailure ? error.message : 'تعذر تحميل الطلاب.',
           onRetry: () => ref.invalidate(teacherStudentPagesProvider),
         ),
-        data: (state) =>
-            state.students.isEmpty && state.archivedStudents.isEmpty
-            ? const _EmptyStudents()
-            : ListView(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                children: [
-                  const Text(
-                    'طلابي وأجهزتهم',
-                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+        data: (state) {
+          if (state.students.isEmpty && state.archivedStudents.isEmpty) {
+            return const _EmptyStudents();
+          }
+          final activeMatches = state.students.where(_matches).toList();
+          final archivedMatches = state.archivedStudents
+              .where(_matches)
+              .toList();
+          final noMatches = activeMatches.isEmpty && archivedMatches.isEmpty;
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            children: [
+              Text(
+                'طلابك',
+                style: TeacherType.title.copyWith(color: palette.ink),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'كل كود مربوط بموبايل واحد. لو الطالب غيّر موبايله، صفّر الجهاز من هنا ويدخل من الجديد.',
+                style: TeacherType.body.copyWith(color: palette.locked),
+              ),
+              const SizedBox(height: 12),
+              TeacherStudentSearchAndFilters(
+                controller: _searchController,
+                filter: _filter,
+                onQueryChanged: (value) => setState(() => _query = value),
+                onFilterChanged: (value) => setState(() => _filter = value),
+              ),
+              const SizedBox(height: 12),
+              // Attendance counts active students only; archived ones appear
+              // in their own section below, from the same pages already read
+              // — no extra Firestore read for them.
+              if (state.students.isNotEmpty)
+                TeacherAttendanceSection(students: state.students),
+              if (noMatches)
+                const TeacherNoStudentMatch()
+              else ...[
+                for (final student in activeMatches) ...[
+                  _StudentDeviceCard(
+                    student: student,
+                    busy: _busyStudentId == student.id,
+                    archiving: _archivingStudentId == student.id,
+                    onReset: () => _reset(student),
+                    onArchive: () => _archive(student),
+                    onOpenProfile: () => _openProfile(student),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (archivedMatches.isNotEmpty) ...[
+                  Text(
+                    'طلاب مؤرشفون',
+                    style: TeacherType.name.copyWith(color: palette.ink),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'كل كود مربوط بموبايل واحد. لو الطالب غيّر موبايله، صفّر الجهاز من هنا ويدخل من الجديد.',
-                    style: TextStyle(color: BorhanColors.of(context).muted),
+                    'دول برّه قائمتك والتقارير والحضور، بس بياناتهم وشغلهم محفوظين. استرجع أي طالب يرجع نشط زي ما كان.',
+                    style: TeacherType.body.copyWith(color: palette.locked),
                   ),
                   const SizedBox(height: 12),
-                  // Attendance counts active students only; archived ones
-                  // appear in their own section below, from the same pages
-                  // already read — no extra Firestore read for them.
-                  if (state.students.isNotEmpty)
-                    TeacherAttendanceSection(students: state.students),
-                  for (final student in state.students)
-                    _StudentDeviceCard(
+                  for (final student in archivedMatches) ...[
+                    _ArchivedStudentCard(
                       student: student,
-                      busy: _busyStudentId == student.id,
-                      archiving: _archivingStudentId == student.id,
-                      onReset: () => _reset(student),
-                      onArchive: () => _archive(student),
-                      onOpenProfile: () {
-                        try {
-                          context.push(
-                            '/teacher/students/${student.id}/profile',
-                          );
-                        } on GoError {
-                          // Mounted without a router (tests and previews).
-                          return;
-                        }
-                      },
-                    ),
-                  if (state.archivedStudents.isNotEmpty) ...[
-                    const SizedBox(height: 16),
-                    const Text(
-                      'طلاب مؤرشفون',
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'دول برّه قائمتك والتقارير والحضور، بس بياناتهم وشغلهم محفوظين. استرجع أي طالب يرجع نشط زي ما كان.',
-                      style: TextStyle(color: BorhanColors.of(context).muted),
+                      restoring: _restoringStudentId == student.id,
+                      onRestore: () => _restore(student),
                     ),
                     const SizedBox(height: 12),
-                    for (final student in state.archivedStudents)
-                      _ArchivedStudentCard(
-                        student: student,
-                        restoring: _restoringStudentId == student.id,
-                        onRestore: () => _restore(student),
-                      ),
-                  ],
-                  if (state.hasMore) ...[
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      key: const Key('load-more-device-students'),
-                      onPressed: state.loadingMore
-                          ? null
-                          : () => ref
-                                .read(teacherStudentPagesProvider.notifier)
-                                .loadMore(),
-                      icon: const Icon(Icons.expand_more_rounded),
-                      label: Text(
-                        state.loadingMore
-                            ? 'جارٍ تحميل بقية الطلاب...'
-                            : 'عرض المزيد من الطلاب',
-                      ),
-                    ),
                   ],
                 ],
-              ),
+              ],
+              if (state.hasMore) ...[
+                OutlinedButton.icon(
+                  key: const Key('load-more-device-students'),
+                  onPressed: state.loadingMore
+                      ? null
+                      : () => ref
+                            .read(teacherStudentPagesProvider.notifier)
+                            .loadMore(),
+                  icon: const Icon(Icons.expand_more_rounded),
+                  label: Text(
+                    state.loadingMore
+                        ? 'جارٍ تحميل بقية الطلاب...'
+                        : 'عرض المزيد من الطلاب',
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
       ),
     );
+  }
+
+  void _openProfile(ParentReportStudent student) {
+    try {
+      context.push('/teacher/students/${student.id}/profile');
+    } on GoError {
+      // Mounted without a router (tests and previews).
+      return;
+    }
   }
 
   Future<void> _archive(ParentReportStudent student) async {
@@ -137,27 +172,11 @@ class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
       showAppMessage(context, 'سجّل الدخول من جديد.');
       return;
     }
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('أرشفة الطالب'),
-        content: Text(
-          '${student.name} هيتشال من قائمتك، وكل شغله محفوظ وممكن يترجع تاني. '
-          'مفيش حاجة بتتمسح.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('أرشفة'),
-          ),
-        ],
-      ),
+    final confirmed = await showTeacherArchiveStudentSheet(
+      context,
+      studentName: student.name,
     );
-    if (confirmed != true) return;
+    if (!confirmed || !mounted) return;
     setState(() => _archivingStudentId = student.id);
     try {
       await ref
@@ -243,6 +262,8 @@ class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
   }
 }
 
+/// An active student: the light-board row, then the actions this page has
+/// always had — profile, device reset, and the code-binding state.
 class _StudentDeviceCard extends StatelessWidget {
   const _StudentDeviceCard({
     required this.student,
@@ -262,100 +283,80 @@ class _StudentDeviceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = TeacherPalette.of(context);
     final bound = student.deviceBound;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TeacherStudentRow(
+          student: student,
+          deleting: archiving,
+          onTap: onOpenProfile,
+          // A teacher never deletes a student: the trash archives the
+          // record and everything the student did stays.
+          onDelete: onArchive,
+        ),
+        const SizedBox(height: 8),
+        Row(
           children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor: BorhanColors.of(context).blueSoft,
-                  child: Icon(
-                    bound
-                        ? Icons.phone_android_rounded
-                        : Icons.phone_iphone_rounded,
-                    color: BorhanColors.of(context).blue,
+            Expanded(
+              child: FilledButton.icon(
+                key: Key('student-profile-${student.id}'),
+                onPressed: onOpenProfile,
+                icon: const Icon(Icons.badge_outlined, size: 20),
+                label: const Text('ملف الطالب'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(64, 48),
+                  backgroundColor: palette.blue.withValues(alpha: 0.13),
+                  foregroundColor: palette.blue,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        student.name,
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'الصف ${student.grade}',
-                        style: TextStyle(color: BorhanColors.of(context).muted),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            FilledButton.icon(
-              key: Key('student-profile-${student.id}'),
-              onPressed: onOpenProfile,
-              icon: const Icon(Icons.badge_outlined),
-              label: const Text('ملف الطالب'),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              bound
-                  ? 'الكود متسجل على موبايل الطالب.'
-                  : 'الكود لسه متسجلش على أي موبايل.',
-              style: TextStyle(
-                color: BorhanColors.of(context).muted,
-                fontWeight: FontWeight.w600,
               ),
             ),
             if (bound) ...[
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                key: Key('reset-device-${student.id}'),
-                onPressed: busy ? null : onReset,
-                icon: busy
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.restart_alt_rounded),
-                label: Text(busy ? 'جارٍ التصفير...' : 'تصفير الجهاز'),
+              const SizedBox(width: 12),
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: Key('reset-device-${student.id}'),
+                  onPressed: busy ? null : onReset,
+                  icon: busy
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.restart_alt_rounded, size: 20),
+                  label: Text(busy ? 'جارٍ التصفير...' : 'تصفير الجهاز'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(64, 48),
+                    foregroundColor: palette.ink,
+                    backgroundColor: palette.inset,
+                    side: BorderSide(color: palette.hairline),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
               ),
             ],
-            const SizedBox(height: 8),
-            // A teacher never deletes a student: the record is archived and
-            // everything the student did stays.
-            TextButton.icon(
-              key: Key('archive-student-${student.id}'),
-              onPressed: archiving ? null : onArchive,
-              icon: archiving
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.archive_outlined),
-              label: Text(archiving ? 'جارٍ الأرشفة...' : 'أرشفة الطالب'),
-            ),
           ],
         ),
-      ),
+        const SizedBox(height: 8),
+        Text(
+          bound
+              ? 'الكود متسجل على موبايل الطالب.'
+              : 'الكود لسه متسجلش على أي موبايل.',
+          style: TeacherType.small.copyWith(color: palette.locked),
+        ),
+      ],
     );
   }
 }
 
 /// One archived student: who they are, that nothing was lost, and the way
-/// back. Colors come from [BorhanColors], so light and dark stay in sync.
+/// back.
 class _ArchivedStudentCard extends StatelessWidget {
   const _ArchivedStudentCard({
     required this.student,
@@ -369,66 +370,38 @@ class _ArchivedStudentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = BorhanColors.of(context);
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor: colors.inset,
-                  child: Icon(Icons.archive_outlined, color: colors.muted),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        student.name,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: colors.ink,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'الصف ${student.grade} • مؤرشف',
-                        style: TextStyle(color: colors.muted),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'بياناته وشغله واشتراكه وكوده محفوظين زي ما هم.',
-              style: TextStyle(
-                color: colors.muted,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 10),
-            FilledButton.icon(
-              key: Key('restore-student-${student.id}'),
-              onPressed: restoring ? null : onRestore,
-              icon: restoring
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.unarchive_outlined),
-              label: Text(restoring ? 'جارٍ الاسترجاع...' : 'استرجاع الطالب'),
-            ),
-          ],
+    final palette = TeacherPalette.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TeacherStudentRow(student: student),
+        const SizedBox(height: 8),
+        Text(
+          'بياناته وشغله واشتراكه وكوده محفوظين زي ما هم.',
+          style: TeacherType.small.copyWith(color: palette.locked),
         ),
-      ),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          key: Key('restore-student-${student.id}'),
+          onPressed: restoring ? null : onRestore,
+          icon: restoring
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.unarchive_outlined, size: 20),
+          label: Text(restoring ? 'جارٍ الاسترجاع...' : 'استرجاع الطالب'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(64, 48),
+            backgroundColor: palette.success.withValues(alpha: 0.14),
+            foregroundColor: palette.success,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -437,24 +410,23 @@ class _EmptyStudents extends StatelessWidget {
   const _EmptyStudents();
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.groups_outlined,
-            size: 46,
-            color: BorhanColors.of(context).faint,
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            'مفيش طلاب على حسابك لسه.',
-            style: TextStyle(fontWeight: FontWeight.w700),
-          ),
-        ],
+  Widget build(BuildContext context) {
+    final palette = TeacherPalette.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.groups_outlined, size: 46, color: palette.locked),
+            const SizedBox(height: 12),
+            Text(
+              'مفيش طلاب على حسابك لسه.',
+              style: TeacherType.name.copyWith(color: palette.ink),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

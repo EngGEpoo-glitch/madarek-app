@@ -449,6 +449,11 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       // next lecture answers to this quiz, not to the video alone.
       batch.update(_firestore.collection('lectures').doc(lectureId), {
         'hasQuiz': true,
+        'assessmentTypes': FieldValue.arrayUnion([type.value]),
+        // Always moves, so adding a second assessment (quiz + homework +
+        // exam on one lecture) is a real write the rules accept even
+        // when hasQuiz and the type list already carry the values.
+        'lastAssessmentAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
       if (!isPractice) {
@@ -1515,6 +1520,8 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       // quiz, or students who had not passed yet would be gated by a
       // quiz that is gone.
       var clearFlag = false;
+      var remainingTypes = <String>{};
+      var lectureExistsForTypes = false;
       if (lectureId.isNotEmpty) {
         final siblings = await _firestore
             .collection('quizzes')
@@ -1524,8 +1531,14 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
         final lectureExists =
             (await _firestore.collection('lectures').doc(lectureId).get())
                 .exists;
+        lectureExistsForTypes = lectureExists;
         clearFlag =
             lectureExists && siblings.docs.every((doc) => doc.id == quizId);
+        remainingTypes = {
+          for (final doc in siblings.docs)
+            if (doc.id != quizId && doc.data()['type'] is String)
+              doc.data()['type'] as String,
+        };
       }
 
       // Answer keys and archived versions only delete with their quiz,
@@ -1543,6 +1556,15 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
           if (clearFlag) {
             batch.update(_firestore.collection('lectures').doc(lectureId), {
               'hasQuiz': false,
+              'assessmentTypes': <String>[],
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+          } else if (lectureExistsForTypes) {
+            // Keep the type badges honest after a delete: rewrite the
+            // denormalized kinds from the quizzes that remain.
+            batch.update(_firestore.collection('lectures').doc(lectureId), {
+              'assessmentTypes': remainingTypes.toList(),
+              'lastAssessmentAt': FieldValue.serverTimestamp(),
               'updatedAt': FieldValue.serverTimestamp(),
             });
           }

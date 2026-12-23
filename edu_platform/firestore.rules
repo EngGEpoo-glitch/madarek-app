@@ -199,19 +199,27 @@ service cloud.firestore {
                  == resource.data.get('previousLectureId', null))
         )
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['videoUrl', 'updatedAt', 'title', 'hasQuiz'])
+             .hasOnly(['videoUrl', 'updatedAt', 'title', 'hasQuiz', 'assessmentTypes', 'lastAssessmentAt'])
         // Something real must move. A write that only bumps updatedAt is
         // how clearing an already-clear quiz flag used to slip through
         // here: hasQuiz false-to-false is not an affected key, so the
         // set-only check below never saw it. Clearing a set flag stays
         // with teacherCanClearQuizFlag, which requires it to be set.
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasAny(['videoUrl', 'title', 'hasQuiz'])
+             .hasAny(['videoUrl', 'title', 'hasQuiz', 'assessmentTypes', 'lastAssessmentAt'])
         // Creating a quiz marks its lecture in the same batch. The flag may
         // only be set, never cleared, so a lecture that gates the next one
         // on its quiz cannot quietly stop gating it.
         && (!('hasQuiz' in request.resource.data.diff(resource.data).affectedKeys())
             || request.resource.data.hasQuiz == true)
+        // Denormalized assessment kinds for student-list badges/filters:
+        // only the three real kinds, never anything else.
+        && request.resource.data.get('assessmentTypes', []) is list
+        && request.resource.data.get('assessmentTypes', []).size() <= 3
+        && request.resource.data.get('assessmentTypes', [])
+             .hasOnly(['quiz', 'homework', 'exam'])
+        && (!('lastAssessmentAt' in request.resource.data)
+            || request.resource.data.lastAssessmentAt == request.time)
         // A typo in a lecture's title used to be permanent: the only way out was
         // deleting the lecture and losing its quizzes, files and progress.
         && request.resource.data.get('title', '') is string
@@ -1424,7 +1432,8 @@ service cloud.firestore {
         && resource.data.get('hasQuiz', false) == true
         && request.resource.data.hasQuiz == false
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['hasQuiz', 'updatedAt'])
+             .hasOnly(['hasQuiz', 'assessmentTypes', 'updatedAt'])
+        && request.resource.data.get('assessmentTypes', []) == []
         && request.resource.data.updatedAt == request.time;
     }
 

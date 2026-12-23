@@ -129,6 +129,10 @@ void main() {
       expect(find.text('سارة أحمد'), findsOneWidget);
       expect(find.text('الكود متسجل على موبايل الطالب.'), findsOneWidget);
 
+      await tester.ensureVisible(
+        find.byKey(const Key('reset-device-student-bound')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('reset-device-student-bound')));
       await tester.pumpAndSettle();
 
@@ -160,7 +164,7 @@ void main() {
       await tester.pumpAndSettle();
       // The confirmation says nothing is deleted, and archiving is confirmed.
       expect(find.textContaining('مفيش حاجة بتتمسح'), findsOneWidget);
-      await tester.tap(find.text('أرشفة'));
+      await tester.tap(find.text('أيوه أرشف'));
       await tester.pumpAndSettle();
 
       expect(service.archived, ['student-bound']);

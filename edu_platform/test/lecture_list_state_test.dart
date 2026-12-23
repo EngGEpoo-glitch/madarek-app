@@ -124,9 +124,12 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('محاضراتك'), findsOneWidget);
-        expect(find.text('المحاضرة 1'), findsOneWidget);
-        expect(find.text('دورك'), findsOneWidget);
+        expect(find.text('▶ كمّل من حيث وقفت'), findsOneWidget);
+        expect(find.text('كمّل المحاضرة ▶'), findsOneWidget);
+        await tester.drag(find.byType(ListView), const Offset(0, -420));
+        await tester.pumpAndSettle();
+        expect(find.text('اللي جاي عليك'), findsOneWidget);
+        expect(find.text('🔓 مفتوحة'), findsWidgets);
         await tester.drag(find.byType(ListView), const Offset(0, -420));
         await tester.pumpAndSettle();
         expect(
@@ -136,5 +139,48 @@ void main() {
         expect(find.byIcon(Icons.lock_rounded), findsWidgets);
       });
     }
+
+    testWidgets('search and filters narrow the lectures', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authRepositoryProvider.overrideWithValue(MockAuthRepository()),
+            lectureRepositoryProvider.overrideWithValue(
+              MockLectureRepository(),
+            ),
+            lectureContentRepositoryProvider.overrideWithValue(
+              MockLectureContentRepository(),
+            ),
+            studentRepositoryProvider.overrideWithValue(
+              MockStudentRepository(),
+            ),
+          ],
+          child: MaterialApp(
+            theme: BorhanTheme.light,
+            home: const Scaffold(body: StudentDashboard()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView), const Offset(0, -500));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'اسم مش موجود');
+      await tester.pumpAndSettle();
+      expect(find.text('🔍 مفيش محاضرة بالاسم ده'), findsOneWidget);
+      await tester.ensureVisible(find.text('امسح البحث والفلتر'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('امسح البحث والفلتر'));
+      await tester.pumpAndSettle();
+      expect(find.text('🔍 مفيش محاضرة بالاسم ده'), findsNothing);
+      await tester.drag(find.byType(ListView), const Offset(0, -420));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('🔒 مقفولة').first);
+      await tester.pumpAndSettle();
+      expect(find.text('🔒 مقفولة'), findsWidgets);
+    });
   });
 }

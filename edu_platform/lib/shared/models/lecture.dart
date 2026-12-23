@@ -8,6 +8,7 @@ class Lecture {
     this.previousLectureId,
     this.videoUrl,
     this.hasQuiz = false,
+    this.assessmentTypes = const [],
     this.createdAt,
   });
 
@@ -41,6 +42,12 @@ class Lecture {
       previousLectureId: previousLectureId is String ? previousLectureId : null,
       videoUrl: videoUrl is String ? videoUrl : null,
       hasQuiz: json['hasQuiz'] == true,
+      assessmentTypes: json['assessmentTypes'] is List
+          ? [
+              for (final t in json['assessmentTypes'] as List)
+                if (t is String) t,
+            ]
+          : const [],
       createdAt: createdAt,
     );
   }
@@ -56,6 +63,11 @@ class Lecture {
   /// Denormalized when the teacher creates a quiz, so the rules and the
   /// dashboard know the next lecture is gated by that quiz, not the video.
   final bool hasQuiz;
+
+  /// Denormalized assessment kinds on this lecture ('quiz'/'homework'/
+  /// 'exam') so the student list can badge and filter by type without
+  /// reading every quiz. Old lectures may not carry it yet.
+  final List<String> assessmentTypes;
   final DateTime? createdAt;
 
   Map<String, dynamic> toJson() => {
@@ -67,6 +79,7 @@ class Lecture {
     'previousLectureId': previousLectureId,
     'videoUrl': videoUrl,
     'hasQuiz': hasQuiz,
+    'assessmentTypes': assessmentTypes,
     'createdAt': createdAt?.toIso8601String(),
   };
 }

@@ -11,6 +11,9 @@ import '../../../../core/theme/borhan_theme.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
 import '../../../../core/widgets/role_dashboard.dart';
+import '../../../../core/widgets/state_views.dart';
+import '../../../../core/widgets/status_badge.dart';
+import '../../../../core/widgets/weak_connection_banner.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/lecture.dart';
 import '../../../../features/lecture/domain/lecture_list_state.dart';
@@ -34,6 +37,10 @@ class StudentDashboard extends ConsumerWidget {
       role: UserRole.student,
       child: Column(
         children: [
+          WeakConnectionBanner(
+            visible: lectures.hasError,
+            message: 'النت ضعيف — بنحاول نوصل… اللي شفته قبل كده لسه موجود',
+          ),
           if (student.asData?.value.planEnded ?? false)
             PlanBanner(endsAt: student.asData?.value.subscriptionEndsAt),
           student.when(
@@ -102,7 +109,7 @@ class _StudentHero extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'أهلًا بك في برهان',
+                  'أهلًا بيك 👋',
                   style: TextStyle(
                     color: AppTheme.accent,
                     fontSize: 13,
@@ -174,7 +181,10 @@ class _StudentHeroLoading extends StatelessWidget {
   }
 }
 
-class _StudentLectureList extends StatelessWidget {
+
+enum _LectureFilter { all, open, done, locked, quiz, homework, exam }
+
+class _StudentLectureList extends StatefulWidget {
   const _StudentLectureList({
     required this.lectures,
     required this.progress,
@@ -186,45 +196,266 @@ class _StudentLectureList extends StatelessWidget {
   final Set<String> passedGateLectureIds;
 
   @override
+  State<_StudentLectureList> createState() => _StudentLectureListState();
+}
+
+class _StudentLectureListState extends State<_StudentLectureList> {
+  String _query = '';
+  final _searchController = TextEditingController();
+  _LectureFilter _filter = _LectureFilter.all;
+
+  bool _matches(LectureListEntry e) {
+    final q = _query.trim();
+    if (q.isNotEmpty && !e.lecture.title.contains(q)) return false;
+    final types = e.lecture.assessmentTypes.isEmpty && e.lecture.hasQuiz
+        ? const ['quiz']
+        : e.lecture.assessmentTypes;
+    return switch (_filter) {
+      _LectureFilter.all => true,
+      _LectureFilter.open => e.state == LectureListState.current,
+      _LectureFilter.done => e.state == LectureListState.done,
+      _LectureFilter.locked => e.state == LectureListState.locked,
+      _LectureFilter.quiz => types.contains('quiz'),
+      _LectureFilter.homework => types.contains('homework'),
+      _LectureFilter.exam => types.contains('exam'),
+    };
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (lectures.isEmpty) {
-      return const _EmptyLectures();
+    if (widget.lectures.isEmpty) {
+      return const EmptyStateView(
+        title: 'لسه مفيش محاضرات هنا',
+        message: 'أول ما المدرس ينزّل محاضرة جديدة هتظهر هنا على طول',
+      );
     }
-
-    // Each lecture is its own numbered unit, no continuous line between
-    // them; the current one carries the gold frame. States come from the
-    // same sequential gate as before.
     final entries = lectureListEntries(
-      lectures: lectures,
-      progress: progress,
-      passedGateLectureIds: passedGateLectureIds,
+      lectures: widget.lectures,
+      progress: widget.progress,
+      passedGateLectureIds: widget.passedGateLectureIds,
     );
-    final done = entries
-        .where((entry) => entry.state == LectureListState.done)
-        .length;
+    final done = entries.where((e) => e.state == LectureListState.done).length;
+    final current = entries
+        .where((e) => e.state == LectureListState.current)
+        .firstOrNull;
+    final avgWatched = entries.isEmpty
+        ? 0
+        : (entries.fold<double>(0, (a, e) => a + e.watchedPercent) /
+                  entries.length *
+                  100)
+              .round();
+    final visible = entries.where(_matches).toList();
+    final colors = BorhanColors.of(context);
 
-    return ListView.builder(
+    return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      itemCount: entries.length + 1,
-      itemBuilder: (context, index) {
-        if (index == 0) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'محاضراتك',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+      children: [
+        if (current != null) _ContinueCard(entry: current),
+        const SizedBox(height: BorhanSpace.cardGap),
+        Row(
+          children: [
+            _StatCard(value: '$done', label: 'محاضرة خلصت', color: colors.goldDeep),
+            const SizedBox(width: BorhanSpace.cardGap),
+            _StatCard(value: '$avgWatched%', label: 'متوسط مشاهدتك', color: colors.blue),
+            const SizedBox(width: BorhanSpace.cardGap),
+            _StatCard(
+              value: '${entries.length}',
+              label: 'محاضرة عندك',
+              color: colors.success,
+            ),
+          ],
+        ),
+        const SizedBox(height: BorhanSpace.lg),
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'اللي جاي عليك',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+              ),
+            ),
+            _StatusPill(label: '$done من ${entries.length} خلصت'),
+          ],
+        ),
+        const SizedBox(height: BorhanSpace.cardGap),
+        TextField(
+          controller: _searchController,
+          onChanged: (v) => setState(() => _query = v),
+          decoration: const InputDecoration(
+            hintText: 'دوّر باسم المحاضرة…',
+            prefixIcon: Icon(Icons.search_rounded),
+          ),
+        ),
+        const SizedBox(height: BorhanSpace.cardGap),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final (filter, label) in const [
+                (_LectureFilter.all, 'الكل'),
+                (_LectureFilter.open, '🔓 مفتوحة'),
+                (_LectureFilter.done, '✅ خلصت'),
+                (_LectureFilter.locked, '🔒 مقفولة'),
+                (_LectureFilter.quiz, '⚡ فيها كويز'),
+                (_LectureFilter.homework, '📘 فيها واجب'),
+                (_LectureFilter.exam, '🏁 فيها امتحان'),
+              ]) ...[
+                AppFilterChip(
+                  label: label,
+                  selected: _filter == filter,
+                  onTap: () => setState(() => _filter = filter),
+                ),
+                const SizedBox(width: 8),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: BorhanSpace.cardGap),
+        if (visible.isEmpty)
+          EmptyStateView(
+            title: '🔍 مفيش محاضرة بالاسم ده',
+            message: 'جرّب اسم تاني أو امسح البحث والفلتر',
+            actionLabel: 'امسح البحث والفلتر',
+            onAction: () => setState(() {
+              _searchController.clear();
+              _query = '';
+              _filter = _LectureFilter.all;
+            }),
+          )
+        else
+          for (final entry in visible) _LectureUnit(entry: entry),
+      ],
+    );
+  }
+}
+
+class _ContinueCard extends StatelessWidget {
+  const _ContinueCard({required this.entry});
+  final LectureListEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final percent = (entry.watchedPercent * 100).round();
+    return Container(
+      padding: const EdgeInsets.all(BorhanSpace.cardPadding),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF123A75), Color(0xFF1D529E)],
+        ),
+        borderRadius: BorderRadius.circular(BorhanRadius.card),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            '▶ كمّل من حيث وقفت',
+            style: TextStyle(
+              color: Color(0xFFF2C14E),
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'المحاضرة ${entry.number} — ${entry.lecture.title}',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            entry.watchedPercent > 0
+                ? 'الصف ${entry.lecture.grade} • وقفت عند $percent%'
+                : 'الصف ${entry.lecture.grade} • دي محاضرتك دلوقتي',
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: entry.watchedPercent,
+                    minHeight: 8,
+                    color: const Color(0xFFF2C14E),
+                    backgroundColor: Colors.white24,
                   ),
                 ),
-                _StatusPill(label: '$done من ${entries.length} خلصت'),
-              ],
+              ),
+              const SizedBox(width: 10),
+              Text(
+                '$percent%',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: () => context.push('/lectures/${entry.lecture.id}'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFF2C14E),
+              foregroundColor: const Color(0xFF16151B),
+              minimumSize: const Size.fromHeight(BorhanTouch.button),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(BorhanRadius.button),
+              ),
             ),
-          );
-        }
-        return _LectureUnit(entry: entries[index - 1]);
-      },
+            child: const Text('كمّل المحاضرة ▶'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatCard extends StatelessWidget {
+  const _StatCard({required this.value, required this.label, required this.color});
+  final String value;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = BorhanColors.of(context);
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(BorhanSpace.cardPadding),
+        decoration: BoxDecoration(
+          color: colors.inset,
+          borderRadius: BorderRadius.circular(BorhanRadius.card),
+        ),
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: TextStyle(
+                color: color,
+                fontSize: 22,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: colors.muted, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -244,8 +475,10 @@ class _LectureUnit extends StatelessWidget {
     final current = entry.state == LectureListState.current;
     final locked = entry.state == LectureListState.locked;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: BorhanSpace.md),
+    return Opacity(
+      opacity: locked ? 0.75 : 1,
+      child: Container(
+      margin: const EdgeInsets.only(bottom: BorhanSpace.cardGap),
       decoration: BoxDecoration(
         color: colors.card,
         borderRadius: BorderRadius.circular(BorhanRadius.card),
@@ -266,10 +499,12 @@ class _LectureUnit extends StatelessWidget {
       child: InkWell(
         onTap: entry.isOpen
             ? () => context.push('/lectures/${lecture.id}')
-            : null,
+            : () => ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('مقفولة: خلّص اللي قبلها الأول')),
+              ),
         borderRadius: BorderRadius.circular(BorhanRadius.card),
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(BorhanSpace.cardPadding),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -277,21 +512,21 @@ class _LectureUnit extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    width: 48,
-                    height: 48,
+                    width: 52,
+                    height: 52,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: done
-                          ? colors.blue
+                          ? colors.success.withValues(alpha: 0.13)
                           : current
-                          ? colors.gold
+                          ? colors.gold.withValues(alpha: 0.16)
                           : colors.inset,
-                      shape: BoxShape.circle,
+                      borderRadius: BorderRadius.circular(16),
                     ),
                     child: done
                         ? Icon(
                             Icons.check_rounded,
-                            color: colors.onBlue,
+                            color: colors.success,
                             size: 24,
                           )
                         : locked
@@ -303,7 +538,7 @@ class _LectureUnit extends StatelessWidget {
                         : Text(
                             '${entry.number}',
                             style: BorhanType.section.copyWith(
-                              color: colors.goldInk,
+                              color: colors.goldDeep,
                             ),
                           ),
                   ),
@@ -333,6 +568,40 @@ class _LectureUnit extends StatelessWidget {
                             color: colors.muted,
                           ),
                         ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            StatusBadge(
+                              label: switch (entry.state) {
+                                LectureListState.done => '✅ خلصت',
+                                LectureListState.current => '🔓 مفتوحة',
+                                LectureListState.locked => '🔒 مقفولة',
+                              },
+                              status: locked
+                                  ? BorhanStatus.locked
+                                  : BorhanStatus.success,
+                            ),
+                            for (final type
+                                in (lecture.assessmentTypes.isEmpty &&
+                                        lecture.hasQuiz
+                                    ? const ['quiz']
+                                    : lecture.assessmentTypes))
+                              StatusBadge(
+                                label: switch (type) {
+                                  'homework' => '📘 واجب',
+                                  'exam' => '🏁 امتحان',
+                                  _ => '⚡ كويز بعدها',
+                                },
+                                status: switch (type) {
+                                  'homework' => BorhanStatus.info,
+                                  'exam' => BorhanStatus.danger,
+                                  _ => BorhanStatus.gold,
+                                },
+                              ),
+                          ],
+                        ),
                       ],
                     ),
                   ),
@@ -348,14 +617,14 @@ class _LectureUnit extends StatelessWidget {
                   ),
                 ],
               ),
-              if (entry.isOpen && entry.watchedPercent > 0) ...[
+              if (entry.isOpen) ...[
                 const SizedBox(height: 12),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(999),
                   child: LinearProgressIndicator(
                     value: entry.watchedPercent,
                     minHeight: 7,
-                    color: done ? colors.blue : colors.gold,
+                    color: colors.gold,
                     backgroundColor: colors.inset,
                   ),
                 ),
@@ -363,6 +632,7 @@ class _LectureUnit extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -407,42 +677,3 @@ class _StatusPill extends StatelessWidget {
   }
 }
 
-class _EmptyLectures extends StatelessWidget {
-  const _EmptyLectures();
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = BorhanColors.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircleAvatar(
-              radius: 30,
-              backgroundColor: AppTheme.primaryTint,
-              child: const Icon(
-                Icons.menu_book_outlined,
-                color: AppTheme.primary,
-                size: 30,
-              ),
-            ),
-            const SizedBox(height: 14),
-            const Text(
-              'لا توجد محاضرات متاحة حاليًا.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              'ستظهر محاضراتك هنا فور إضافتها من المدرس.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: colors.muted),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}

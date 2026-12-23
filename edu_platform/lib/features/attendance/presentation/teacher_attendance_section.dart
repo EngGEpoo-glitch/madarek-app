@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/error/failures.dart';
 import '../../../core/providers/lecture_provider.dart';
-import '../../../core/theme/borhan_theme.dart';
+import '../../teacher/presentation/widgets/teacher_light_widgets.dart';
 import '../../../shared/models/parent_report.dart';
 import '../domain/attendance.dart';
 import 'attendance_providers.dart';
@@ -27,11 +27,12 @@ class _TeacherAttendanceSectionState
 
   @override
   Widget build(BuildContext context) {
-    final colors = BorhanColors.of(context);
+    final colors = TeacherPalette.of(context);
     final lectures = ref.watch(lecturesProvider);
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 16),
+      color: colors.surface,
+      margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -39,23 +40,23 @@ class _TeacherAttendanceSectionState
           children: [
             Row(
               children: [
-                Icon(Icons.how_to_reg_outlined, color: colors.goldDeep),
+                Icon(Icons.how_to_reg_outlined, color: colors.gold),
                 const SizedBox(width: 8),
                 Text(
                   'حضور المحاضرات',
-                  style: BorhanType.cardTitle.copyWith(color: colors.ink),
+                  style: TeacherType.name.copyWith(color: colors.ink),
                 ),
                 const Spacer(),
                 Text(
                   '${widget.students.length} طالب',
-                  style: BorhanType.caption.copyWith(color: colors.muted),
+                  style: TeacherType.small.copyWith(color: colors.locked),
                 ),
               ],
             ),
             const SizedBox(height: 4),
             Text(
               'الطالب بيتسجل حاضر لما يخلص المحاضرة 100٪ ويكتب اسمه وصفه واسم السنتر.',
-              style: BorhanType.secondary.copyWith(color: colors.muted),
+              style: TeacherType.small.copyWith(color: colors.locked),
             ),
             const SizedBox(height: 12),
             lectures.when(
@@ -70,7 +71,7 @@ class _TeacherAttendanceSectionState
                 if (items.isEmpty) {
                   return Text(
                     'لا توجد محاضرات بعد.',
-                    style: BorhanType.secondary.copyWith(color: colors.muted),
+                    style: TeacherType.small.copyWith(color: colors.locked),
                   );
                 }
                 final selected = items.any((l) => l.id == _lectureId)
@@ -119,7 +120,7 @@ class _AttendanceList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = BorhanColors.of(context);
+    final colors = TeacherPalette.of(context);
     final attendance = ref.watch(lectureAttendanceProvider(lectureId));
     return attendance.when(
       loading: () => const LinearProgressIndicator(),
@@ -143,7 +144,7 @@ class _AttendanceList extends ConsumerWidget {
                 const SizedBox(width: 6),
                 Text(
                   'حضر $present من ${students.length}',
-                  style: BorhanType.body.copyWith(
+                  style: TeacherType.body.copyWith(
                     color: colors.ink,
                     fontWeight: FontWeight.w800,
                   ),
@@ -181,7 +182,7 @@ class _AttendanceRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = BorhanColors.of(context);
+    final colors = TeacherPalette.of(context);
     final present = record != null;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
@@ -192,7 +193,7 @@ class _AttendanceRow extends StatelessWidget {
                 ? Icons.check_circle_rounded
                 : Icons.hourglass_empty_rounded,
             size: 20,
-            color: present ? colors.success : colors.faint,
+            color: present ? colors.success : colors.locked,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -201,13 +202,13 @@ class _AttendanceRow extends StatelessWidget {
               children: [
                 Text(
                   student.name,
-                  style: BorhanType.body.copyWith(color: colors.ink),
+                  style: TeacherType.body.copyWith(color: colors.ink),
                 ),
                 Text(
                   present
                       ? 'الصف ${record!.grade} • ${record!.centerName}'
                       : 'الصف ${student.grade}',
-                  style: BorhanType.caption.copyWith(color: colors.muted),
+                  style: TeacherType.small.copyWith(color: colors.locked),
                 ),
               ],
             ),
@@ -218,12 +219,12 @@ class _AttendanceRow extends StatelessWidget {
               color: present
                   ? colors.success.withValues(alpha: 0.12)
                   : colors.inset,
-              borderRadius: BorderRadius.circular(BorhanRadius.pill),
+              borderRadius: BorderRadius.circular(999),
             ),
             child: Text(
               present ? 'حضر' : 'لسه',
-              style: BorhanType.caption.copyWith(
-                color: present ? colors.success : colors.muted,
+              style: TeacherType.small.copyWith(
+                color: present ? colors.success : colors.locked,
                 fontWeight: FontWeight.w800,
               ),
             ),

@@ -16,6 +16,17 @@ abstract final class AppTheme {
   static const Color background = Color(0xFFF8F7F2);
   static const Color ink = Color(0xFF16151B);
 
+  // باقي توكنز الوضع الفاتح المعتمدة، لنفس سبب التوافق اللي فوق.
+  // اللي عايز اللون الصح في الوضعين يستخدم `BorhanColors.of(context)`.
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color inset = Color(0xFFF1EFE8);
+  static const Color muted = Color(0xFF6D6B77);
+  static const Color accentDeep = Color(0xFFB07E28);
+  static const Color success = Color(0xFF0E7C4A);
+  static const Color warning = Color(0xFFB45309);
+  static const Color danger = Color(0xFFB42318);
+  static const Color locked = Color(0xFF74727F);
+
   /// A pale wash of the brand blue, for the tint behind an icon or a chip.
   static const Color primaryTint = Color(0xFFE8EEF8);
 
