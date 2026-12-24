@@ -2,7 +2,7 @@ import '../attendance.dart';
 
 abstract interface class AttendanceRepository {
   /// Records the signed-in student present for [lectureId] with the
-  /// form's three fields. Refused below 100% watched — by the app and,
+  /// form's three fields. Refused below 90% really watched — by the app and,
   /// independently, by the Firestore rules.
   Future<AttendanceRecord> recordAttendance({
     required String lectureId,

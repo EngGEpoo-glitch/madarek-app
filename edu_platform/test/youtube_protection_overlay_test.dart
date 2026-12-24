@@ -39,6 +39,8 @@ class _Calls {
   final List<int> seeks = [];
   final List<double> fractions = [];
   int fullscreen = 0;
+  final List<int> volumes = [];
+  int muteToggles = 0;
 }
 
 Widget _harness(
@@ -50,6 +52,9 @@ Widget _harness(
   Duration position = const Duration(seconds: 65),
   Duration duration = const Duration(seconds: 600),
   Widget? behind,
+  int volume = 70,
+  bool isMuted = false,
+  String? playbackQuality,
 }) {
   return MaterialApp(
     theme: dark ? BorhanTheme.dark : BorhanTheme.light,
@@ -76,6 +81,11 @@ Widget _harness(
                 onSeekRelative: calls.seeks.add,
                 onSeekFraction: calls.fractions.add,
                 onToggleFullscreen: () => calls.fullscreen++,
+                volume: volume,
+                isMuted: isMuted,
+                playbackQuality: playbackQuality,
+                onVolumeChanged: calls.volumes.add,
+                onToggleMute: () => calls.muteToggles++,
               ),
             ],
           ),
@@ -168,7 +178,8 @@ void main() {
   testWidgets('شريط التقدّم بيقفز بالنقر والوقت باين', (tester) async {
     final calls = _Calls();
     await tester.pumpWidget(_harness(calls));
-    expect(find.text('01:05 / 10:00'), findsOneWidget);
+    expect(find.text('01:05'), findsOneWidget);
+    expect(find.text('10:00'), findsOneWidget);
     final slider = find.byKey(const ValueKey('borhan-yt-progress'));
     final rect = tester.getRect(slider);
     // RTL: الشريط بيبدأ من اليمين، فالنقر عند ربع العرض من الشمال = ٧٥٪.
@@ -200,6 +211,57 @@ void main() {
     expect(find.byKey(const ValueKey('borhan-yt-watermark')), findsOneWidget);
   });
 
+  testWidgets('الترس و⋮ جوه الإطار وبيفتحوا قائمة الجودة بصراحة', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_harness(_Calls(), playbackQuality: 'hd720'));
+    expect(find.byKey(const ValueKey('borhan-yt-gear')), findsOneWidget);
+    expect(find.byKey(const ValueKey('borhan-yt-more')), findsOneWidget);
+    expect(find.byKey(const ValueKey('borhan-yt-bar-gear')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('borhan-yt-gear')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('borhan-yt-settings')), findsOneWidget);
+    // المختارة تلقائي، والفعلية 720p — ومفيش اختيار يدوي شكلي.
+    expect(find.textContaining('تلقائي (المختارة)'), findsOneWidget);
+    expect(find.textContaining('الفعلي: 720p'), findsOneWidget);
+    expect(find.textContaining('ما بيوفّرش اختيار يدوي'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('borhan-yt-more')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('borhan-yt-settings')), findsNothing);
+  });
+
+  testWidgets('الجودة الفعلية لسه بتتحدد قبل ما يوتيوب يبلّغها', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_harness(_Calls()));
+    await tester.tap(find.byKey(const ValueKey('borhan-yt-bar-gear')));
+    await tester.pump();
+    expect(find.textContaining('الفعلي: لسه بتتحدد'), findsOneWidget);
+    expect(youtubeQualityLabel('hd1080'), '1080p');
+    expect(youtubeQualityLabel('tiny'), '144p');
+    expect(youtubeQualityLabel(null), 'لسه بتتحدد');
+  });
+
+  testWidgets('الصوت في الشريط: بيبدأ 70، سلايدر وكتم بيحفظ المستوى', (
+    tester,
+  ) async {
+    final calls = _Calls();
+    await tester.pumpWidget(_harness(calls));
+    expect(find.text('70'), findsOneWidget);
+    final slider = find.byKey(const ValueKey('borhan-yt-volume')).first;
+    final rect = tester.getRect(slider);
+    await tester.tapAt(Offset(rect.left + rect.width * 0.2, rect.center.dy));
+    await tester.pump();
+    expect(calls.volumes, isNotEmpty);
+    expect(calls.volumes.last, inInclusiveRange(0, 100));
+    await tester.tap(find.byKey(const ValueKey('borhan-yt-mute')).first);
+    await tester.pump();
+    expect(calls.muteToggles, 1);
+    // مكتوم: الرقم المعروض صفر والمستوى نفسه محفوظ عند الأب.
+    await tester.pumpWidget(_harness(calls, isMuted: true));
+    expect(find.text('0'), findsOneWidget);
+  });
+
   for (final dark in [false, true]) {
     testWidgets('golden overlay ${dark ? 'dark' : 'light'}', (tester) async {
       await _loadFonts();
@@ -213,6 +275,28 @@ void main() {
         find.byType(Scaffold),
         matchesGoldenFile(
           'goldens/youtube_overlay_${dark ? 'dark' : 'light'}.png',
+        ),
+      );
+    });
+
+    testWidgets('golden overlay settings ${dark ? 'dark' : 'light'}', (
+      tester,
+    ) async {
+      await _loadFonts();
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        _harness(_Calls(), dark: dark, playbackQuality: 'hd720'),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const ValueKey('borhan-yt-gear')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await expectLater(
+        find.byType(Scaffold),
+        matchesGoldenFile(
+          'goldens/youtube_overlay_settings_${dark ? 'dark' : 'light'}.png',
         ),
       );
     });

@@ -27,6 +27,8 @@ const NO_STUDENT = 'ZZZZ2345';
 const RENEWAL = 'RNWL2345';
 const ORIGINAL = 'ORIG1234';
 const EXPIRED = 'QQQQ2345';
+const ADMIN_CODE = 'ADMN2345';
+const WRONG_CODE = 'WRNG2345';
 
 const codeDoc = (overrides = {}) => ({
   code: USED,
@@ -73,6 +75,12 @@ await testEnv.withSecurityRulesDisabled(async (ctx) => {
     activationCode: ORIGINAL,
     createdAt: Timestamp.now(),
     totalScore: 0,
+  });
+  await setDoc(doc(db, 'adminCodes', ADMIN_CODE), {
+    adminId: 'limited-uid',
+    loginEmail: 'limited_seed@madarek.com',
+    createdAt: Timestamp.now(),
+    createdBy: 'owner-uid',
   });
   await setDoc(
     doc(db, 'codes', EXPIRED),
@@ -190,6 +198,36 @@ if (expiredAt instanceof Timestamp && expiredAt.toDate().getTime() > Date.now())
 } else {
   lines.push('OK          the expired fixture really is past its date');
 }
+
+// A limited admin signs in from the same code field. Their code is not a
+// student code, so the student-code lookup the app tries first is refused
+// (no such document, and the allow arms read resource.data) — that refusal
+// is the client's signal to try adminCodes, where the exact-code get is
+// allowed signed-out. A wrong code is refused identically at the first
+// step, so the field cannot tell the two apart.
+await check(
+  'a limited admin code is refused as a student code (client falls through)',
+  () => getDoc(doc(anon(), 'codes', ADMIN_CODE)),
+  false,
+);
+
+await check(
+  'a wrong code is refused the same way',
+  () => getDoc(doc(anon(), 'codes', WRONG_CODE)),
+  false,
+);
+
+await check(
+  'the admin code resolves by exact value before signing in',
+  () => getDoc(doc(anon(), 'adminCodes', ADMIN_CODE)),
+  true,
+);
+
+await check(
+  'admin codes cannot be listed before signing in',
+  () => getDocs(collection(anon(), 'adminCodes')),
+  false,
+);
 
 console.log(lines.join('\n'));
 console.log(

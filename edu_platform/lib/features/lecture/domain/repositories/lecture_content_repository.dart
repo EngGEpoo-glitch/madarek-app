@@ -121,10 +121,16 @@ abstract interface class LectureContentRepository {
 
   Future<Map<String, LectureProgress>> getStudentProgress();
 
+  /// Saves the resume point and the real watched credit together.
+  /// [lastPositionSeconds] is only where playback stopped (it may move
+  /// backwards); [watchedPercent] and [watchedIntervals] are the played
+  /// stretches behind the gates, and they only ever grow.
   Future<void> saveStudentProgress({
     required String lectureId,
     required int lastPositionSeconds,
     required int durationSeconds,
+    required double watchedPercent,
+    required List<int> watchedIntervals,
   });
 
   Future<void> askTeacher({

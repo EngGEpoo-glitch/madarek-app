@@ -19,6 +19,22 @@ import '../../../../core/theme/borhan_theme.dart';
 /// حدودها بصراحة: الطبقة ما تمنعش تصوير الشاشة بموبايل تاني، ولا تمنع
 /// لينك يوتيوب لو اتسرّب من برّه التطبيق. هي بتقفل باب اللمس جوه
 /// التطبيق وبتخلّي أي نسخة متصوّرة متعلّمة بكود صاحبها، وبس.
+/// The quality YouTube is actually playing, as the student reads it.
+/// The embedded player reports names like `hd720`; anything unknown or
+/// not yet reported reads as still being decided, never as a guess.
+String youtubeQualityLabel(String? raw) => switch (raw) {
+  'tiny' => '144p',
+  'small' => '240p',
+  'medium' => '360p',
+  'large' => '480p',
+  'hd720' => '720p',
+  'hd1080' => '1080p',
+  'hd1440' => '1440p',
+  'hd2160' => '2160p',
+  'highres' => 'أعلى جودة',
+  _ => 'لسه بتتحدد',
+};
+
 class BorhanYoutubeOverlay extends StatefulWidget {
   const BorhanYoutubeOverlay({
     super.key,
@@ -31,6 +47,11 @@ class BorhanYoutubeOverlay extends StatefulWidget {
     required this.onSeekRelative,
     required this.onSeekFraction,
     required this.onToggleFullscreen,
+    this.volume = 70,
+    this.isMuted = false,
+    this.playbackQuality,
+    this.onVolumeChanged,
+    this.onToggleMute,
   });
 
   /// كود الطالب، أو البديل الآمن «برهان» لو الكود مش متاح.
@@ -47,6 +68,19 @@ class BorhanYoutubeOverlay extends StatefulWidget {
   /// قفزة لموضع في الفيديو كنسبة من 0 إلى 1.
   final ValueChanged<double> onSeekFraction;
   final VoidCallback onToggleFullscreen;
+
+  /// مستوى الصوت من 0 إلى 100، بيبدأ 70. الكتم بيخفي الصوت بس وبيفضل
+  /// المستوى محفوظ زي ما هو لما الصوت يرجع.
+  final int volume;
+  final bool isMuted;
+
+  /// الجودة الفعلية اللي يوتيوب مشغّلها دلوقتي (`hd720` مثلًا)، أو
+  /// null لو لسه ما اتبلغتش. مفيش اختيار يدوي: المشغل المضمّن ما
+  /// بيوفّرش لا قائمة الجودات المتاحة ولا تغيير الجودة، فالقائمة
+  /// بتعرض «تلقائي» كمختارة والفعلية جنبها بصراحة.
+  final String? playbackQuality;
+  final ValueChanged<int>? onVolumeChanged;
+  final VoidCallback? onToggleMute;
 
   /// أماكن العلامة المائية بالترتيب، جوّه مستطيل الفيديو نفسه.
   static const List<Alignment> watermarkStops = [
@@ -67,6 +101,7 @@ class BorhanYoutubeOverlay extends StatefulWidget {
 
 class _BorhanYoutubeOverlayState extends State<BorhanYoutubeOverlay> {
   bool _controlsVisible = true;
+  bool _settingsOpen = false;
   int _watermarkIndex = 0;
   double? _dragFraction;
   Timer? _hideTimer;
@@ -107,15 +142,28 @@ class _BorhanYoutubeOverlayState extends State<BorhanYoutubeOverlay> {
     _hideTimer?.cancel();
     if (!widget.isPlaying) return;
     _hideTimer = Timer(const Duration(milliseconds: 3500), () {
-      if (mounted && widget.isPlaying) {
+      if (mounted && widget.isPlaying && !_settingsOpen) {
         setState(() => _controlsVisible = false);
       }
     });
   }
 
   void _toggleControls() {
+    if (_settingsOpen) {
+      setState(() => _settingsOpen = false);
+      _armHideTimer();
+      return;
+    }
     setState(() => _controlsVisible = !_controlsVisible);
     if (_controlsVisible) _armHideTimer();
+  }
+
+  void _toggleSettings() {
+    setState(() {
+      _settingsOpen = !_settingsOpen;
+      if (_settingsOpen) _controlsVisible = true;
+    });
+    if (!_settingsOpen) _armHideTimer();
   }
 
   void _interacted() {
@@ -195,6 +243,48 @@ class _BorhanYoutubeOverlayState extends State<BorhanYoutubeOverlay> {
                 ),
               ),
             if (_controlsVisible) ...[
+              // الترس و⋮ جوه إطار المشغل نفسه، فوق يمين (نهاية الاتجاه)،
+              // وبيفتحوا نفس قائمة الجودة والصوت.
+              PositionedDirectional(
+                top: 10,
+                end: 10,
+                child: SafeArea(
+                  bottom: false,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _OverlayIconButton(
+                        key: const ValueKey('borhan-yt-gear'),
+                        colors: colors,
+                        icon: Icons.settings_rounded,
+                        tooltip: 'الجودة والصوت',
+                        onPressed: _toggleSettings,
+                      ),
+                      const SizedBox(width: 8),
+                      _OverlayIconButton(
+                        key: const ValueKey('borhan-yt-more'),
+                        colors: colors,
+                        icon: Icons.more_vert_rounded,
+                        tooltip: 'الجودة والصوت',
+                        onPressed: _toggleSettings,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_settingsOpen)
+                PositionedDirectional(
+                  top: 62,
+                  end: 10,
+                  child: _SettingsPanel(
+                    colors: colors,
+                    playbackQuality: widget.playbackQuality,
+                    volume: widget.volume,
+                    isMuted: widget.isMuted,
+                    onVolumeChanged: widget.onVolumeChanged,
+                    onToggleMute: widget.onToggleMute,
+                  ),
+                ),
               if (widget.isFullscreen)
                 PositionedDirectional(
                   top: 10,
@@ -239,6 +329,11 @@ class _BorhanYoutubeOverlayState extends State<BorhanYoutubeOverlay> {
                       widget.onSeekFraction(value);
                     },
                     onToggleFullscreen: widget.onToggleFullscreen,
+                    volume: widget.volume,
+                    isMuted: widget.isMuted,
+                    onVolumeChanged: widget.onVolumeChanged,
+                    onToggleMute: widget.onToggleMute,
+                    onOpenSettings: _toggleSettings,
                   ),
                 ),
               ),
@@ -342,6 +437,8 @@ class _OverlayIconButton extends StatelessWidget {
   }
 }
 
+/// شريط المشغل نفسه: صف للتقدم والوقت، وصف للتشغيل والصوت والترس
+/// وملء الشاشة — كله جوه إطار الفيديو، مش تحت الفيديو.
 class _ControlsBar extends StatelessWidget {
   const _ControlsBar({
     required this.colors,
@@ -356,6 +453,11 @@ class _ControlsBar extends StatelessWidget {
     required this.onSeekChanged,
     required this.onSeekEnd,
     required this.onToggleFullscreen,
+    required this.volume,
+    required this.isMuted,
+    required this.onVolumeChanged,
+    required this.onToggleMute,
+    required this.onOpenSettings,
   });
 
   final BorhanTokens colors;
@@ -370,6 +472,29 @@ class _ControlsBar extends StatelessWidget {
   final ValueChanged<double> onSeekChanged;
   final ValueChanged<double> onSeekEnd;
   final VoidCallback onToggleFullscreen;
+  final int volume;
+  final bool isMuted;
+  final ValueChanged<int>? onVolumeChanged;
+  final VoidCallback? onToggleMute;
+  final VoidCallback onOpenSettings;
+
+  Widget _barButton({
+    required Key key,
+    required String tooltip,
+    required IconData icon,
+    required VoidCallback? onPressed,
+    double size = 24,
+  }) {
+    return IconButton(
+      key: key,
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.all(4),
+      constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+      icon: Icon(icon, color: colors.ink, size: size),
+      onPressed: onPressed,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -382,62 +507,243 @@ class _ControlsBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(BorhanRadius.tile),
         border: Border.all(color: colors.hairline),
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          IconButton(
-            key: const ValueKey('borhan-yt-play-pause'),
-            tooltip: isPlaying ? 'إيقاف' : 'تشغيل',
-            icon: Icon(
-              isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              color: colors.ink,
-              size: 26,
-            ),
-            onPressed: onPlayPause,
-          ),
-          IconButton(
-            key: const ValueKey('borhan-yt-back-10'),
-            tooltip: 'تأخير ١٠ ثوانٍ',
-            icon: Icon(Icons.replay_10_rounded, color: colors.ink, size: 24),
-            onPressed: () => onSeekRelative(-10),
-          ),
-          IconButton(
-            key: const ValueKey('borhan-yt-forward-10'),
-            tooltip: 'تقديم ١٠ ثوانٍ',
-            icon: Icon(Icons.forward_10_rounded, color: colors.ink, size: 24),
-            onPressed: () => onSeekRelative(10),
-          ),
-          Expanded(
-            child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                activeTrackColor: colors.goldDeep,
-                inactiveTrackColor: colors.controlBorder,
-                thumbColor: colors.gold,
-                overlayColor: colors.gold.withValues(alpha: 0.18),
-                trackHeight: 3,
+          Row(
+            children: [
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(positionLabel, style: timeStyle),
               ),
-              child: Slider(
-                key: const ValueKey('borhan-yt-progress'),
-                value: fraction.clamp(0.0, 1.0),
-                onChanged: seekEnabled ? onSeekChanged : null,
-                onChangeEnd: seekEnabled ? onSeekEnd : null,
+              Expanded(
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    activeTrackColor: colors.goldDeep,
+                    inactiveTrackColor: colors.controlBorder,
+                    thumbColor: colors.gold,
+                    overlayColor: colors.gold.withValues(alpha: 0.18),
+                    trackHeight: 3,
+                  ),
+                  child: Slider(
+                    key: const ValueKey('borhan-yt-progress'),
+                    value: fraction.clamp(0.0, 1.0),
+                    onChanged: seekEnabled ? onSeekChanged : null,
+                    onChangeEnd: seekEnabled ? onSeekEnd : null,
+                  ),
+                ),
               ),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(durationLabel, style: timeStyle),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              _barButton(
+                key: const ValueKey('borhan-yt-play-pause'),
+                tooltip: isPlaying ? 'إيقاف' : 'تشغيل',
+                icon: isPlaying
+                    ? Icons.pause_rounded
+                    : Icons.play_arrow_rounded,
+                size: 26,
+                onPressed: onPlayPause,
+              ),
+              _barButton(
+                key: const ValueKey('borhan-yt-back-10'),
+                tooltip: 'تأخير ١٠ ثوانٍ',
+                icon: Icons.replay_10_rounded,
+                onPressed: () => onSeekRelative(-10),
+              ),
+              _barButton(
+                key: const ValueKey('borhan-yt-forward-10'),
+                tooltip: 'تقديم ١٠ ثوانٍ',
+                icon: Icons.forward_10_rounded,
+                onPressed: () => onSeekRelative(10),
+              ),
+              _VolumeControls(
+                colors: colors,
+                volume: volume,
+                isMuted: isMuted,
+                onVolumeChanged: onVolumeChanged,
+                onToggleMute: onToggleMute,
+                compact: true,
+              ),
+              const Spacer(),
+              _barButton(
+                key: const ValueKey('borhan-yt-bar-gear'),
+                tooltip: 'الجودة والصوت',
+                icon: Icons.settings_rounded,
+                onPressed: onOpenSettings,
+              ),
+              _barButton(
+                key: const ValueKey('borhan-yt-fullscreen'),
+                tooltip: isFullscreen ? 'تصغير' : 'ملء الشاشة',
+                icon: isFullscreen
+                    ? Icons.fullscreen_exit_rounded
+                    : Icons.fullscreen_rounded,
+                onPressed: onToggleFullscreen,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// الصوت في شريط المشغل: كتم بيحفظ المستوى، وسلايدر 0–100 بيطبق فورًا.
+class _VolumeControls extends StatelessWidget {
+  const _VolumeControls({
+    required this.colors,
+    required this.volume,
+    required this.isMuted,
+    required this.onVolumeChanged,
+    required this.onToggleMute,
+    this.compact = false,
+  });
+
+  final BorhanTokens colors;
+  final int volume;
+  final bool isMuted;
+  final ValueChanged<int>? onVolumeChanged;
+  final VoidCallback? onToggleMute;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final effective = isMuted ? 0 : volume;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          key: const ValueKey('borhan-yt-mute'),
+          tooltip: isMuted ? 'تشغيل الصوت' : 'كتم الصوت',
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.all(4),
+          constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+          icon: Icon(
+            effective == 0
+                ? Icons.volume_off_rounded
+                : effective < 50
+                ? Icons.volume_down_rounded
+                : Icons.volume_up_rounded,
+            color: colors.ink,
+            size: 24,
+          ),
+          onPressed: onToggleMute,
+        ),
+        SizedBox(
+          width: compact ? 72 : 104,
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              activeTrackColor: colors.goldDeep,
+              inactiveTrackColor: colors.controlBorder,
+              thumbColor: colors.gold,
+              overlayColor: colors.gold.withValues(alpha: 0.18),
+              trackHeight: 3,
+            ),
+            child: Slider(
+              key: const ValueKey('borhan-yt-volume'),
+              value: effective.toDouble(),
+              min: 0,
+              max: 100,
+              onChanged: onVolumeChanged == null
+                  ? null
+                  : (value) => onVolumeChanged!(value.round()),
             ),
           ),
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: Text('$positionLabel / $durationLabel', style: timeStyle),
+        ),
+        SizedBox(
+          width: 30,
+          child: Text(
+            '$effective',
+            style: BorhanType.caption.copyWith(color: colors.muted),
           ),
-          IconButton(
-            key: const ValueKey('borhan-yt-fullscreen'),
-            tooltip: isFullscreen ? 'تصغير' : 'ملء الشاشة',
-            icon: Icon(
-              isFullscreen
-                  ? Icons.fullscreen_exit_rounded
-                  : Icons.fullscreen_rounded,
-              color: colors.ink,
-              size: 24,
+        ),
+      ],
+    );
+  }
+}
+
+/// قائمة الترس/⋮: الجودة بصراحة — «تلقائي» هي المختارة، والفعلية
+/// اللي يوتيوب مشغّلها معروضة جنبها. المشغل المضمّن (IFrame) ما
+/// بيوفّرش اختيار جودة يدوي ولا قائمة بالجودات المتاحة للفيديو،
+/// فمفيش اختيار شكلي ما بيطبقش؛ يوتيوب بيختار حسب سرعة النت
+/// والمتاح للفيديو نفسه.
+class _SettingsPanel extends StatelessWidget {
+  const _SettingsPanel({
+    required this.colors,
+    required this.playbackQuality,
+    required this.volume,
+    required this.isMuted,
+    required this.onVolumeChanged,
+    required this.onToggleMute,
+  });
+
+  final BorhanTokens colors;
+  final String? playbackQuality;
+  final int volume;
+  final bool isMuted;
+  final ValueChanged<int>? onVolumeChanged;
+  final VoidCallback? onToggleMute;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('borhan-yt-settings'),
+      width: 272,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.card.withValues(alpha: 0.97),
+        borderRadius: BorderRadius.circular(BorhanRadius.tile),
+        border: Border.all(color: colors.hairline),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'الجودة',
+            style: BorhanType.caption.copyWith(
+              color: colors.muted,
+              fontWeight: FontWeight.w800,
             ),
-            onPressed: onToggleFullscreen,
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Icon(Icons.check_rounded, size: 18, color: colors.goldDeep),
+              const SizedBox(width: 6),
+              const Expanded(child: Text('تلقائي (المختارة)')),
+              Text(
+                'الفعلي: ${youtubeQualityLabel(playbackQuality)}',
+                key: const ValueKey('borhan-yt-quality-actual'),
+                style: BorhanType.caption.copyWith(color: colors.muted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'يوتيوب بيختارها حسب سرعة النت والمتاح للفيديو. '
+            'المشغل المضمّن ما بيوفّرش اختيار يدوي.',
+            style: BorhanType.caption.copyWith(color: colors.muted),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'الصوت',
+            style: BorhanType.caption.copyWith(
+              color: colors.muted,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          _VolumeControls(
+            colors: colors,
+            volume: volume,
+            isMuted: isMuted,
+            onVolumeChanged: onVolumeChanged,
+            onToggleMute: onToggleMute,
           ),
         ],
       ),

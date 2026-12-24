@@ -183,6 +183,8 @@ class MockLectureContentRepository implements LectureContentRepository {
     required String lectureId,
     required int lastPositionSeconds,
     required int durationSeconds,
+    required double watchedPercent,
+    required List<int> watchedIntervals,
   }) async {}
 
   @override

@@ -1,6 +1,10 @@
-// Attendance: after finishing a lecture 100% the student writes name,
-// grade and center name and is recorded present; before 100% there is no
+// Attendance: after really watching 90% of a lecture the student confirms
+// the form — name and grade filled from their app data and locked, only
+// the center typed — and is recorded present; before 90% there is no
 // form. The teacher's «الطلاب» tab shows the count and حضر/لسه per student.
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,9 +15,50 @@ import 'package:madarek/features/attendance/data/repositories/mock_attendance_re
 import 'package:madarek/features/attendance/domain/attendance.dart';
 import 'package:madarek/features/attendance/presentation/attendance_form_dialog.dart';
 import 'package:madarek/features/attendance/presentation/attendance_providers.dart';
-import 'package:madarek/features/attendance/presentation/teacher_attendance_section.dart';
+import 'package:madarek/features/teacher_tracking/data/repositories/mock_teacher_tracking_repository.dart';
+import 'package:madarek/features/teacher_tracking/presentation/teacher_tracking_providers.dart';
+import 'package:madarek/features/teacher_tracking/presentation/teacher_tracking_section.dart';
 import 'package:madarek/features/lecture/data/repositories/mock_lecture_repository.dart';
+import 'package:madarek/features/student/domain/models/student_profile.dart';
+import 'package:madarek/features/student/domain/repositories/student_repository.dart';
+import 'package:madarek/features/student/presentation/providers/student_providers.dart';
 import 'package:madarek/shared/models/parent_report.dart';
+
+Future<void> _loadFonts() async {
+  final cairo = FontLoader('Cairo');
+  for (final weight in [
+    'Cairo-Regular',
+    'Cairo-SemiBold',
+    'Cairo-Bold',
+    'Cairo-ExtraBold',
+    'Cairo-Black',
+  ]) {
+    cairo.addFont(rootBundle.load('assets/fonts/$weight.ttf'));
+  }
+  await cairo.load();
+  final icons = File(
+    '${Platform.environment['FLUTTER_ROOT'] ?? '/tmp/flutter'}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+  );
+  if (icons.existsSync()) {
+    final loader = FontLoader('MaterialIcons')
+      ..addFont(Future.value(icons.readAsBytesSync().buffer.asByteData()));
+    await loader.load();
+  }
+}
+
+class _FakeStudentRepository implements StudentRepository {
+  @override
+  Future<StudentProfile> getCurrentStudent() async => const StudentProfile(
+    id: 'student-001',
+    name: 'أحمد محمد',
+    teacherId: 'teacher-001',
+    grade: 3,
+    parentPhone: '01000000001',
+  );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 Widget _scoped(
   Widget home, {
@@ -24,7 +69,11 @@ Widget _scoped(
     attendanceRepositoryProvider.overrideWithValue(
       repo ?? MockAttendanceRepository(),
     ),
+    teacherTrackingRepositoryProvider.overrideWithValue(
+      const MockTeacherTrackingRepository(),
+    ),
     lectureRepositoryProvider.overrideWithValue(MockLectureRepository()),
+    studentRepositoryProvider.overrideWithValue(_FakeStudentRepository()),
   ],
   child: MaterialApp(
     theme: dark ? BorhanTheme.dark : BorhanTheme.light,
@@ -34,10 +83,12 @@ Widget _scoped(
 
 void main() {
   group('attendance rules in the app', () {
-    test('the finish line is 100% watched', () {
+    test('the finish line is 90% really watched', () {
+      expect(attendanceWatchGate, 0.90);
       expect(canRecordAttendance(0), isFalse);
       expect(canRecordAttendance(0.8), isFalse);
-      expect(canRecordAttendance(0.98), isFalse);
+      expect(canRecordAttendance(0.89), isFalse);
+      expect(canRecordAttendance(0.9), isTrue);
       expect(canRecordAttendance(1), isTrue);
     });
 
@@ -64,7 +115,7 @@ void main() {
       );
     });
 
-    test('recording below 100% is refused, at 100% it records', () async {
+    test('recording below 90% is refused, at 90% it records', () async {
       final repo = MockAttendanceRepository(watchedPercent: 0.8);
       await expectLater(
         repo.recordAttendance(
@@ -77,7 +128,7 @@ void main() {
       );
       expect(repo.records, isEmpty);
 
-      repo.watchedPercent = 1;
+      repo.watchedPercent = 0.9;
       final record = await repo.recordAttendance(
         lectureId: 'lecture-001',
         studentName: 'أحمد محمد',
@@ -108,7 +159,7 @@ void main() {
 
   group('attendance form', () {
     for (final dark in [false, true]) {
-      testWidgets('no form before 100% in ${dark ? 'dark' : 'light'}', (
+      testWidgets('no form before 90% in ${dark ? 'dark' : 'light'}', (
         tester,
       ) async {
         await tester.pumpWidget(
@@ -122,21 +173,18 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('record-attendance')), findsNothing);
-        expect(
-          find.textContaining('بيفتح بعد ما تخلص المحاضرة 100٪'),
-          findsOneWidget,
-        );
+        expect(find.textContaining('بيفتح بعد مشاهدة 90٪'), findsOneWidget);
       });
 
       testWidgets(
-        'form records name, grade and center in ${dark ? 'dark' : 'light'}',
+        'name and grade auto-filled and locked, only center typed, in ${dark ? 'dark' : 'light'}',
         (tester) async {
-          final repo = MockAttendanceRepository(watchedPercent: 1);
+          final repo = MockAttendanceRepository(watchedPercent: 0.9);
           await tester.pumpWidget(
             _scoped(
               const AttendanceFormButton(
                 lectureId: 'lecture-001',
-                watchedPercent: 1,
+                watchedPercent: 0.9,
               ),
               dark: dark,
               repo: repo,
@@ -145,14 +193,17 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.byKey(const Key('record-attendance')));
           await tester.pumpAndSettle();
-          await tester.enterText(
+          // الاسم والصف من بيانات الطالب ومقفولين؛ السنتر بس يدوي.
+          final nameField = tester.widget<TextField>(
             find.byKey(const Key('attendance-name')),
-            'أحمد محمد',
           );
-          await tester.tap(find.byKey(const Key('attendance-grade')));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('الصف 3').last);
-          await tester.pumpAndSettle();
+          expect(nameField.controller!.text, 'أحمد محمد');
+          expect(nameField.readOnly, isTrue);
+          final gradeField = tester.widget<TextField>(
+            find.byKey(const Key('attendance-grade')),
+          );
+          expect(gradeField.controller!.text, 'الصف 3');
+          expect(gradeField.readOnly, isTrue);
           await tester.enterText(
             find.byKey(const Key('attendance-center')),
             'سنتر النور',
@@ -169,6 +220,37 @@ void main() {
       );
     }
   });
+
+  for (final dark in [false, true]) {
+    testWidgets('golden attendance form ${dark ? 'dark' : 'light'}', (
+      tester,
+    ) async {
+      await _loadFonts();
+      tester.view.physicalSize = const Size(780, 1688);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        _scoped(
+          const AttendanceFormButton(
+            lectureId: 'lecture-001',
+            watchedPercent: 0.92,
+          ),
+          dark: dark,
+          repo: MockAttendanceRepository(watchedPercent: 0.92),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('record-attendance')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile(
+          'goldens/attendance_form_${dark ? 'dark' : 'light'}.png',
+        ),
+      );
+    });
+  }
 
   group('teacher attendance section', () {
     for (final dark in [false, true]) {
@@ -189,9 +271,10 @@ void main() {
         );
         await tester.pumpWidget(
           _scoped(
-            const SingleChildScrollView(
-              child: TeacherAttendanceSection(
-                students: [
+            SingleChildScrollView(
+              child: TeacherTrackingSection(
+                onOpenStudent: (_) {},
+                students: const [
                   ParentReportStudent(
                     id: 'student-001',
                     name: 'أحمد محمد',
@@ -212,8 +295,14 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('2 طالب'), findsOneWidget);
-        expect(find.text('حضر 1 من 2'), findsOneWidget);
+        await tester.ensureVisible(
+          find.byKey(const Key('tracking-tab-attendance')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('tracking-tab-attendance')));
+        await tester.pumpAndSettle();
+        expect(find.text('حضر 1'), findsOneWidget);
+        expect(find.text('لسه 1'), findsOneWidget);
         expect(find.text('حضر'), findsOneWidget);
         expect(find.text('لسه'), findsOneWidget);
         expect(find.textContaining('سنتر النور'), findsOneWidget);

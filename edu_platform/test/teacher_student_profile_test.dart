@@ -6,7 +6,9 @@ import 'package:madarek/core/providers/auth_provider.dart';
 import 'package:madarek/core/providers/repository_providers.dart';
 import 'package:madarek/core/theme/app_theme.dart';
 import 'package:madarek/features/auth/data/repositories/mock_auth_repository.dart';
+import 'package:madarek/features/attendance/domain/attendance.dart';
 import 'package:madarek/features/reports/presentation/providers/parent_reports_providers.dart';
+import 'package:madarek/features/teacher_tracking/domain/lecture_tracking.dart';
 import 'package:madarek/features/teacher_student_profile/data/repositories/mock_student_profile_repository.dart';
 import 'package:madarek/features/teacher_student_profile/domain/student_profile.dart';
 import 'package:madarek/features/teacher_student_profile/presentation/pages/teacher_student_profile_page.dart';
@@ -53,6 +55,8 @@ StudentProfile _profile({
   List<LectureWatchRecord>? watchRecords,
   List<GradingSubmission>? submissions,
   XpSummary xp = const XpSummary(total: 40, lectureAwards: 1, quizAwards: 1),
+  List<LectureAssessment>? assessments,
+  List<AttendanceRecord>? attendanceRecords,
 }) => StudentProfile(
   student: ParentReportStudent(
     id: 'student-001',
@@ -101,6 +105,51 @@ StudentProfile _profile({
         ),
       ],
   xp: xp,
+  assessments:
+      assessments ??
+      const [
+        LectureAssessment(
+          quizId: 'quiz-امتحان الوحدة الأولى',
+          lectureId: 'lecture-1',
+          title: 'امتحان الوحدة الأولى',
+          type: QuizType.exam,
+          totalScore: 10,
+        ),
+        LectureAssessment(
+          quizId: 'quiz-كويز الدرس الأول',
+          lectureId: 'lecture-1',
+          title: 'كويز الدرس الأول',
+          type: QuizType.quiz,
+          totalScore: 5,
+        ),
+        LectureAssessment(
+          quizId: 'quiz-واجب الدرس الثاني',
+          lectureId: 'lecture-1',
+          title: 'واجب الدرس الثاني',
+          type: QuizType.homework,
+          totalScore: 5,
+        ),
+        // Exists on lecture-2, never handed in: the missing row.
+        LectureAssessment(
+          quizId: 'quiz-exam-2',
+          lectureId: 'lecture-2',
+          title: 'امتحان الدرس الثاني',
+          type: QuizType.exam,
+          totalScore: 10,
+        ),
+      ],
+  attendanceRecords:
+      attendanceRecords ??
+      const [
+        AttendanceRecord(
+          studentId: 'student-001',
+          lectureId: 'lecture-1',
+          teacherId: 'teacher-001',
+          studentName: 'سارة أحمد',
+          grade: 3,
+          centerName: 'سنتر النور',
+        ),
+      ],
 );
 
 Widget _page({
@@ -169,7 +218,10 @@ void main() {
         watchRecords: const [
           LectureWatchRecord(lectureId: 'lecture-1', watchedPercent: 1.7),
           LectureWatchRecord(lectureId: 'lecture-2', watchedPercent: -0.5),
-          LectureWatchRecord(lectureId: 'lecture-3', watchedPercent: double.nan),
+          LectureWatchRecord(
+            lectureId: 'lecture-3',
+            watchedPercent: double.nan,
+          ),
         ],
       );
       expect(profile.entries[0].watchedPercentLabel, 100);
@@ -180,10 +232,7 @@ void main() {
 
     test('lectures of another grade never enter the profile', () {
       final profile = _profile(
-        lectures: [
-          _lecture('lecture-1'),
-          _lecture('lecture-9', grade: 4),
-        ],
+        lectures: [_lecture('lecture-1'), _lecture('lecture-9', grade: 4)],
       );
       expect(profile.totalLectures, 1);
       expect(profile.entries.single.lecture.id, 'lecture-1');
@@ -226,9 +275,7 @@ void main() {
     });
 
     test('a score above the total cannot push the average past 100%', () {
-      final profile = _profile(
-        submissions: [_result(score: 15)],
-      );
+      final profile = _profile(submissions: [_result(score: 15)]);
       expect(profile.countedAverageFraction, 1);
     });
 
@@ -299,9 +346,7 @@ void main() {
   });
 
   group('the profile screen', () {
-    testWidgets('shows watch percentages, grades and activity', (
-      tester,
-    ) async {
+    testWidgets('shows watch percentages, grades and activity', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
@@ -310,23 +355,43 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('سارة أحمد'), findsWidgets);
-      expect(find.text('2 من 3'), findsOneWidget);
+      // حضر: one recorded attendance out of three lectures.
+      expect(find.text('1 من 3'), findsOneWidget);
+      expect(find.text('قفّل الدرجة'), findsWidgets);
+      expect(find.text('تسليمات ناقصة'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.byKey(const Key('lecture-watch-lecture-1')),
         200,
         scrollable: find.byType(Scrollable).first,
       );
       expect(
-        tester.widget<Text>(find.byKey(const Key('lecture-watch-lecture-1'))).data,
+        tester
+            .widget<Text>(find.byKey(const Key('lecture-watch-lecture-1')))
+            .data,
         '95٪',
       );
-      await tester.scrollUntilVisible(find.text('درجات الكويزات'), 200, scrollable: find.byType(Scrollable).first);
-      expect(find.text('درجات الكويزات'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('كويز الدرس الأول'), 200, scrollable: find.byType(Scrollable).first);
+      // One card per lecture: assessment rows with score/total, the gold
+      // full-marks badge, attendance, and the missing row on lecture-2.
+      await tester.scrollUntilVisible(
+        find.text('كويز الدرس الأول'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('5 من 5'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('درجات الامتحانات (الشوامل)'), 200, scrollable: find.byType(Scrollable).first);
       expect(find.text('8 من 10'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('النشاط'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.textContaining('حضر • سنتر النور'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('امتحان الدرس الثاني'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('لسه ما سلّمش'), findsOneWidget);
+      expect(find.text('لسه ما حضرش'), findsWidgets);
+      await tester.scrollUntilVisible(
+        find.text('النشاط'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.textContaining('نقطة خبرة'), findsWidgets);
     });
 
@@ -357,6 +422,10 @@ void main() {
         find.byKey(const Key('student-profile-whatsapp')),
       );
       expect(button.onPressed, isNotNull);
+      await tester.ensureVisible(
+        find.byKey(const Key('student-profile-whatsapp')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('student-profile-whatsapp')));
       await tester.pumpAndSettle();
 
@@ -367,10 +436,7 @@ void main() {
         launched.single.queryParameters['text'],
         contains('تقرير متابعة الطالب: سارة أحمد'),
       );
-      expect(
-        launched.single.queryParameters['text'],
-        contains('د. محمد أحمد'),
-      );
+      expect(launched.single.queryParameters['text'], contains('د. محمد أحمد'));
     });
 
     testWidgets('a missing parent number disables the button and says why', (
@@ -381,7 +447,10 @@ void main() {
       addTearDown(tester.view.reset);
       final launched = <Uri>[];
       await tester.pumpWidget(
-        _page(profile: _profile(parentPhone: ''), launched: launched),
+        _page(
+          profile: _profile(parentPhone: ''),
+          launched: launched,
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -389,6 +458,11 @@ void main() {
         find.byKey(const Key('student-profile-whatsapp')),
       );
       expect(button.onPressed, isNull);
+      await tester.scrollUntilVisible(
+        find.text('لا يمكن إرسال التقرير: رقم ولي الأمر غير مسجل.'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(
         find.text('لا يمكن إرسال التقرير: رقم ولي الأمر غير مسجل.'),
         findsOneWidget,
@@ -404,7 +478,10 @@ void main() {
       addTearDown(tester.view.reset);
       final launched = <Uri>[];
       await tester.pumpWidget(
-        _page(profile: _profile(parentPhone: '0100'), launched: launched),
+        _page(
+          profile: _profile(parentPhone: '0100'),
+          launched: launched,
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -412,6 +489,11 @@ void main() {
         find.byKey(const Key('student-profile-whatsapp')),
       );
       expect(button.onPressed, isNull);
+      await tester.scrollUntilVisible(
+        find.text('لا يمكن إرسال التقرير: رقم ولي الأمر غير صحيح (0100).'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(
         find.text('لا يمكن إرسال التقرير: رقم ولي الأمر غير صحيح (0100).'),
         findsOneWidget,
@@ -419,9 +501,7 @@ void main() {
       expect(launched, isEmpty);
     });
 
-    testWidgets('an empty profile still renders every section', (
-      tester,
-    ) async {
+    testWidgets('an empty profile still renders every section', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
@@ -433,21 +513,50 @@ void main() {
             watchRecords: const [],
             submissions: const [],
             xp: XpSummary.empty,
+            assessments: const [],
+            attendanceRecords: const [],
           ),
           launched: launched,
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('لا توجد محاضرات لصف هذا الطالب بعد.'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('لا توجد كويزات مسلّمة بعد.'), 200, scrollable: find.byType(Scrollable).first);
-      expect(find.text('لا توجد كويزات مسلّمة بعد.'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('لا توجد امتحانات مسلّمة بعد.'),
+        find.text('لا توجد محاضرات لصف هذا الطالب بعد.'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('لا توجد امتحانات مسلّمة بعد.'), findsOneWidget);
+      expect(find.text('لا توجد محاضرات لصف هذا الطالب بعد.'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('النشاط'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('النشاط'), findsOneWidget);
     });
+
+    for (final dark in [false, true]) {
+      testWidgets('golden student profile ${dark ? 'dark' : 'light'}', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(800, 1600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          _page(
+            profile: _profile(),
+            launched: [],
+            theme: dark ? AppTheme.dark : AppTheme.light,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await expectLater(
+          find.byType(TeacherStudentProfilePage),
+          matchesGoldenFile(
+            'goldens/teacher_student_profile_${dark ? 'dark' : 'light'}.png',
+          ),
+        );
+      });
+    }
 
     testWidgets('no lateness wording anywhere on the screen', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);

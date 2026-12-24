@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/widgets/app_message.dart';
@@ -8,6 +10,8 @@ import 'package:video_player/video_player.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/error/failures.dart';
+import '../../domain/repositories/lecture_content_repository.dart';
+import '../../domain/watch_progress.dart';
 import '../../domain/youtube_link.dart';
 import '../widgets/youtube_lecture_player.dart';
 import '../../../../core/providers/lecture_content_provider.dart';
@@ -41,39 +45,66 @@ class LectureVideoPlayerPage extends ConsumerStatefulWidget {
       _LectureVideoPlayerPageState();
 }
 
+/// Playback with two separate numbers, never mixed:
+///
+///  * the resume point — where the student stopped, restored exactly on
+///    re-entry (zero only when they stopped inside the last five
+///    seconds, which counts as finished);
+///  * the real watched percent — the union of stretches that actually
+///    played, which the 80% quiz gate and 90% attendance gate read.
+///    Seeking earns nothing and re-watching earns nothing twice.
+///
+/// Saving is local-first for Spark: the position and percent are recorded
+/// in memory every five seconds of playback, and Firestore is synced on
+/// pause, on exit, when a gate is crossed, and about every 25 seconds
+/// while playing — never every tick.
 class _LectureVideoPlayerPageState
     extends ConsumerState<LectureVideoPlayerPage> {
   VideoPlayerController? _videoController;
   ChewieController? _chewieController;
   String? _error;
-  int _lastUiSecond = -1;
-  bool _isSavingProgress = false;
   bool _isAskingTeacher = false;
-  bool _progressSaved = false;
-  bool _finalProgressSaved = false;
-  bool _progressSaveAttempted = false;
 
-  /// A progress document that starts at "just begun" is what lets the rules
-  /// bound every later write with the clock: without it the first write of a
-  /// lecture would arrive already finished and nothing could measure it.
-  bool _baselineSaved = false;
-  bool _baselineInFlight = false;
-  DateTime? _lastBaselineAttemptAt;
-  DateTime? _lastProgressAttemptAt;
-  int _lastPositionSeconds = 0;
-  int _lastDurationSeconds = 0;
+  /// The saved progress has been read and the tracker seeded. The player
+  /// is not built before this, so it never flashes zero and then jumps.
+  bool _progressReady = false;
+  WatchTracker _tracker = WatchTracker();
+  int _resumeSeconds = 0;
+  int _savedDurationSeconds = 0;
+  int _positionSeconds = 0;
+  int _durationSeconds = 0;
+  bool _wasPlaying = false;
 
-  /// Watch progress for the bar and percent label only. A notifier, so the
-  /// per-second tick rebuilds those two widgets instead of the whole page
+  /// Gate state at entry, so crossing 80% announces once and a student
+  /// who arrived already past it is not announced at again.
+  bool _quizGateAnnounced = false;
+  bool _attendanceCrossingSynced = false;
+  bool _syncInFlight = false;
+  bool _syncFailed = false;
+  bool _dirtySinceSync = false;
+  DateTime? _lastLocalSaveAt;
+  DateTime? _lastSyncAt;
+  bool _savingManualCompletion = false;
+
+  /// Captured while the page is alive, because the exit sync in
+  /// [dispose] must not read providers through a disposing element.
+  LectureContentRepository? _repository;
+  StudentLectureProgressNotifier? _progressNotifier;
+
+  /// Real watched percent for the bar and label. A notifier, so the
+  /// per-second tick rebuilds those widgets instead of the whole page
   /// (player, buttons and all) on a weak phone.
   final ValueNotifier<double> _progress = ValueNotifier(0);
+
+  /// Current position in seconds, for the «وقفت عند» number beside the
+  /// real watched percent — the two numbers side by side, separate.
+  final ValueNotifier<int> _position = ValueNotifier(0);
 
   /// Set when the link cannot be played inside the app. YouTube, Drive and
   /// other page links answer with HTML, not a video stream, so the player
   /// cannot open them; the screen offers the link instead of a dead player.
   bool _linkOnly = false;
   String? _linkNote;
-  bool _savingManualCompletion = false;
 
   /// The id of a YouTube lecture, which is played in the embedded player
   /// instead of being handed to the YouTube app.
@@ -104,6 +135,7 @@ class _LectureVideoPlayerPageState
     final uri = Uri.tryParse(widget.arguments.videoUrl);
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
       _error = 'رابط الفيديو غير صالح.';
+      _progressReady = true;
       return;
     }
 
@@ -113,30 +145,87 @@ class _LectureVideoPlayerPageState
     final youtubeId = youtubeVideoId(widget.arguments.videoUrl);
     if (youtubeId != null) {
       _youtubeId = youtubeId;
-      return;
-    }
-
-    if (_isPageLink(widget.arguments.videoUrl)) {
+    } else if (_isPageLink(widget.arguments.videoUrl)) {
       _linkOnly = true;
       _linkNote = uri.host.contains('youtu')
           ? 'الرابط على يوتيوب، فيفتح خارج التطبيق.'
           : 'هذا الرابط يفتح خارج التطبيق.';
-      return;
+    } else {
+      _videoController = VideoPlayerController.networkUrl(uri);
     }
 
-    _videoController = VideoPlayerController.networkUrl(uri);
-    _initializePlayer();
+    if (widget.arguments.trackProgress) {
+      _loadSavedProgress();
+    } else {
+      _progressReady = true;
+      if (_videoController != null) _initializePlayer();
+    }
+  }
+
+  /// Reads the saved progress once (the provider already holds it from the
+  /// dashboard, so this is normally no extra Firestore read), seeds the
+  /// real-watched tracker and the resume point, and only then builds the
+  /// player — time, bar and percent start at the saved values.
+  Future<void> _loadSavedProgress() async {
+    LectureProgress? saved;
+    try {
+      final all = await ref
+          .read(studentLectureProgressProvider.future)
+          .timeout(const Duration(seconds: 5));
+      saved = all[widget.arguments.lectureId];
+    } catch (_) {
+      // A progress read that fails must not lock the lecture itself: play
+      // from the start this once, and the next sync re-reads the stored
+      // credit in its transaction before writing, so nothing is lost.
+      saved = null;
+    }
+    if (!mounted) return;
+    if (saved != null) {
+      _savedDurationSeconds = saved.durationSeconds;
+      _durationSeconds = saved.durationSeconds;
+      _tracker = WatchTracker(
+        seededPercent: saved.watchedPercent,
+        seededIntervals: saved.watchedIntervals,
+        durationSeconds: saved.durationSeconds,
+      );
+      _resumeSeconds = resumePositionSeconds(
+        lastPositionSeconds: saved.lastPositionSeconds,
+        durationSeconds: saved.durationSeconds,
+      );
+      _positionSeconds = _resumeSeconds;
+      _position.value = _resumeSeconds;
+      _progress.value = _tracker.percent(saved.durationSeconds);
+      _quizGateAnnounced = saved.watchedPercent >= 0.8;
+      _attendanceCrossingSynced = saved.watchedPercent >= attendanceWatchGate;
+    }
+    setState(() => _progressReady = true);
+    if (_videoController != null) _initializePlayer();
   }
 
   Future<void> _initializePlayer() async {
     try {
       final controller = _videoController!;
       await controller.initialize();
+      final duration = controller.value.duration.inSeconds;
+      if (duration > 0) _durationSeconds = duration;
+      // Resume before the first frame plays: seek, then play, so the
+      // student never sees or hears the start they already passed.
+      final resume = resumePositionSeconds(
+        lastPositionSeconds: _resumeSeconds,
+        durationSeconds: duration,
+      );
+      if (resume > 0) {
+        await controller.seekTo(Duration(seconds: resume));
+        _positionSeconds = resume;
+        _position.value = resume;
+      }
       controller.addListener(_onVideoChanged);
       _chewieController = ChewieController(
         videoPlayerController: controller,
         autoPlay: true,
         allowFullScreen: true,
+        // Mute lives in chewie's own bar for file lectures; a volume
+        // slider would need custom controls, which is not simple here.
         allowMuting: true,
         allowPlaybackSpeedChanging: false,
         aspectRatio: controller.value.aspectRatio,
@@ -164,21 +253,8 @@ class _LectureVideoPlayerPageState
     }
   }
 
-  /// The embedded player reports where it is; the same record the file player
-  /// writes is written from here, so a YouTube lecture counts like any other.
-  void _onEmbeddedPosition(int second, int durationSeconds) {
-    if (durationSeconds <= 0) return;
-    final progress = (second / durationSeconds).clamp(0.0, 1.0);
-    if (second != _lastUiSecond && mounted) {
-      _lastUiSecond = second;
-      _progress.value = progress;
-    }
-    _lastPositionSeconds = second;
-    _lastDurationSeconds = durationSeconds;
-    if (!_baselineSaved && second >= 1) {
-      _saveBaseline(second, durationSeconds);
-    }
-    _maybeSaveProgress(second, durationSeconds);
+  void _onEmbeddedPosition(int second, int durationSeconds, bool isPlaying) {
+    _onTick(second, durationSeconds, isPlaying);
   }
 
   void _onVideoChanged() {
@@ -186,169 +262,148 @@ class _LectureVideoPlayerPageState
     if (controller == null) return;
     final value = controller.value;
     if (!value.isInitialized || value.duration.inSeconds <= 0) return;
-    final second = value.position.inSeconds;
-    final durationSeconds = value.duration.inSeconds;
-    final progress = (second / durationSeconds).clamp(0.0, 1.0);
-    if (second != _lastUiSecond && mounted) {
-      _lastUiSecond = second;
-      _progress.value = progress;
-    }
-
-    if (widget.arguments.trackProgress &&
-        !_baselineSaved &&
-        second >= 1 &&
-        value.isPlaying) {
-      _saveBaseline(second, durationSeconds);
-    }
-
-    _lastPositionSeconds = second;
-    _lastDurationSeconds = durationSeconds;
-    if (widget.arguments.trackProgress) {
-      _maybeSaveProgress(second, durationSeconds);
-    }
+    _onTick(
+      value.position.inSeconds,
+      value.duration.inSeconds,
+      value.isPlaying,
+    );
   }
 
-  /// Records where the student started, once per lecture. The write is quiet:
-  /// it awards nothing and it is not the save the student is told about.
-  /// A failed save is retried while the student keeps watching: the rules
-  /// bound a completion claim by the clock, so a claim refused for arriving
-  /// too early (a seek, a fast playback, a slow baseline write) succeeds on
-  /// its own once enough real time has passed. One attempt per quarter
-  /// minute is plenty and keeps a refused write from spamming Firestore.
-  void _maybeSaveProgress(int positionSeconds, int durationSeconds) {
-    if (durationSeconds <= 0 || _isSavingProgress) return;
-    final percent = positionSeconds / durationSeconds;
-    if (percent < 0.8) return;
-    // The 80% save opens the quiz; the finish-line save is separate, so
-    // attendance (100%) has a stored percent that actually reached the
-    // end instead of wherever the student was at 80%.
-    final atFinish = percent >= attendanceWatchGate;
-    if (_progressSaved && (!atFinish || _finalProgressSaved)) return;
-    final last = _lastProgressAttemptAt;
-    if (last != null &&
-        DateTime.now().difference(last) < const Duration(seconds: 15) &&
-        !atFinish) {
-      return;
+  /// One player tick, whichever player sent it. A small forward step
+  /// while playing is credited as really watched; a seek, a rewind and a
+  /// pause earn nothing. The resume point always follows the position.
+  void _onTick(int second, int durationSeconds, bool isPlaying) {
+    if (durationSeconds > 0) _durationSeconds = durationSeconds;
+    if (_durationSeconds <= 0) return;
+    _tracker.observe(second, isPlaying: isPlaying);
+    _positionSeconds = second;
+    if (_position.value != second) _position.value = second;
+    final percent = _tracker.percent(_durationSeconds);
+    if (_progress.value != percent) _progress.value = percent;
+    if (!widget.arguments.trackProgress) return;
+
+    _dirtySinceSync = true;
+    final now = DateTime.now();
+    // Local save every five seconds of playback: memory only, no
+    // Firestore write, so the dashboard and gates see current numbers
+    // the moment the student leaves.
+    if (isPlaying &&
+        (_lastLocalSaveAt == null ||
+            now.difference(_lastLocalSaveAt!) >= const Duration(seconds: 5))) {
+      _lastLocalSaveAt = now;
+      _recordLocal();
     }
-    _saveProgress(positionSeconds, durationSeconds, announce: !_progressSaved);
+    // Firestore sync: on pause, when a gate is crossed, and about every
+    // 25 seconds while playing. The first tick also syncs, creating the
+    // baseline document the rules measure the clock against — a first
+    // document that arrives already past a gate is refused, so it must
+    // exist from the start.
+    final crossedQuizGate = percent >= 0.8 && !_quizGateAnnounced;
+    final crossedAttendance =
+        percent >= attendanceWatchGate && !_attendanceCrossingSynced;
+    if (crossedAttendance) _attendanceCrossingSynced = true;
+    if ((_wasPlaying && !isPlaying) ||
+        crossedQuizGate ||
+        _lastSyncAt == null ||
+        (isPlaying &&
+            now.difference(_lastSyncAt!) >= const Duration(seconds: 25))) {
+      unawaited(_syncProgress(announceGate: crossedQuizGate));
+    } else if (crossedAttendance && _dirtySinceSync) {
+      // Attendance reads the stored percent server-side, so the crossing
+      // syncs promptly instead of waiting for the next periodic one.
+      unawaited(_syncProgress());
+    }
+    _wasPlaying = isPlaying;
   }
 
-  Future<void> _saveBaseline(int positionSeconds, int durationSeconds) async {
-    if (_baselineInFlight) return;
-    final last = _lastBaselineAttemptAt;
-    if (last != null &&
-        DateTime.now().difference(last) < const Duration(seconds: 10)) {
+  void _recordLocal() {
+    if (_durationSeconds <= 0) return;
+    (_progressNotifier ??= ref.read(studentLectureProgressProvider.notifier))!
+        .recordLocal(
+          LectureProgress(
+            lectureId: widget.arguments.lectureId,
+            watchedPercent: _tracker.percent(_durationSeconds),
+            lastPositionSeconds: _positionSeconds,
+            durationSeconds: _durationSeconds,
+            completed: _tracker.percent(_durationSeconds) >= 0.8,
+            watchedIntervals: _tracker.intervals,
+          ),
+        );
+  }
+
+  /// One Firestore sync of resume point + real watched credit. Quiet
+  /// unless it is the sync that crosses the 80% quiz gate.
+  Future<void> _syncProgress({bool announceGate = false}) async {
+    if (!widget.arguments.trackProgress ||
+        _syncInFlight ||
+        _durationSeconds <= 0) {
       return;
     }
-    _baselineInFlight = true;
-    _lastBaselineAttemptAt = DateTime.now();
-    final known = ref.read(studentLectureProgressProvider).asData?.value;
-    if (known != null && known.containsKey(widget.arguments.lectureId)) {
-      _baselineSaved = true;
-      _baselineInFlight = false;
-      return;
-    }
+    _syncInFlight = true;
+    _lastSyncAt = DateTime.now();
+    final position = _positionSeconds;
+    final duration = _durationSeconds;
+    final percent = _tracker.percent(duration);
+    final intervals = _tracker.intervals;
     try {
-      await ref
-          .read(lectureContentRepositoryProvider)
+      await (_repository ??= ref.read(lectureContentRepositoryProvider))!
           .saveStudentProgress(
             lectureId: widget.arguments.lectureId,
-            lastPositionSeconds: positionSeconds,
-            durationSeconds: durationSeconds,
+            lastPositionSeconds: position,
+            durationSeconds: duration,
+            watchedPercent: percent,
+            watchedIntervals: intervals,
           );
-      _baselineSaved = true;
-      ref
-          .read(studentLectureProgressProvider.notifier)
-          .recordLocal(
-            LectureProgress(
-              lectureId: widget.arguments.lectureId,
-              watchedPercent: durationSeconds <= 0
-                  ? 0
-                  : positionSeconds / durationSeconds,
-              lastPositionSeconds: positionSeconds,
-              durationSeconds: durationSeconds,
-              completed: false,
-            ),
-          );
-    } on AppFailure {
-      // Best effort, but not one-shot: a baseline that never lands makes the
-      // completion write a create past the finish line, which the rules
-      // refuse, and the next lecture would stay locked forever. The next
-      // position tick retries it (throttled above).
-    } finally {
-      _baselineInFlight = false;
-    }
-  }
-
-  Future<void> _saveProgress(
-    int positionSeconds,
-    int durationSeconds, {
-    bool announce = true,
-  }) async {
-    _progressSaveAttempted = true;
-    _lastProgressAttemptAt = DateTime.now();
-    setState(() => _isSavingProgress = true);
-    try {
-      await ref
-          .read(lectureContentRepositoryProvider)
-          .saveStudentProgress(
-            lectureId: widget.arguments.lectureId,
-            lastPositionSeconds: positionSeconds,
-            durationSeconds: durationSeconds,
-          );
-      _progressSaved = true;
-      if (durationSeconds > 0 &&
-          positionSeconds / durationSeconds >= attendanceWatchGate) {
-        _finalProgressSaved = true;
-      }
-      ref
-          .read(studentLectureProgressProvider.notifier)
-          .recordLocal(
-            LectureProgress(
-              lectureId: widget.arguments.lectureId,
-              watchedPercent: durationSeconds <= 0
-                  ? 0
-                  : positionSeconds / durationSeconds,
-              lastPositionSeconds: positionSeconds,
-              durationSeconds: durationSeconds,
-              completed: true,
-            ),
-          );
-      final awardedPoints = announce ? await _awardLectureXp() : null;
-      var hasQuiz = false;
-      try {
-        hasQuiz = (await ref.read(
-          lectureQuizzesProvider(widget.arguments.lectureId).future,
-        )).isNotEmpty;
-      } catch (_) {
-        hasQuiz = false;
-      }
-      if (mounted && announce) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(
-                [
-                  hasQuiz
-                      ? 'أنت عديت 80% من المحاضرة، دلوقتي تقدر تفتح الكويز'
-                      : 'أحسنت! أكملت 80٪ من الفيديو، فُتحت المحاضرة التالية.',
-                  if (awardedPoints != null)
-                    'ربحت ${xpPointsLabel(awardedPoints)}.',
-                ].join(' '),
-              ),
-            ),
-          );
+      _dirtySinceSync = _positionSeconds != position;
+      _syncFailed = false;
+      _recordLocal();
+      if (announceGate && percent >= 0.8 && !_quizGateAnnounced) {
+        _quizGateAnnounced = true;
+        await _announceQuizGate();
       }
     } on AppFailure catch (failure) {
-      if (mounted && announce) {
+      // A refused sync (the rules' clock, a dropped connection) is not
+      // the end: the credit stays in the tracker and the next pause,
+      // periodic sync or exit retries it. Only the gate announcement
+      // tells the student, because that is the one they are waiting on.
+      _syncFailed = true;
+      if (mounted && announceGate) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(content: Text(failure.message)));
       }
     } finally {
-      if (mounted) setState(() => _isSavingProgress = false);
+      _syncInFlight = false;
+      if (mounted) setState(() {});
     }
+  }
+
+  Future<void> _announceQuizGate() async {
+    final awardedPoints = await _awardLectureXp();
+    var hasQuiz = false;
+    try {
+      hasQuiz = (await ref.read(
+        lectureQuizzesProvider(widget.arguments.lectureId).future,
+      )).isNotEmpty;
+    } catch (_) {
+      hasQuiz = false;
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            [
+              hasQuiz
+                  ? 'شاهدت 80% من المحاضرة فعليًا، دلوقتي تقدر تفتح الكويز'
+                  : 'أحسنت! شاهدت 80٪ من الفيديو فعليًا، فُتحت المحاضرة التالية.',
+              if (awardedPoints != null)
+                'ربحت ${xpPointsLabel(awardedPoints)}.',
+            ].join(' '),
+          ),
+        ),
+      );
   }
 
   /// XP rides along with the saved progress: if awarding fails, the lecture is
@@ -368,7 +423,29 @@ class _LectureVideoPlayerPageState
 
   @override
   void dispose() {
+    // Exit sync: the resume point and credit land even when the student
+    // leaves mid-playback without pausing. Best effort — the local record
+    // already holds the numbers, and a failed write retries next visit
+    // from the stored credit.
+    if (widget.arguments.trackProgress &&
+        _progressReady &&
+        _durationSeconds > 0 &&
+        _dirtySinceSync) {
+      _recordLocal();
+      unawaited(
+        (_repository ??= ref.read(lectureContentRepositoryProvider))!
+            .saveStudentProgress(
+              lectureId: widget.arguments.lectureId,
+              lastPositionSeconds: _positionSeconds,
+              durationSeconds: _durationSeconds,
+              watchedPercent: _tracker.percent(_durationSeconds),
+              watchedIntervals: _tracker.intervals,
+            )
+            .catchError((_) {}),
+      );
+    }
     _progress.dispose();
+    _position.dispose();
     _videoController?.removeListener(_onVideoChanged);
     _chewieController?.dispose();
     _videoController?.dispose();
@@ -377,6 +454,10 @@ class _LectureVideoPlayerPageState
 
   @override
   Widget build(BuildContext context) {
+    if (widget.arguments.trackProgress) {
+      _repository ??= ref.read(lectureContentRepositoryProvider);
+      _progressNotifier ??= ref.read(studentLectureProgressProvider.notifier);
+    }
     // Screenshots and screen recording are blocked for exactly as long as
     // this screen is open, and nowhere else in the app. The scope clears
     // the flag when the screen leaves; a second phone pointed at the
@@ -392,7 +473,19 @@ class _LectureVideoPlayerPageState
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   children: [
-                    if (_youtubeId != null)
+                    if (!_progressReady)
+                      const AspectRatio(
+                        aspectRatio: 16 / 9,
+                        child: ColoredBox(
+                          color: Colors.black,
+                          child: Center(
+                            child: CircularProgressIndicator(
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      )
+                    else if (_youtubeId != null)
                       YoutubeLecturePlayer(
                         videoId: _youtubeId!,
                         // The watermark carries the student's code only —
@@ -406,6 +499,8 @@ class _LectureVideoPlayerPageState
                                   ?.value
                                   .activationCode
                             : null,
+                        initialPositionSeconds: _resumeSeconds,
+                        initialDurationSeconds: _savedDurationSeconds,
                         onPosition: widget.arguments.trackProgress
                             ? _onEmbeddedPosition
                             : null,
@@ -444,6 +539,9 @@ class _LectureVideoPlayerPageState
                       ),
                     if (widget.arguments.trackProgress) ...[
                       const SizedBox(height: 18),
+                      // الرقمان منفصلان: مكان الاستئناف، وأعلى مشاهدة
+                      // حقيقية. التقديم بيحرّك الأول بس، والتاني بيتحرك
+                      // بالمشاهدة الفعلية بس.
                       Row(
                         children: [
                           const Expanded(
@@ -452,10 +550,21 @@ class _LectureVideoPlayerPageState
                               style: TextStyle(fontWeight: FontWeight.w700),
                             ),
                           ),
+                          ValueListenableBuilder<int>(
+                            valueListenable: _position,
+                            builder: (context, position, _) => Text(
+                              'وقفت عند ${positionClockLabel(position)}',
+                            ),
+                          ),
+                          const SizedBox(width: 12),
                           ValueListenableBuilder<double>(
                             valueListenable: _progress,
-                            builder: (context, progress, _) =>
-                                Text('${(progress * 100).round()}٪'),
+                            builder: (context, progress, _) => Text(
+                              'شاهدت فعليًا ${(progress * 100).round()}٪',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -465,25 +574,24 @@ class _LectureVideoPlayerPageState
                         builder: (context, progress, _) =>
                             LinearProgressIndicator(value: progress),
                       ),
-                      if (_isSavingProgress)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 10),
-                          child: Text('جارٍ حفظ تقدمك...'),
-                        ),
-                      if (_progressSaved)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 10),
-                          child: Text(
-                            'اكتمل الفيديو المطلوب وفتحت المحاضرة التالية.',
-                          ),
-                        ),
-                      if (_progressSaveAttempted &&
-                          !_progressSaved &&
-                          !_isSavingProgress)
+                      ValueListenableBuilder<double>(
+                        valueListenable: _progress,
+                        builder: (context, progress, _) {
+                          if (progress < 0.8) return const SizedBox.shrink();
+                          return const Padding(
+                            padding: EdgeInsets.only(top: 10),
+                            child: Text(
+                              'عديت 80٪ مشاهدة حقيقية — الكويز والمحاضرة '
+                              'التالية مفتوحين حسب قواعد المحاضرة.',
+                            ),
+                          );
+                        },
+                      ),
+                      if (_syncFailed)
                         TextButton(
-                          onPressed: () => _saveProgress(
-                            _lastPositionSeconds,
-                            _lastDurationSeconds,
+                          onPressed: () => _syncProgress(
+                            announceGate:
+                                _progress.value >= 0.8 && !_quizGateAnnounced,
                           ),
                           child: const Text('إعادة محاولة حفظ التقدم'),
                         ),
@@ -491,7 +599,7 @@ class _LectureVideoPlayerPageState
                         Padding(
                           padding: const EdgeInsets.only(top: 10),
                           child: OutlinedButton.icon(
-                            onPressed: _progressSaved || _savingManualCompletion
+                            onPressed: _savingManualCompletion
                                 ? null
                                 : _completeManually,
                             icon: const Icon(
@@ -546,7 +654,13 @@ class _LectureVideoPlayerPageState
   Future<void> _completeManually() async {
     setState(() => _savingManualCompletion = true);
     try {
-      await _saveProgress(100, 100);
+      if (_durationSeconds <= 0) _durationSeconds = 100;
+      _tracker.creditWholeLecture(_durationSeconds);
+      _positionSeconds = _durationSeconds;
+      _position.value = _positionSeconds;
+      _progress.value = _tracker.percent(_durationSeconds);
+      _dirtySinceSync = true;
+      await _syncProgress(announceGate: !_quizGateAnnounced);
     } finally {
       if (mounted) setState(() => _savingManualCompletion = false);
     }

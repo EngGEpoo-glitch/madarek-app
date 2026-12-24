@@ -1,7 +1,9 @@
-/// Attendance for one lecture, as Yousef set it: after finishing the
-/// lecture 100%, the student writes their name, grade and center name,
-/// and that records them present (حاضر). Before 100% there is no form
-/// and nothing to record — the rules enforce the same line server-side.
+/// Attendance for one lecture, as Yousef set it: after really watching
+/// 90% of the lecture (the practical 100% — played stretches, not the
+/// furthest position), the student confirms the form — name and grade
+/// filled from their app data, only the center typed — and that records
+/// them present (حاضر). Before 90% there is no form and nothing to
+/// record — the rules enforce the same line server-side.
 class AttendanceRecord {
   const AttendanceRecord({
     required this.studentId,
@@ -17,7 +19,8 @@ class AttendanceRecord {
   final String lectureId;
   final String teacherId;
 
-  /// The three things the student writes in the form.
+  /// Name and grade come from the student's app data; the center is the
+  /// one thing the student writes in the form.
   final String studentName;
   final int grade;
   final String centerName;
@@ -28,10 +31,9 @@ class AttendanceRecord {
   String get documentId => '${studentId}_$lectureId';
 }
 
-/// The finish line for attendance. 99% rather than a literal 1.0 because
-/// playback positions are whole seconds: a student who watched to the
-/// last second of a long video can land a fraction under 100%.
-const double attendanceWatchGate = 0.99;
+/// The finish line for attendance: 90% really watched, Yousef's practical
+/// 100% (2026-12-24), replacing the earlier 99% of furthest position.
+const double attendanceWatchGate = 0.90;
 
 bool canRecordAttendance(double watchedPercent) =>
     watchedPercent >= attendanceWatchGate;

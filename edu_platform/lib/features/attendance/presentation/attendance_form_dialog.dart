@@ -4,17 +4,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/error/failures.dart';
 import '../../../core/theme/borhan_theme.dart';
 import '../../../core/widgets/app_message.dart';
+import '../../student/presentation/providers/student_providers.dart';
 import '../domain/attendance.dart';
 import 'attendance_providers.dart';
 
-/// The attendance form a student fills after finishing a lecture 100%:
-/// name, grade, center name — then they are recorded present (حاضر).
-/// Shown only at the finish line; [AttendanceFormButton] enforces that.
+/// The attendance form a student confirms after really watching 90% of a
+/// lecture: name and grade are filled automatically from the student's
+/// app data and locked, only the center name is typed. Shown only past
+/// the gate; [AttendanceFormButton] enforces that.
 Future<bool> showAttendanceForm(
   BuildContext context, {
   required String lectureId,
   String initialName = '',
   int? initialGrade,
+  String initialCenter = '',
+  bool lockIdentity = false,
 }) async {
   final recorded = await showDialog<bool>(
     context: context,
@@ -22,14 +26,18 @@ Future<bool> showAttendanceForm(
       lectureId: lectureId,
       initialName: initialName,
       initialGrade: initialGrade,
+      initialCenter: initialCenter,
+      lockIdentity: lockIdentity,
     ),
   );
   return recorded ?? false;
 }
 
-/// Entry point under the video: before 100% it explains the line instead
-/// of offering the form; at 100% it opens the form, and once recorded it
-/// says so.
+/// Entry point under the video: before 90% really watched it explains the
+/// line instead of offering the form; at 90% it opens the form with the
+/// student's own name and grade already filled from their app data (the
+/// profile the player already loaded for the watermark, so no extra
+/// read), and once recorded it says so.
 class AttendanceFormButton extends ConsumerWidget {
   const AttendanceFormButton({
     super.key,
@@ -57,7 +65,7 @@ class AttendanceFormButton extends ConsumerWidget {
             const SizedBox(width: 6),
             Flexible(
               child: Text(
-                'تسجيل الحضور بيفتح بعد ما تخلص المحاضرة 100٪',
+                'تسجيل الحضور بيفتح بعد مشاهدة 90٪ من المحاضرة فعليًا',
                 style: BorhanType.secondary.copyWith(color: colors.muted),
               ),
             ),
@@ -68,6 +76,15 @@ class AttendanceFormButton extends ConsumerWidget {
 
     final mine = ref.watch(myAttendanceProvider(lectureId));
     final recorded = mine.asData?.value;
+    // Name and grade from the student's own app data. An explicit
+    // initial value (a preview, a test) wins; a recorded attendance
+    // keeps what was recorded, center included.
+    final student = ref.watch(currentStudentProvider).asData?.value;
+    final name =
+        recorded?.studentName ??
+        (initialName.isNotEmpty ? initialName : (student?.name ?? ''));
+    final grade = recorded?.grade ?? initialGrade ?? student?.grade;
+    final lockIdentity = name.trim().length >= 3 && grade != null;
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: OutlinedButton.icon(
@@ -76,8 +93,10 @@ class AttendanceFormButton extends ConsumerWidget {
           final done = await showAttendanceForm(
             context,
             lectureId: lectureId,
-            initialName: recorded?.studentName ?? initialName,
-            initialGrade: recorded?.grade ?? initialGrade,
+            initialName: name,
+            initialGrade: grade,
+            initialCenter: recorded?.centerName ?? '',
+            lockIdentity: lockIdentity,
           );
           if (done) ref.invalidate(myAttendanceProvider(lectureId));
         },
@@ -102,11 +121,20 @@ class _AttendanceFormDialog extends ConsumerStatefulWidget {
     required this.lectureId,
     required this.initialName,
     required this.initialGrade,
+    required this.initialCenter,
+    required this.lockIdentity,
   });
 
   final String lectureId;
   final String initialName;
   final int? initialGrade;
+  final String initialCenter;
+
+  /// Name and grade came from the student's app data: shown locked, so
+  /// the only thing left to write is the center. Without app data (a
+  /// legacy account the profile could not load) the fields stay editable
+  /// rather than blocking attendance entirely.
+  final bool lockIdentity;
 
   @override
   ConsumerState<_AttendanceFormDialog> createState() =>
@@ -115,13 +143,19 @@ class _AttendanceFormDialog extends ConsumerStatefulWidget {
 
 class _AttendanceFormDialogState extends ConsumerState<_AttendanceFormDialog> {
   late final _nameController = TextEditingController(text: widget.initialName);
-  final _centerController = TextEditingController();
+  late final _centerController = TextEditingController(
+    text: widget.initialCenter,
+  );
   late int? _grade = widget.initialGrade;
+  late final _gradeController = TextEditingController(
+    text: widget.initialGrade == null ? '' : 'الصف ${widget.initialGrade}',
+  );
   bool _isSaving = false;
 
   @override
   void dispose() {
     _nameController.dispose();
+    _gradeController.dispose();
     _centerController.dispose();
     super.dispose();
   }
@@ -138,36 +172,58 @@ class _AttendanceFormDialogState extends ConsumerState<_AttendanceFormDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'خلصت المحاضرة 100٪، أحسنت. اكتب بياناتك عشان تتسجل حاضر عند مدرسك.',
+                'شاهدت 90٪ من المحاضرة فعليًا، أحسنت. اسمك وصفك '
+                'متمليين من بياناتك، اكتب اسم السنتر بس عشان تتسجل '
+                'حاضر عند مدرسك.',
               ),
               const SizedBox(height: 14),
               TextField(
                 key: const Key('attendance-name'),
                 controller: _nameController,
+                readOnly: widget.lockIdentity,
                 textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'الاسم',
-                  prefixIcon: Icon(Icons.person_outline_rounded),
+                  prefixIcon: const Icon(Icons.person_outline_rounded),
+                  suffixIcon: widget.lockIdentity
+                      ? const Icon(Icons.lock_outline_rounded, size: 18)
+                      : null,
                 ),
               ),
               const SizedBox(height: 10),
-              DropdownButtonFormField<int>(
-                key: const Key('attendance-grade'),
-                initialValue: _grade,
-                decoration: const InputDecoration(
-                  labelText: 'الصف',
-                  prefixIcon: Icon(Icons.school_outlined),
+              if (widget.lockIdentity)
+                TextField(
+                  key: const Key('attendance-grade'),
+                  readOnly: true,
+                  controller: _gradeController,
+                  decoration: const InputDecoration(
+                    labelText: 'الصف',
+                    prefixIcon: Icon(Icons.school_outlined),
+                    suffixIcon: Icon(Icons.lock_outline_rounded, size: 18),
+                  ),
+                )
+              else
+                DropdownButtonFormField<int>(
+                  key: const Key('attendance-grade'),
+                  initialValue: _grade,
+                  decoration: const InputDecoration(
+                    labelText: 'الصف',
+                    prefixIcon: Icon(Icons.school_outlined),
+                  ),
+                  items: [
+                    for (var grade = 1; grade <= 12; grade++)
+                      DropdownMenuItem(
+                        value: grade,
+                        child: Text('الصف $grade'),
+                      ),
+                  ],
+                  onChanged: (value) => setState(() => _grade = value),
                 ),
-                items: [
-                  for (var grade = 1; grade <= 12; grade++)
-                    DropdownMenuItem(value: grade, child: Text('الصف $grade')),
-                ],
-                onChanged: (value) => setState(() => _grade = value),
-              ),
               const SizedBox(height: 10),
               TextField(
                 key: const Key('attendance-center'),
                 controller: _centerController,
+                autofocus: widget.lockIdentity,
                 decoration: const InputDecoration(
                   labelText: 'اسم السنتر',
                   prefixIcon: Icon(Icons.storefront_outlined),

@@ -17,6 +17,8 @@ class LectureListEntry {
     required this.state,
     required this.subtitle,
     required this.watchedPercent,
+    this.lastPositionSeconds = 0,
+    this.durationSeconds = 0,
   });
 
   final Lecture lecture;
@@ -25,7 +27,14 @@ class LectureListEntry {
   final int number;
   final LectureListState state;
   final String subtitle;
+
+  /// Real watched fraction (played stretches), for the bar and percent.
   final double watchedPercent;
+
+  /// The resume point, shown as a time beside the percent — a separate
+  /// number, since seeking moves this one without moving the percent.
+  final int lastPositionSeconds;
+  final int durationSeconds;
 
   bool get isOpen => state != LectureListState.locked;
 }
@@ -105,6 +114,8 @@ List<LectureListEntry> lectureListEntries({
         state: state,
         subtitle: subtitle,
         watchedPercent: watched,
+        lastPositionSeconds: own?.lastPositionSeconds ?? 0,
+        durationSeconds: own?.durationSeconds ?? 0,
       ),
     );
   }
