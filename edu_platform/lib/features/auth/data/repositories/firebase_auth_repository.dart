@@ -9,6 +9,23 @@ import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/student_account.dart';
 import '../../domain/repositories/auth_repository.dart';
 
+/// The one refusal a code typed into the student code field ever gets when
+/// it does not open an account: a wrong code, a suspended limited admin's
+/// code and a code whose account no longer matches all read exactly the
+/// same, so the field never reveals that limited-admin codes exist.
+const codeNotFoundMessage =
+    'الكود ده مش موجود. راجع الكود، ولو مش متأكد كلم مدرسك.';
+
+/// Whether a refused student-code lookup should fall through to the
+/// limited-admin lookup. The rules refuse a `get` on `codes/{code}` when
+/// no such student code exists (the allow arms read `resource.data`, and
+/// there is no resource), so a limited admin's code — which by design is
+/// not a student code — arrives here as permission-denied, not as an
+/// empty snapshot. Only that refusal falls through; a network failure
+/// proves nothing about the code and stays a connection error.
+bool shouldTryAdminCode(String? firebaseErrorCode) =>
+    firebaseErrorCode == 'permission-denied';
+
 class FirebaseAuthRepository implements AuthRepository {
   FirebaseAuthRepository({FirebaseAuth? auth, FirebaseFirestore? firestore})
     : _auth = auth ?? FirebaseAuth.instance,
@@ -183,7 +200,15 @@ class FirebaseAuthRepository implements AuthRepository {
     DocumentSnapshot<Map<String, dynamic>> snapshot;
     try {
       snapshot = await _firestore.collection('codes').doc(normalizedCode).get();
-    } on FirebaseException {
+    } on FirebaseException catch (error) {
+      // Not a student code the rules will show us. A limited admin signs
+      // in from this same field, and their code is refused here precisely
+      // because it is not in `codes` — that refusal is the signal to try
+      // the admin lookup, not a dead end. A wrong code takes the same
+      // path and gets the same generic refusal at the end of it.
+      if (shouldTryAdminCode(error.code)) {
+        return _loginWithAdminCode(normalizedCode);
+      }
       return const AppError(
         AppFailure('تعذر التحقق من الكود. اتأكد من الإنترنت وحاول تاني.'),
       );
@@ -280,9 +305,7 @@ class FirebaseAuthRepository implements AuthRepository {
     }
     final loginEmail = snapshot.data()?['loginEmail'];
     if (loginEmail is! String || loginEmail.isEmpty) {
-      return const AppError(
-        AppFailure('الكود ده مش موجود. راجع الكود، ولو مش متأكد كلم مدرسك.'),
-      );
+      return const AppError(AppFailure(codeNotFoundMessage));
     }
     User? user;
     try {
@@ -296,7 +319,7 @@ class FirebaseAuthRepository implements AuthRepository {
         AppFailure(
           error.code == 'network-request-failed'
               ? 'تعذر الاتصال. اتأكد من الإنترنت وحاول تاني.'
-              : 'الكود ده مش متطابق مع الحساب. كلم إدارة المنصة.',
+              : codeNotFoundMessage,
         ),
       );
     }
@@ -305,15 +328,13 @@ class FirebaseAuthRepository implements AuthRepository {
     }
     try {
       final profile = await _readProfile(user);
-      if (profile.role != UserRole.limitedAdmin) {
+      // Suspended, or not a limited admin at all: the same generic
+      // refusal a wrong code gets. Naming suspension here would confirm
+      // to anyone typing codes that this one belongs to an admin.
+      if (profile.role != UserRole.limitedAdmin ||
+          profile.isSuspendedLimitedAdmin) {
         await _auth.signOut();
-        return const AppError(
-          AppFailure('نوع الحساب لا يتوافق مع بيانات تسجيل الدخول.'),
-        );
-      }
-      if (profile.isSuspendedLimitedAdmin) {
-        await _auth.signOut();
-        return const AppError(AppFailure('الحساب ده موقوف. كلم إدارة المنصة.'));
+        return const AppError(AppFailure(codeNotFoundMessage));
       }
       return AppSuccess(profile);
     } on FirebaseException catch (exception) {

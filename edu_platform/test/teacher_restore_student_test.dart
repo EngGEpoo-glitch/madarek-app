@@ -13,7 +13,12 @@ import 'package:madarek/features/auth/data/repositories/mock_auth_repository.dar
 import 'package:madarek/features/reports/data/repositories/mock_parent_reports_repository.dart';
 import 'package:madarek/features/reports/presentation/pages/parent_reports_page.dart';
 import 'package:madarek/features/reports/presentation/providers/parent_reports_providers.dart';
+import 'package:madarek/features/attendance/data/repositories/mock_attendance_repository.dart';
+import 'package:madarek/features/attendance/presentation/attendance_providers.dart';
+import 'package:madarek/features/lecture/data/repositories/mock_lecture_repository.dart';
 import 'package:madarek/features/teacher/presentation/pages/teacher_students_page.dart';
+import 'package:madarek/features/teacher_tracking/data/repositories/mock_teacher_tracking_repository.dart';
+import 'package:madarek/features/teacher_tracking/presentation/teacher_tracking_providers.dart';
 import 'package:madarek/shared/models/app_user.dart';
 import 'package:madarek/shared/models/parent_report.dart';
 
@@ -87,6 +92,11 @@ Widget _page(
       MockParentReportsRepository(students: students),
     ),
     deviceBindingServiceProvider.overrideWithValue(service),
+    lectureRepositoryProvider.overrideWithValue(MockLectureRepository()),
+    teacherTrackingRepositoryProvider.overrideWithValue(
+      const MockTeacherTrackingRepository(),
+    ),
+    attendanceRepositoryProvider.overrideWithValue(MockAttendanceRepository()),
   ],
   child: MaterialApp(
     theme: theme ?? AppTheme.light,
@@ -151,8 +161,8 @@ void main() {
       await tester.pumpWidget(_page(service, const [_active, _archived]));
       await tester.pumpAndSettle();
 
-      // Attendance counts the active student alone.
-      expect(find.text('1 طالب'), findsOneWidget);
+      // Tracking is on the page; the archived student is not in it.
+      expect(find.text('تقارير المحاضرات'), findsOneWidget);
 
       await tester.scrollUntilVisible(
         find.text('طلاب مؤرشفون'),
@@ -201,13 +211,13 @@ void main() {
     });
 
     testWidgets('a teacher with only archived students still sees them, '
-        'with no attendance section', (tester) async {
+        'with no tracking section', (tester) async {
       final service = _RecordingBindingService();
       await tester.pumpWidget(_page(service, const [_archived]));
       await tester.pumpAndSettle();
 
       expect(find.text('مفيش طلاب على حسابك لسه.'), findsNothing);
-      expect(find.text('حضور المحاضرات'), findsNothing);
+      expect(find.text('تقارير المحاضرات'), findsNothing);
       expect(find.text('طلاب مؤرشفون'), findsOneWidget);
       expect(find.text('استرجاع الطالب'), findsOneWidget);
     });

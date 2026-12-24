@@ -30,11 +30,8 @@ class FirestoreParentReportsRepository implements ParentReportsRepository {
     if (user == null) throw const AppFailure('سجّل الدخول للمتابعة.');
 
     try {
-      final roleData = (await _firestore
-              .collection('users')
-              .doc(user.uid)
-              .get())
-          .data();
+      final roleData =
+          (await _firestore.collection('users').doc(user.uid).get()).data();
       if (roleData?['role'] != 'teacher') {
         throw const AppFailure('تقارير أولياء الأمور متاحة للمدرس فقط.');
       }
@@ -74,6 +71,9 @@ class FirestoreParentReportsRepository implements ParentReportsRepository {
           parentPhone: (data['parentPhone'] as String?)?.trim() ?? '',
           deviceId: (data['deviceId'] as String?)?.trim() ?? '',
           status: status.isEmpty ? 'active' : status,
+          joinedAt: data['createdAt'] is Timestamp
+              ? (data['createdAt'] as Timestamp).toDate()
+              : null,
         );
         (student.isArchived ? archivedStudents : students).add(student);
       }

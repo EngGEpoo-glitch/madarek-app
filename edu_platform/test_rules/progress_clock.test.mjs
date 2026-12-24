@@ -142,6 +142,70 @@ await check(
   true,
 );
 
+// Real-watched intervals ride along with the percent, and the resume
+// point may move backwards (the student rewound) while the percent —
+// the number the gates read — stays where the clock put it.
+await check(
+  'intervals accepted, resume point rewound, percent unchanged',
+  () =>
+    setDoc(
+      doc(db, 'students', SID, 'progress', 'lecture-2'),
+      {
+        ...progress(0.05),
+        lectureId: 'lecture-2',
+        lastPositionSeconds: 10,
+        watchedIntervals: [0, 30],
+      },
+      { merge: true },
+    ),
+  true,
+);
+
+await check(
+  'attack: oversized watchedIntervals document bloat',
+  () =>
+    setDoc(
+      doc(db, 'students', SID, 'progress', 'lecture-2'),
+      {
+        ...progress(0.05),
+        lectureId: 'lecture-2',
+        watchedIntervals: Array.from({ length: 122 }, (_, i) => i),
+      },
+      { merge: true },
+    ),
+  false,
+);
+
+await check(
+  'attack: odd-length watchedIntervals',
+  () =>
+    setDoc(
+      doc(db, 'students', SID, 'progress', 'lecture-2'),
+      {
+        ...progress(0.05),
+        lectureId: 'lecture-2',
+        watchedIntervals: [0, 30, 40],
+      },
+      { merge: true },
+    ),
+  false,
+);
+
+await check(
+  'attack: intervals do not buy percent past the clock',
+  () =>
+    setDoc(
+      doc(db, 'students', SID, 'progress', 'lecture-2'),
+      {
+        ...progress(0.95),
+        lectureId: 'lecture-2',
+        watchedIntervals: [0, 570],
+      },
+      { merge: true },
+    ),
+  false,
+);
+
 await check(
   'attack: a lecture shorter than a minute, half watched',
   () =>

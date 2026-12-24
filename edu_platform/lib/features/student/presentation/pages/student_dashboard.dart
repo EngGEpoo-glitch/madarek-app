@@ -17,6 +17,7 @@ import '../../../../core/widgets/weak_connection_banner.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/lecture.dart';
 import '../../../../features/lecture/domain/lecture_list_state.dart';
+import '../../../../features/lecture/domain/watch_progress.dart';
 import '../../../../shared/models/lecture_progress.dart';
 import '../../domain/models/student_profile.dart';
 import '../providers/student_providers.dart';
@@ -372,8 +373,10 @@ class _ContinueCard extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            entry.watchedPercent > 0
-                ? 'الصف ${entry.lecture.grade} • وقفت عند $percent%'
+            entry.watchedPercent > 0 || entry.lastPositionSeconds > 0
+                ? 'الصف ${entry.lecture.grade} • وقفت عند '
+                      '${positionClockLabel(entry.lastPositionSeconds)}'
+                      ' • شاهدت فعليًا $percent%'
                 : 'الصف ${entry.lecture.grade} • دي محاضرتك دلوقتي',
             style: const TextStyle(color: Colors.white70, fontSize: 12),
           ),

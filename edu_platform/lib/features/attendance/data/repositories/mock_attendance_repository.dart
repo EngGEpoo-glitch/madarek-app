@@ -3,7 +3,7 @@ import '../../domain/attendance.dart';
 import '../../domain/repositories/attendance_repository.dart';
 
 /// In-memory attendance for previews and tests. [watchedPercent] stands
-/// in for the student's saved progress, so the 100% line can be tested.
+/// in for the student's saved progress, so the 90% line can be tested.
 class MockAttendanceRepository implements AttendanceRepository {
   MockAttendanceRepository({
     this.watchedPercent = 1,
@@ -30,7 +30,7 @@ class MockAttendanceRepository implements AttendanceRepository {
     if (error != null) throw AppFailure(error);
     if (!canRecordAttendance(watchedPercent)) {
       throw const AppFailure(
-        'الحضور بيتسجل بعد ما تخلص المحاضرة 100٪. كمّل الفيديو للآخر الأول.',
+        'الحضور بيتسجل بعد ما تشاهد 90٪ من المحاضرة فعليًا. كمّل المشاهدة الأول.',
       );
     }
     final record = AttendanceRecord(

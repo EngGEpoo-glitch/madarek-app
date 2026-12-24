@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:madarek/core/providers/repository_providers.dart';
 import 'package:madarek/core/theme/app_theme.dart';
+import 'package:madarek/features/auth/data/repositories/firebase_auth_repository.dart';
 import 'package:madarek/features/auth/data/repositories/mock_auth_repository.dart';
 import 'package:madarek/features/auth/presentation/pages/login_page.dart';
 
@@ -27,6 +28,11 @@ void main() {
               const Scaffold(body: Text('لوحة الإدارة')),
         ),
         GoRoute(
+          path: '/limited-admin',
+          builder: (context, state) =>
+              const Scaffold(body: Text('لوحة الأدمن المحدود')),
+        ),
+        GoRoute(
           path: '/teacher',
           builder: (context, state) =>
               const Scaffold(body: Text('لوحة المدرس')),
@@ -34,7 +40,9 @@ void main() {
       ],
     );
     return ProviderScope(
-      overrides: [authRepositoryProvider.overrideWithValue(MockAuthRepository())],
+      overrides: [
+        authRepositoryProvider.overrideWithValue(MockAuthRepository()),
+      ],
       child: MaterialApp.router(
         theme: AppTheme.light,
         routerConfig: router,
@@ -46,7 +54,9 @@ void main() {
     );
   }
 
-  testWidgets('a code alone signs a student in, with no password', (tester) async {
+  testWidgets('a code alone signs a student in, with no password', (
+    tester,
+  ) async {
     await tester.pumpWidget(page());
     await tester.pumpAndSettle();
 
@@ -59,7 +69,37 @@ void main() {
     expect(find.text('لوحة الطالب'), findsOneWidget);
   });
 
-  testWidgets('an empty form is refused before anything is sent', (tester) async {
+  testWidgets('a limited admin code opens the limited dashboard', (
+    tester,
+  ) async {
+    await tester.pumpWidget(page());
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, 'ADMN2345');
+    await tester.tap(find.text('دخول'));
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+
+    expect(find.text('لوحة الأدمن المحدود'), findsOneWidget);
+  });
+
+  test('only a refused student-code lookup falls through to admin codes', () {
+    // The rules refuse codes/{code} when no student code exists there, so
+    // a limited admin's code arrives as permission-denied. Anything else
+    // (network, quota) proves nothing and must not fall through.
+    expect(shouldTryAdminCode('permission-denied'), isTrue);
+    expect(shouldTryAdminCode('unavailable'), isFalse);
+    expect(shouldTryAdminCode(null), isFalse);
+    // One generic refusal: wrong code and suspended admin read the same,
+    // so the field never reveals that admin codes exist.
+    expect(codeNotFoundMessage, contains('مش موجود'));
+    expect(codeNotFoundMessage, isNot(contains('موقوف')));
+    expect(codeNotFoundMessage, isNot(contains('أدمن')));
+  });
+
+  testWidgets('an empty form is refused before anything is sent', (
+    tester,
+  ) async {
     await tester.pumpWidget(page());
     await tester.pumpAndSettle();
 

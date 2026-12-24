@@ -67,7 +67,7 @@ class FirestoreAttendanceRepository implements AttendanceRepository {
           (progress.data()?['watchedPercent'] as num?)?.toDouble() ?? 0;
       if (!canRecordAttendance(watched)) {
         throw const AppFailure(
-          'الحضور بيتسجل بعد ما تخلص المحاضرة 100٪. كمّل الفيديو للآخر الأول.',
+          'الحضور بيتسجل بعد ما تشاهد 90٪ من المحاضرة فعليًا. كمّل المشاهدة الأول.',
         );
       }
       final record = AttendanceRecord(

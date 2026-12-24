@@ -10,10 +10,10 @@ import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_view.dart';
 import '../../../../core/widgets/role_dashboard.dart';
 import '../../../../shared/models/app_user.dart';
-import '../../../../shared/models/grading_submission.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 import '../../../../shared/utils/date_label.dart';
 import '../../../reports/presentation/providers/parent_reports_providers.dart';
+import '../../../teacher_tracking/domain/lecture_tracking.dart';
 import '../../domain/student_profile.dart';
 import '../providers/student_profile_providers.dart';
 
@@ -150,15 +150,39 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
           ],
         ),
         const SizedBox(height: 16),
+        // The three headline numbers of the approved preview, one row.
+        Row(
+          children: [
+            Expanded(
+              child: _StatBox(
+                icon: Icons.how_to_reg_outlined,
+                label: 'حضر',
+                value: '${profile.presentCount} من ${profile.totalLectures}',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _StatBox(
+                icon: Icons.star_rounded,
+                label: 'قفّل الدرجة',
+                value: '${profile.fullMarksCount}',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _StatBox(
+                icon: Icons.hourglass_empty_rounded,
+                label: 'تسليمات ناقصة',
+                value: '${profile.missingSubmissionsCount}',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
         Wrap(
           spacing: 10,
           runSpacing: 10,
           children: [
-            _SummaryChip(
-              icon: Icons.play_circle_outline_rounded,
-              label: 'حضر',
-              value: '${profile.attendedCount} من ${profile.totalLectures}',
-            ),
             _SummaryChip(
               icon: Icons.check_circle_outline_rounded,
               label: 'أكمل',
@@ -229,33 +253,12 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
           ),
         ],
         const SizedBox(height: 24),
-        const _SectionTitle('المحاضرات ونسبة المشاهدة'),
+        const _SectionTitle('المحاضرات والدرجات والحضور'),
         const SizedBox(height: 8),
         if (profile.entries.isEmpty)
           const _EmptyLine('لا توجد محاضرات لصف هذا الطالب بعد.')
         else
-          for (final entry in profile.entries) _LectureWatchTile(entry: entry),
-        const SizedBox(height: 24),
-        const _SectionTitle('درجات الكويزات'),
-        const SizedBox(height: 8),
-        _ResultsList(
-          results: profile.quizResults,
-          emptyText: 'لا توجد كويزات مسلّمة بعد.',
-        ),
-        const SizedBox(height: 24),
-        const _SectionTitle('درجات الامتحانات (الشوامل)'),
-        const SizedBox(height: 8),
-        _ResultsList(
-          results: profile.examResults,
-          emptyText: 'لا توجد امتحانات مسلّمة بعد.',
-        ),
-        const SizedBox(height: 24),
-        const _SectionTitle('درجات الواجبات'),
-        const SizedBox(height: 8),
-        _ResultsList(
-          results: profile.homeworkResults,
-          emptyText: 'لا توجد واجبات مسلّمة بعد.',
-        ),
+          for (final card in profile.lectureCards) _LectureCard(card: card),
         const SizedBox(height: 24),
         const _SectionTitle('النشاط'),
         const SizedBox(height: 8),
@@ -267,6 +270,43 @@ class _ProfileBodyState extends ConsumerState<_ProfileBody> {
           '${lastActivity == null ? '' : ' آخر نشاط مسجّل: ${formatDateTimeAr(lastActivity)}.'}',
         ),
       ],
+    );
+  }
+}
+
+class _StatBox extends StatelessWidget {
+  const _StatBox({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = BorhanColors.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+      decoration: BoxDecoration(
+        color: colors.card,
+        border: Border.all(color: colors.hairline),
+        borderRadius: BorderRadius.circular(BorhanRadius.tile),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, size: 20, color: colors.goldDeep),
+          const SizedBox(height: 4),
+          Text(value, style: BorhanType.body.copyWith(color: colors.ink)),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: BorhanType.caption.copyWith(color: colors.muted),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -327,9 +367,7 @@ class _SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     text,
-    style: BorhanType.cardTitle.copyWith(
-      color: BorhanColors.of(context).ink,
-    ),
+    style: BorhanType.cardTitle.copyWith(color: BorhanColors.of(context).ink),
   );
 }
 
@@ -341,23 +379,24 @@ class _EmptyLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     text,
-    style: BorhanType.bodySmall.copyWith(
-      color: BorhanColors.of(context).muted,
-    ),
+    style: BorhanType.bodySmall.copyWith(color: BorhanColors.of(context).muted),
   );
 }
 
-class _LectureWatchTile extends StatelessWidget {
-  const _LectureWatchTile({required this.entry});
+/// One lecture card: its name, watch progress, a row per assessment that
+/// exists on it (شريط + درجة/نهائية + شارة قفّل ذهبية), and attendance.
+class _LectureCard extends StatelessWidget {
+  const _LectureCard({required this.card});
 
-  final LectureWatchEntry entry;
+  final LectureProfileCard card;
 
   @override
   Widget build(BuildContext context) {
     final colors = BorhanColors.of(context);
+    final entry = card.entry;
     final lastWatched = entry.lastWatchedAt;
     return Card(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -405,6 +444,33 @@ class _LectureWatchTile extends StatelessWidget {
                 'آخر مشاهدة: ${formatDateTimeAr(lastWatched)}',
                 style: BorhanType.secondary.copyWith(color: colors.faint),
               ),
+            if (card.rows.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              for (final row in card.rows) _AssessmentRow(row: row),
+            ],
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Icon(
+                  card.isPresent
+                      ? Icons.check_circle_rounded
+                      : Icons.hourglass_empty_rounded,
+                  size: 18,
+                  color: card.isPresent ? colors.success : colors.muted,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  card.isPresent
+                      ? 'حضر • ${card.attendanceRecord!.centerName}'
+                      : card.joinedAfterLecture
+                      ? 'انضم بعد المحاضرة دي'
+                      : 'لسه ما حضرش',
+                  style: BorhanType.bodySmall.copyWith(
+                    color: card.isPresent ? colors.success : colors.muted,
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -412,63 +478,103 @@ class _LectureWatchTile extends StatelessWidget {
   }
 }
 
-class _ResultsList extends StatelessWidget {
-  const _ResultsList({required this.results, required this.emptyText});
+class _AssessmentRow extends StatelessWidget {
+  const _AssessmentRow({required this.row});
 
-  final List<GradingSubmission> results;
-  final String emptyText;
+  final LectureAssessmentRow row;
 
   @override
   Widget build(BuildContext context) {
-    if (results.isEmpty) return _EmptyLine(emptyText);
     final colors = BorhanColors.of(context);
-    return Column(
-      children: [
-        for (final result in results)
-          Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          result.quizTitle,
-                          style: BorhanType.body.copyWith(color: colors.ink),
-                        ),
-                        Text(
-                          result.type.label,
-                          style: BorhanType.secondary.copyWith(
-                            color: colors.muted,
-                          ),
-                        ),
-                        if (result.submittedAt != null)
-                          Text(
-                            'سلّم: ${formatDateTimeAr(result.submittedAt)}',
-                            style: BorhanType.secondary.copyWith(
-                              color: colors.faint,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    result.isGraded
-                        ? '${result.score} من ${result.totalScore}'
-                        : 'قيد التصحيح',
-                    style: BorhanType.body.copyWith(
-                      color: result.isGraded ? colors.blue : colors.goldDeep,
-                    ),
-                  ),
-                ],
+    final assessment = row.assessment;
+    final submission = row.submission;
+    final fullMarks = row.state == TrackingState.fullMarks;
+    final scoreText = switch (row.state) {
+      TrackingState.fullMarks || TrackingState.submitted =>
+        '${submission!.score} من ${assessment.totalScore}',
+      TrackingState.ungraded => 'سلّم • قيد التصحيح',
+      TrackingState.missing => 'لسه ما سلّمش',
+      TrackingState.joinedLate => 'انضم بعد نزولها',
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(
+                assessment.type.label,
+                style: BorhanType.bodySmall.copyWith(color: colors.ink),
               ),
-            ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  assessment.title,
+                  overflow: TextOverflow.ellipsis,
+                  style: BorhanType.secondary.copyWith(color: colors.muted),
+                ),
+              ),
+              if (fullMarks)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.gold.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(BorhanRadius.pill),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.star_rounded,
+                        size: 14,
+                        color: colors.goldDeep,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'قفّل الدرجة',
+                        style: BorhanType.caption.copyWith(
+                          color: colors.goldDeep,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
           ),
-      ],
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(BorhanRadius.pill),
+                  child: LinearProgressIndicator(
+                    value: row.scoreFraction,
+                    minHeight: 6,
+                    backgroundColor: colors.inset,
+                    color: fullMarks ? colors.gold : colors.blue,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                scoreText,
+                style: BorhanType.bodySmall.copyWith(
+                  color: fullMarks
+                      ? colors.goldDeep
+                      : submission?.score != null
+                      ? colors.blue
+                      : colors.muted,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

@@ -1,7 +1,8 @@
-// The teacher's student profile reads exactly four things about a student:
-// the student document (name, grade, parent phone), the progress
-// subcollection, the XP awards subcollection, and the student's submissions,
-// plus the teacher's own lectures for the student's grade. This file proves
+// The teacher's student profile and lecture tracking read: the student
+// document (name, grade, parent phone), the progress and XP subcollections,
+// the student's submissions and attendance, the teacher's own lectures and
+// quizzes for the student's grade, and one lecture's quizzes and hand-ins.
+// This file proves
 // the rules already isolate those reads: the student's own teacher (and the
 // admin) can read them, another teacher, another student and a signed-out
 // caller cannot. No rules change ships with the profile screen; this test is
@@ -71,6 +72,14 @@ await testEnv.withSecurityRulesDisabled(async (ctx) => {
     quizId: 'quiz-profile-1', lectureId: LECTURE, studentId: SID,
     teacherId: TEACHER, answers: { q1: 'أ' }, totalScore: 10, score: 8,
   });
+  await setDoc(doc(db, 'quizzes', 'quiz-profile-1'), {
+    lectureId: LECTURE, teacherId: TEACHER, grade: 3, title: 'كويز',
+    type: 'quiz', totalScore: 10, questions: [],
+  });
+  await setDoc(doc(db, 'attendance', `${SID}_${LECTURE}`), {
+    studentId: SID, lectureId: LECTURE, teacherId: TEACHER,
+    studentName: 'طالب', grade: 3, centerName: 'سنتر النور',
+  });
 });
 
 let failed = false;
@@ -95,6 +104,56 @@ function profileReads(db) {
     [
       'submissions by student',
       () => getDocs(query(collection(db, 'submissions'), where('studentId', '==', SID), where('teacherId', '==', TEACHER))),
+    ],
+    [
+      'teacher quizzes for the grade',
+      () => getDocs(
+        query(
+          collection(db, 'quizzes'),
+          where('teacherId', '==', TEACHER),
+          where('grade', '==', 3),
+        ),
+      ),
+    ],
+    [
+      'lecture quizzes for tracking',
+      () => getDocs(
+        query(
+          collection(db, 'quizzes'),
+          where('lectureId', '==', LECTURE),
+          where('teacherId', '==', TEACHER),
+        ),
+      ),
+    ],
+    [
+      'lecture submissions for tracking',
+      () => getDocs(
+        query(
+          collection(db, 'submissions'),
+          where('teacherId', '==', TEACHER),
+          where('lectureId', '==', LECTURE),
+        ),
+      ),
+    ],
+    [
+      'student attendance',
+      () => getDocs(
+        query(
+          collection(db, 'attendance'),
+          where('teacherId', '==', TEACHER),
+          where('studentId', '==', SID),
+        ),
+      ),
+    ],
+    [
+      'lecture attendance for tracking',
+      () => getDocs(
+        query(
+          collection(db, 'attendance'),
+          where('teacherId', '==', TEACHER),
+          where('lectureId', '==', LECTURE),
+        ),
+      ),
     ],
     [
       'teacher lectures for the grade',

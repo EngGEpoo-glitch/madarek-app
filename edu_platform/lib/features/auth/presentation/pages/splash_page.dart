@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/providers/auth_provider.dart';
 import '../../../../core/providers/lecture_content_provider.dart';
 import '../../../../core/providers/lecture_provider.dart';
+import '../../../lecture/domain/watch_progress.dart';
 import '../../../../core/theme/borhan_theme.dart';
 import '../../../../core/widgets/borhan_logo.dart';
 import '../../../../shared/models/app_user.dart';
@@ -208,7 +209,12 @@ class _WelcomeCards extends ConsumerWidget {
           title: nextLecture == null
               ? 'خلصت كل دروسك'
               : 'الدرس اللي وقفت عنده: ${nextLecture.title}',
-          subtitle: subject.isEmpty ? 'من دروس مدرسك' : subject,
+          subtitle:
+              nextLecture != null &&
+                  (progress[nextLecture.id]?.lastPositionSeconds ?? 0) > 0
+              ? 'وقفت عند ${positionClockLabel(progress[nextLecture.id]!.lastPositionSeconds)}'
+                    ' • شاهدت فعليًا ${(progress[nextLecture.id]!.watchedPercent * 100).round()}٪'
+              : (subject.isEmpty ? 'من دروس مدرسك' : subject),
         ),
         _Card(
           icon: Icons.star_rounded,

@@ -808,9 +808,19 @@ service cloud.firestore {
     function validProgressData(studentId, lectureId) {
       let data = request.resource.data;
       return data.keys().hasOnly([
-          'studentId', 'lectureId', 'watchedPercent',
+          'studentId', 'lectureId', 'watchedPercent', 'watchedIntervals',
           'lastPositionSeconds', 'durationSeconds', 'completed', 'updatedAt'
         ])
+        // The played stretches behind watchedPercent, flat
+        // [start, end, ...] in seconds. Optional: progress written by an
+        // older build has none and keeps working. Bounded so a modified
+        // client cannot bloat the document; the percent itself stays
+        // bounded by the clock below, which is the anti-forgery line —
+        // intervals alone grant nothing.
+        && (!('watchedIntervals' in data)
+            || (data.watchedIntervals is list
+                && data.watchedIntervals.size() <= 120
+                && data.watchedIntervals.size() % 2 == 0))
         && data.studentId == studentId
         && data.lectureId == lectureId
         && data.watchedPercent is number
@@ -2342,12 +2352,12 @@ service cloud.firestore {
 
     }
 
-    // Attendance: after finishing a lecture 100%, the student writes their
-    // name, grade and center name and is recorded present. The finish line
-    // is checked here against the student's own stored progress, not just
-    // hidden in the app, so a modified client cannot record attendance
-    // for a lecture that was not watched to the end. 0.99 rather than a
-    // literal 1 because playback positions are whole seconds.
+    // Attendance: after really watching 90% of a lecture (the practical
+    // 100%, Yousef 2026-12-24), the student confirms the form — name and
+    // grade from their app data, center typed — and is recorded present.
+    // The line is checked here against the student's own stored real
+    // watched percent, not just hidden in the app, so a modified client
+    // cannot record attendance for a lecture that was seeked through.
     match /attendance/{attendanceId} {
       function validAttendance() {
         let data = request.resource.data;
@@ -2371,7 +2381,7 @@ service cloud.firestore {
           && data.createdAt == request.time
           && exists(progressPath(data.studentId, data.lectureId))
           && get(progressPath(data.studentId, data.lectureId))
-               .data.watchedPercent >= 0.99;
+               .data.watchedPercent >= 0.90;
       }
 
       allow read: if isAdmin()

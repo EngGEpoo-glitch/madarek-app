@@ -26,6 +26,8 @@ class YoutubeLecturePlayer extends StatefulWidget {
     required this.videoId,
     this.studentCode,
     this.onPosition,
+    this.initialPositionSeconds = 0,
+    this.initialDurationSeconds = 0,
   });
 
   final String videoId;
@@ -38,9 +40,20 @@ class YoutubeLecturePlayer extends StatefulWidget {
   /// Shown when no student code is available. A brand word, never a name.
   static const String fallbackWatermark = 'برهان';
 
-  /// Called as the video plays, with the position and the length in seconds.
-  /// The screen uses it for the same progress record the file player writes.
-  final void Function(int positionSeconds, int durationSeconds)? onPosition;
+  /// Called as the video plays, with the position, the length in seconds
+  /// and whether it is playing. The screen uses it for the same progress
+  /// record the file player writes; the playing flag is what separates a
+  /// played stretch from a seek.
+  final void Function(int positionSeconds, int durationSeconds, bool isPlaying)?
+  onPosition;
+
+  /// Where playback starts: the student's saved resume point, so
+  /// re-entering starts exactly where they stopped, never at zero.
+  final int initialPositionSeconds;
+
+  /// The saved length, so the overlay's time and bar are right from the
+  /// first frame instead of waiting for the player's metadata.
+  final int initialDurationSeconds;
 
   @override
   State<YoutubeLecturePlayer> createState() => _YoutubeLecturePlayerState();
@@ -51,10 +64,22 @@ class _YoutubeLecturePlayerState extends State<YoutubeLecturePlayer> {
   StreamSubscription<YoutubeVideoState>? _stateSubscription;
   StreamSubscription<YoutubePlayerValue>? _valueSubscription;
 
-  Duration _position = Duration.zero;
-  Duration _duration = Duration.zero;
+  late Duration _position;
+  late Duration _duration;
   bool _isPlaying = false;
   bool _isFullscreen = false;
+
+  /// Volume 0–100, starting at 70. Muting keeps the level; unmuting
+  /// restores it. Both apply to the player immediately.
+  int _volume = 70;
+  bool _isMuted = false;
+  bool _volumeApplied = false;
+
+  /// The quality YouTube is actually playing (`hd720`...), reported by
+  /// the player. The embedded player offers no way to list the available
+  /// qualities or to set one, so this is shown honestly next to the
+  /// selected «تلقائي» and nothing pretends to be a manual choice.
+  String? _playbackQuality;
 
   /// Whether this player currently owns the screen chrome (landscape lock +
   /// hidden system bars), so leaving the page always hands it back.
@@ -68,9 +93,14 @@ class _YoutubeLecturePlayerState extends State<YoutubeLecturePlayer> {
   @override
   void initState() {
     super.initState();
+    _position = Duration(seconds: widget.initialPositionSeconds);
+    _duration = Duration(seconds: widget.initialDurationSeconds);
     _controller = YoutubePlayerController.fromVideoId(
       videoId: widget.videoId,
       autoPlay: false,
+      startSeconds: widget.initialPositionSeconds > 0
+          ? widget.initialPositionSeconds.toDouble()
+          : null,
       params: const YoutubePlayerParams(
         // Borhan's overlay is the only control surface: YouTube's own
         // controls and fullscreen button stay off, and the frame takes no
@@ -92,11 +122,10 @@ class _YoutubeLecturePlayerState extends State<YoutubeLecturePlayer> {
       final report = widget.onPosition;
       if (report == null) return;
       final seconds = state.position.inSeconds;
-      if (seconds <= 0) return;
       // The length comes from the player's own metadata, the same way the
       // file player takes it from the controller.
       final duration = _controller.value.metaData.duration.inSeconds;
-      report(seconds, duration);
+      report(seconds, duration, _isPlaying);
     });
     _valueSubscription = _controller.listen((value) {
       final playing =
@@ -104,15 +133,23 @@ class _YoutubeLecturePlayerState extends State<YoutubeLecturePlayer> {
           value.playerState == PlayerState.buffering;
       final duration = value.metaData.duration;
       final fullscreen = value.fullScreenOption.enabled;
+      final quality = value.playbackQuality;
       if (mounted &&
           (playing != _isPlaying ||
               duration != _duration ||
-              fullscreen != _isFullscreen)) {
+              fullscreen != _isFullscreen ||
+              quality != _playbackQuality)) {
         setState(() {
           _isPlaying = playing;
           if (duration > Duration.zero) _duration = duration;
           _isFullscreen = fullscreen;
+          if (quality != null) _playbackQuality = quality;
         });
+      }
+      // The starting volume lands as soon as the player exists to hear it.
+      if (!_volumeApplied && duration > Duration.zero) {
+        _volumeApplied = true;
+        _controller.setVolume(_volume);
       }
       // The package's own back handling can leave fullscreen without our
       // button; the chrome must follow whichever way it happened.
@@ -170,6 +207,26 @@ class _YoutubeLecturePlayerState extends State<YoutubeLecturePlayer> {
     setState(() => _position = target);
   }
 
+  void _setVolume(int volume) {
+    setState(() {
+      _volume = volume.clamp(0, 100);
+      if (_volume > 0) _isMuted = false;
+    });
+    if (_isMuted) _controller.mute();
+    _controller.setVolume(_volume);
+    if (!_isMuted) _controller.unMute();
+  }
+
+  void _toggleMute() {
+    setState(() => _isMuted = !_isMuted);
+    if (_isMuted) {
+      _controller.mute();
+    } else {
+      _controller.unMute();
+      _controller.setVolume(_volume);
+    }
+  }
+
   void _toggleFullscreen() {
     final next = !_isFullscreen;
     // Chrome first, so the rotation and the player's own fullscreen layer
@@ -210,6 +267,11 @@ class _YoutubeLecturePlayerState extends State<YoutubeLecturePlayer> {
               onSeekRelative: _seekRelative,
               onSeekFraction: _seekFraction,
               onToggleFullscreen: _toggleFullscreen,
+              volume: _volume,
+              isMuted: _isMuted,
+              playbackQuality: _playbackQuality,
+              onVolumeChanged: _setVolume,
+              onToggleMute: _toggleMute,
             ),
           ),
         ),

@@ -11,6 +11,7 @@ import '../../../../shared/models/lecture_progress.dart';
 import '../../../../shared/models/lecture_quiz.dart';
 import '../../../../shared/models/quiz_result.dart';
 import '../../domain/lecture_gate.dart';
+import '../../domain/watch_progress.dart';
 import '../../domain/repositories/lecture_content_repository.dart';
 import '../../../../core/data/user_profile_cache.dart';
 
@@ -1209,6 +1210,11 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
             durationSeconds:
                 (document.data()['durationSeconds'] as num?)?.toInt() ?? 0,
             completed: document.data()['completed'] == true,
+            watchedIntervals: [
+              for (final value
+                  in (document.data()['watchedIntervals'] as List? ?? const []))
+                if (value is num) value.toInt(),
+            ],
           ),
       };
     } on FirebaseException catch (error) {
@@ -1221,6 +1227,8 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
     required String lectureId,
     required int lastPositionSeconds,
     required int durationSeconds,
+    required double watchedPercent,
+    required List<int> watchedIntervals,
   }) async {
     final user = _auth.currentUser;
     if (user == null || durationSeconds <= 0 || lastPositionSeconds < 0) {
@@ -1244,21 +1252,43 @@ class FirestoreLectureContentRepository implements LectureContentRepository {
       await _firestore.runTransaction((transaction) async {
         final existing = await transaction.get(progressReference);
         final previous = existing.data();
-        final incoming = min(lastPositionSeconds / durationSeconds, 1.0);
+        // The stored length is the length the document keeps (the rules
+        // refuse a changed one), so a player reporting a second more or
+        // less than the baseline never makes every later save fail.
+        final storedDuration =
+            (previous?['durationSeconds'] as num?)?.toInt() ?? durationSeconds;
+        // Real watched credit only grows: union this visit's played
+        // stretches with the stored ones, and never drop below the
+        // percent already credited — including a legacy percent written
+        // by an older build, which had no stretches behind it.
+        final intervals = mergeWatchedIntervals([
+          for (final value
+              in (previous?['watchedIntervals'] as List? ?? const []))
+            if (value is num) value.toInt(),
+          ...watchedIntervals,
+        ], durationSeconds: storedDuration);
         final previousPercent =
             (previous?['watchedPercent'] as num?)?.toDouble() ?? 0;
-        final percent = max(incoming, previousPercent);
-        final savedPosition = percent > incoming
-            ? (previous?['lastPositionSeconds'] as num?)?.toInt() ??
-                  lastPositionSeconds
+        final percent = [
+          previousPercent,
+          watchedPercent.clamp(0.0, 1.0),
+          storedDuration <= 0
+              ? 0.0
+              : watchedSecondsOf(intervals) / storedDuration,
+        ].reduce(max).clamp(0.0, 1.0);
+        // The resume point is simply where the student stopped last,
+        // even if that is behind where they once were.
+        final savedPosition = lastPositionSeconds > storedDuration
+            ? storedDuration
             : lastPositionSeconds;
 
         transaction.set(progressReference, {
           'studentId': studentId,
           'lectureId': lectureId,
           'watchedPercent': percent,
+          'watchedIntervals': intervals,
           'lastPositionSeconds': savedPosition,
-          'durationSeconds': durationSeconds,
+          'durationSeconds': storedDuration,
           'completed': percent >= 0.8,
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));

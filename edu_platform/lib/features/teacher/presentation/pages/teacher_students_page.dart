@@ -12,7 +12,7 @@ import '../../../../core/widgets/role_dashboard.dart';
 import '../../../../shared/models/app_user.dart';
 import '../../../../shared/models/parent_report.dart';
 import '../../../reports/presentation/providers/parent_reports_providers.dart';
-import '../../../attendance/presentation/teacher_attendance_section.dart';
+import '../../../teacher_tracking/presentation/teacher_tracking_section.dart';
 import '../widgets/teacher_light_widgets.dart';
 
 /// The teacher's students and the phone each code is tied to.
@@ -94,11 +94,15 @@ class _TeacherStudentsPageState extends ConsumerState<TeacherStudentsPage> {
                 onFilterChanged: (value) => setState(() => _filter = value),
               ),
               const SizedBox(height: 12),
-              // Attendance counts active students only; archived ones appear
+              // Tracking counts active students only; archived ones appear
               // in their own section below, from the same pages already read
               // — no extra Firestore read for them.
               if (state.students.isNotEmpty)
-                TeacherAttendanceSection(students: state.students),
+                TeacherTrackingSection(
+                  students: state.students,
+                  hasMoreStudents: state.hasMore,
+                  onOpenStudent: _openProfile,
+                ),
               if (noMatches)
                 const TeacherNoStudentMatch()
               else ...[

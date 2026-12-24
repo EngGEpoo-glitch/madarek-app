@@ -1,7 +1,8 @@
 // Attendance rules: a student records themselves present only after
-// finishing the lecture 100% (stored progress >= 0.99), with name, grade
-// and center name. The teacher reads their own students' attendance and
-// nobody else's. Local emulator only; never the real project.
+// really watching 90% of the lecture (stored real watchedPercent >=
+// 0.90, the practical 100%), with name, grade and center name. The
+// teacher reads their own students' attendance and nobody else's.
+// Local emulator only; never the real project.
 import { readFileSync } from 'node:fs';
 import {
   initializeTestEnvironment,
@@ -47,10 +48,12 @@ await testEnv.withSecurityRulesDisabled(async (ctx) => {
     sequence: 1,
     videoUrl: '',
   });
-  // sid-1 finished the lecture; sid-2 stopped at 80%.
+  // sid-1 really watched 92%; sid-2 stopped at 89% (quiz open, attendance
+  // not); sid-3 is exactly at the 90% line.
   for (const [uid, sid, watched] of [
-    ['uid-1', 'sid-1', 1],
-    ['uid-2', 'sid-2', 0.8],
+    ['uid-1', 'sid-1', 0.92],
+    ['uid-2', 'sid-2', 0.89],
+    ['uid-3', 'sid-3', 0.9],
   ]) {
     await setDoc(doc(db, 'users', uid), { role: 'student', studentId: sid, name: 'طالب' });
     await setDoc(doc(db, 'students', sid), {
@@ -99,9 +102,9 @@ const student2 = testEnv.authenticatedContext('uid-2').firestore();
 const teacher = testEnv.authenticatedContext(TEACHER).firestore();
 const teacher2 = testEnv.authenticatedContext(TEACHER2).firestore();
 
-// Finished 100%: recording attendance succeeds.
+// Past 90% really watched: recording attendance succeeds.
 await check(
-  'student at 100% records attendance',
+  'student at 92% records attendance',
   assertSucceeds(setDoc(doc(student1, 'attendance', `sid-1_${LECTURE}`), record('sid-1'))),
 );
 // Correcting the same record (same document) also succeeds.
@@ -114,9 +117,15 @@ await check(
     }),
   ),
 );
-// Stopped at 80%: the form may be hidden, but the rules refuse anyway.
+// Exactly 90% is the line: attendance opens.
+const student3 = testEnv.authenticatedContext('uid-3').firestore();
 await check(
-  'student at 80% cannot record attendance',
+  'student at exactly 90% records attendance',
+  assertSucceeds(setDoc(doc(student3, 'attendance', `sid-3_${LECTURE}`), record('sid-3'))),
+);
+// Stopped at 89%: the form may be hidden, but the rules refuse anyway.
+await check(
+  'student at 89% cannot record attendance',
   assertFails(setDoc(doc(student2, 'attendance', `sid-2_${LECTURE}`), record('sid-2'))),
 );
 // Nobody records attendance for someone else.

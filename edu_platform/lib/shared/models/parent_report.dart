@@ -12,6 +12,7 @@ class ParentReportStudent {
     required this.parentPhone,
     this.deviceId = '',
     this.status = 'active',
+    this.joinedAt,
   });
 
   final String id;
@@ -28,6 +29,13 @@ class ParentReportStudent {
   /// `active` or `archived` on the student document. Older records may carry
   /// no status at all; those are read as active, the way they always were.
   final String status;
+
+  /// When the student account was created (`createdAt` on the student
+  /// document, read from the same document — no extra read). Null on
+  /// older records that carry no stamp. Tracking uses it so a student who
+  /// joined after an assessment or lecture already existed is not counted
+  /// as missing or absent for it.
+  final DateTime? joinedAt;
 
   /// Whether the teacher archived this student off their list. The record,
   /// its work, plan and code all stay; only the listing changes.
